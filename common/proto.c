@@ -214,6 +214,71 @@ int proto_decode_tick_fp(const uint8_t *in, size_t len, uint32_t *tick, uint64_t
     return r_done(&r) ? 0 : -1;
 }
 
+/* ---- disconnect handling (5.7) ---- */
+
+int proto_encode_stall(uint8_t *out, size_t cap, uint8_t peer, uint32_t tick)
+{
+    W w = w_init(out, cap);
+    w_u8(&w, peer);
+    w_u32(&w, tick);
+    return w.err ? -1 : (int)w.len;
+}
+
+int proto_decode_stall(const uint8_t *in, size_t len, uint8_t *peer, uint32_t *tick)
+{
+    R r = r_init(in, len);
+    *peer = r_u8(&r);
+    *tick = r_u32(&r);
+    return r_done(&r) ? 0 : -1;
+}
+
+static int encode_batch(uint8_t *out, size_t cap, const CmdBatch *b, int with_from)
+{
+    W w = w_init(out, cap);
+    if (b->n > MAX_HELD || b->peer >= MAX_P)
+        return -1;
+    w_u8(&w, b->peer);
+    if (with_from)
+        w_u32(&w, b->from_tick);
+    w_u8(&w, b->n);
+    for (int i = 0; i < b->n && !w.err; i++) {
+        if (w.len + 2 > w.cap)
+            return -1;
+        size_t at = w.len;
+        w.len += 2; /* length prefix, filled in below */
+        int len = proto_encode_tick(w.p + w.len, w.cap - w.len, b->rec[i].tick, b->rec[i].cmd, b->rec[i].ncmd);
+        if (len < 0)
+            return -1;
+        w.p[at] = (uint8_t)(len >> 8);
+        w.p[at + 1] = (uint8_t)len;
+        w.len += (size_t)len;
+    }
+    return w.err ? -1 : (int)w.len;
+}
+
+static int decode_batch(const uint8_t *in, size_t len, CmdBatch *b, int with_from)
+{
+    R r = r_init(in, len);
+    b->peer = r_u8(&r);
+    b->from_tick = with_from ? r_u32(&r) : 0;
+    b->n = r_u8(&r);
+    if (r.err || b->peer >= MAX_P || b->n > MAX_HELD)
+        return -1;
+    for (int i = 0; i < b->n; i++) {
+        uint16_t rl = r_u16(&r);
+        if (r.err || r.pos + rl > r.len)
+            return -1;
+        if (proto_decode_tick(r.p + r.pos, rl, &b->rec[i].tick, b->rec[i].cmd, &b->rec[i].ncmd, MAX_CMDS) < 0)
+            return -1;
+        r.pos += rl;
+    }
+    return r_done(&r) ? 0 : -1;
+}
+
+int proto_encode_inventory(uint8_t *out, size_t cap, const CmdBatch *b) { return encode_batch(out, cap, b, 0); }
+int proto_decode_inventory(const uint8_t *in, size_t len, CmdBatch *b) { return decode_batch(in, len, b, 0); }
+int proto_encode_offline(uint8_t *out, size_t cap, const CmdBatch *b) { return encode_batch(out, cap, b, 1); }
+int proto_decode_offline(const uint8_t *in, size_t len, CmdBatch *b) { return decode_batch(in, len, b, 1); }
 int proto_encode_line(uint8_t *out, size_t cap, const char *text)
 {
     W w = w_init(out, cap);

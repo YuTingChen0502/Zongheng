@@ -76,5 +76,35 @@ int main(void)
     big[0] = 5; /* you >= nplayers */
     CHECK(proto_decode_setup(big, (size_t)len, &su2) == -1);
 
+    /* disconnect handling (5.7): stall report, inventory, offline announcement */
+    uint8_t peer;
+    CHECK((len = proto_encode_stall(buf, sizeof buf, 3, 77)) == 5);
+    CHECK(proto_decode_stall(buf, (size_t)len, &peer, &tick) == 0 && peer == 3 && tick == 77);
+    CHECK(proto_decode_stall(buf, 4, &peer, &tick) == -1);
+
+    static CmdBatch b, b2;
+    memset(&b, 0, sizeof b);
+    b.peer = 2;
+    b.from_tick = 101;
+    b.n = 3;
+    b.rec[0].tick = 98;
+    b.rec[1].tick = 99;
+    b.rec[1].ncmd = 2;
+    b.rec[1].cmd[0] = in[0];
+    b.rec[1].cmd[1] = in[2];
+    b.rec[2].tick = 100;
+    len = proto_encode_offline(big, sizeof big, &b);
+    CHECK(len == 1 + 4 + 1 + 3 * 2 + 5 + (5 + 38 + 3) + 5);
+    CHECK(proto_decode_offline(big, (size_t)len, &b2) == 0);
+    CHECK(b2.peer == 2 && b2.from_tick == 101 && b2.n == 3 && b2.rec[2].tick == 100);
+    CHECK(b2.rec[1].ncmd == 2 && memcmp(&b2.rec[1].cmd[0], &in[0], sizeof(Cmd)) == 0);
+    for (int cut = 0; cut < len; cut++)
+        CHECK(proto_decode_offline(big, (size_t)cut, &b2) == -1);
+    len = proto_encode_inventory(big, sizeof big, &b);
+    CHECK(len > 0 && proto_decode_inventory(big, (size_t)len, &b2) == 0 && b2.n == 3 && b2.rec[0].tick == 98);
+    big[0] = MAX_P; /* peer out of range */
+    CHECK(proto_decode_inventory(big, (size_t)len, &b2) == -1);
+    CHECK(proto_encode_inventory(big, 10, &b) == -1); /* buffer too small */
+
     CHECK_DONE("test_proto");
 }

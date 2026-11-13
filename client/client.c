@@ -14,7 +14,13 @@
  * Shared state is protected by G.mx; each socket also has its own send lock.
  *
  * State machine (5.10): CONNECTING -> WAIT_SETUP -> MESHING -> READY -> RUNNING -> ENDED.
- * Not yet: the 5.7 disconnect protocol, re-meshing, secret lines, cards.
+ *
+ * Disconnect (5.7): when we wait on a peer longer than 〔停頓回報〕 we tell the server.
+ * The server decides the drop. On its command query we freeze that peer (no more of its
+ * commands are accepted) and report every tick of its commands we hold; the offline
+ * announcement then fills our gaps and names the first offline tick, which every
+ * client feeds to the engine as TickInput.went_offline (R7.4).
+ * Not yet: re-meshing, backup relay (P1), rejoin (P1), cards.
  */
 #include <errno.h>
 #include <getopt.h>
@@ -107,6 +113,11 @@ static struct {
     int64_t done_at;
     int stat_fights, stat_joins, stat_defects, stat_lines; /* events seen, for the itest summary */
 
+    /* disconnect handling (5.7) */
+    int32_t offline_from[MAX_P]; /* first offline tick per player (R7.4), INT32_MAX while online */
+    bool frozen[MAX_P];          /* under command query or offline: its tick commands are no longer accepted */
+    int32_t test_drop_at;        /* test hook: vanish at this tick after a partial send, -1 = off */
+
     /* interface */
     bool ui;
     int waiting_on;
@@ -118,7 +129,9 @@ static struct {
     int64_t line_last;       /* last message on our secret line, for the idle hang-up (R6.4) */
     int line_seen;           /* who we were on a line with, to notice a new call */
 } G = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .log_mx = PTHREAD_MUTEX_INITIALIZER,
-       .waiting_on = -1, .line_seen = -1};
+       .waiting_on = -1, .line_seen = -1, .test_drop_at = -1};
+
+_Static_assert(WINDOW <= MAX_HELD, "an inventory must fit every tick we can hold");
 
 static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void log_line(int tone, const char *text)
@@ -213,7 +226,7 @@ static int missing_for(int32_t t)
         return -1; /* nobody could have sent commands for the first ticks (5.6 step 5) */
     int slot = (int)(t % WINDOW);
     for (int p = 0; p < G.n; p++) {
-        if (G.world.offline[p])
+        if (G.world.offline[p] || t >= G.offline_from[p])
             continue;
         if (G.slot_tick[slot] != t || !G.have[slot][p])
             return p;
@@ -634,6 +647,15 @@ static void *tick_main(void *arg)
             pthread_mutex_lock(&G.mx);
             store_cmds(G.me, (uint32_t)(t + delay), mine, nm);
             pthread_mutex_unlock(&G.mx);
+            if (t == G.test_drop_at) {
+                /* Test hook for 5.7's partial delivery: this tick reaches only the even-numbered
+                 * peers and never the server, then we vanish without a goodbye. */
+                for (int p = 0; p < G.n; p += 2)
+                    if (p != G.me)
+                        send_dest(p, MSG_TICK_CMDS, buf, (uint16_t)len);
+                say("test: dropping out at tick %d after a partial send", t);
+                _exit(3);
+            }
             for (int p = 0; p < G.n; p++)
                 if (p != G.me)
                     send_dest(p, MSG_TICK_CMDS, buf, (uint16_t)len);
@@ -656,8 +678,11 @@ static void *tick_main(void *arg)
             }
             pthread_cond_timedwait(&G.cv, &G.mx, &ts);
             if (!stall_said && now_ms() - wait_from > G.params.stall_report_ms) {
-                say("tick %d: waiting for player %d (%s)", t, who, G.setup.name[who]);
-                stall_said = true; /* TODO 5.7: send MSG_STALL_REPORT to the server */
+                say("tick %d: waiting for player %d (%s), reporting a stall", t, who, G.setup.name[who]);
+                uint8_t sb[8];
+                int sl = proto_encode_stall(sb, sizeof sb, (uint8_t)who, (uint32_t)t);
+                send_server(MSG_STALL_REPORT, sb, (uint16_t)sl); /* 5.7 step 1 */
+                stall_said = true;
             }
         }
         if (G.quit) {
@@ -670,10 +695,14 @@ static void *tick_main(void *arg)
         if (t >= delay) {
             int slot = (int)(t % WINDOW);
             for (int p = 0; p < G.n; p++) {
+                if (t >= G.offline_from[p])
+                    continue; /* R7.4: empty from the announced tick on */
                 in.ncmd[p] = G.ncmd[slot][p];
                 memcpy(in.cmd[p], G.cmds[slot][p], in.ncmd[p] * sizeof(Cmd));
             }
         }
+        for (int p = 0; p < G.n; p++)
+            in.went_offline[p] = t == G.offline_from[p]; /* the same tick on every client */
         G.waiting_on = -1;
         View before, after;
         make_view(&G.world, &G.map, G.me, &before);
@@ -783,6 +812,8 @@ static void on_setup(const uint8_t *p, uint16_t len)
     engine_init(&G.world, &G.map, &G.params, G.setup.seed);
     for (int t = 0; t < WINDOW; t++)
         G.slot_tick[t] = -1;
+    for (int k = 0; k < MAX_P; k++)
+        G.offline_from[k] = INT32_MAX;
     if (!G.quiet && !G.ui)
         say("I am player %d of %d, seed %016llx", G.me, G.n, (unsigned long long)G.setup.seed);
     set_state(C_MESHING);
@@ -802,6 +833,80 @@ static void on_setup(const uint8_t *p, uint16_t len)
     }
     promote_pending();
     check_mesh();
+}
+
+static void close_peer(int p, const char *why);
+
+/* 5.7 step 3: the server asks which of player x's commands we hold. From now on we accept
+ * none of x's commands, so what we report is final: we can never compute a tick with a
+ * command the server does not know about. Caller holds G.mx. */
+static void on_cmd_query(const uint8_t *p, uint16_t len)
+{
+    if (G.state != C_RUNNING || len != 1 || p[0] >= G.n || p[0] == G.me) {
+        if (G.state != C_ENDED) /* 5.10: after the match a query is ignored */
+            anomaly("server", MSG_CMD_QUERY);
+        return;
+    }
+    int x = p[0];
+    G.frozen[x] = true;
+    if (G.peer_fd[x] >= 0)
+        close_peer(x, "dropped by the server");
+    static CmdBatch b;
+    static uint8_t buf[FRAME_MAX_PAYLOAD];
+    memset(&b, 0, sizeof b);
+    b.peer = (uint8_t)x;
+    for (int s = 0; s < WINDOW; s++) {
+        if (G.slot_tick[s] < 0 || !G.have[s][x])
+            continue;
+        b.rec[b.n].tick = (uint32_t)G.slot_tick[s];
+        b.rec[b.n].ncmd = G.ncmd[s][x];
+        memcpy(b.rec[b.n].cmd, G.cmds[s][x], G.ncmd[s][x] * sizeof(Cmd));
+        b.n++;
+    }
+    int n = proto_encode_inventory(buf, sizeof buf, &b);
+    if (n < 0) {
+        say("cannot encode command inventory for player %d", x);
+        return;
+    }
+    send_server(MSG_CMD_INVENTORY, buf, (uint16_t)n);
+    if (!G.quiet)
+        say("server asked about player %d; we hold %u tick(s) of its commands", x, (unsigned)b.n);
+}
+
+/* 5.7 step 4: fill in what we missed, then treat x as offline from the announced tick. Caller holds G.mx. */
+static void on_offline(const uint8_t *p, uint16_t len)
+{
+    static CmdBatch b;
+    if (G.state != C_RUNNING || proto_decode_offline(p, len, &b) < 0 || b.peer >= G.n) {
+        if (G.state != C_ENDED)
+            anomaly("server", MSG_OFFLINE);
+        return;
+    }
+    int x = b.peer;
+    if (x == G.me) {
+        say("the server has declared us offline; leaving the match");
+        G.quit = true;
+        pthread_cond_broadcast(&G.cv);
+        return;
+    }
+    int filled = 0;
+    for (int i = 0; i < b.n; i++)
+        if (b.rec[i].tick < b.from_tick && store_cmds(x, b.rec[i].tick, b.rec[i].cmd, b.rec[i].ncmd) == 0)
+            filled++;
+    G.frozen[x] = true;
+    if (G.peer_fd[x] >= 0)
+        close_peer(x, "offline");
+    if ((int64_t)b.from_tick < G.cur_tick)
+        say("BUG: player %d offline from tick %u but we already computed tick %d", x, b.from_tick, G.cur_tick - 1);
+    G.offline_from[x] = b.from_tick > (uint32_t)INT32_MAX ? INT32_MAX : (int32_t)b.from_tick;
+    for (int32_t t = G.cur_tick > G.params.cmd_delay ? G.cur_tick : G.params.cmd_delay; t < G.offline_from[x]; t++) {
+        int s = (int)(t % WINDOW);
+        if (G.slot_tick[s] != t || !G.have[s][x])
+            say("BUG: still missing player %d's commands for tick %d after the announcement", x, t);
+    }
+    say("%s 斷線，從第 %d 拍起離線：指令視為空白，人馬原地不動，行軍中的退回出發區域（補了 %d 拍指令）",
+        G.setup.name[x], G.offline_from[x], filled);
+    pthread_cond_broadcast(&G.cv);
 }
 
 static void on_server_message(uint8_t type, const uint8_t *p, uint16_t len)
@@ -829,6 +934,12 @@ static void on_server_message(uint8_t type, const uint8_t *p, uint16_t len)
         say("match over; server says fingerprints %s", len == 1 && p[0] ? "agree" : "DISAGREE");
         G.end_received = true;
         return;
+    case MSG_CMD_QUERY:
+        on_cmd_query(p, len);
+        return;
+    case MSG_OFFLINE:
+        on_offline(p, len);
+        return;
     case MSG_HEARTBEAT:
         return;
     default:
@@ -847,6 +958,8 @@ static void on_peer_message(int from, uint8_t type, const uint8_t *p, uint16_t l
             anomaly("peer", type);
             return;
         }
+        if (G.frozen[from])
+            return; /* 5.7: after the query only the server's announcement counts */
         if (proto_decode_tick(p, len, &tick, cmds, &n, MAX_CMDS) < 0 || store_cmds(from, tick, cmds, n) < 0)
             say("dropping bad tick commands from player %d", from); /* 5.10: out-of-range tick is an anomaly */
         return;
@@ -926,7 +1039,7 @@ static void close_peer(int p, const char *why)
     pthread_mutex_unlock(&G.send_mx[p]);
     free(G.peer_rd[p]);
     G.peer_rd[p] = NULL;
-    /* TODO 5.7: the server will query and announce the offline tick; until then ticks stall */
+    /* 5.7: we keep waiting on p; the server queries everyone and announces its offline tick */
 }
 
 static void net_loop(void)
@@ -1163,7 +1276,8 @@ static void *net_main(void *arg)
 
 static void usage(const char *argv0)
 {
-    fprintf(stderr, "usage: %s [--server host:port] [--name NAME] [--bot] [--quiet] [--no-ui]\n", argv0);
+    fprintf(stderr, "usage: %s [--server host:port] [--name NAME] [--bot] [--quiet] [--no-ui] [--test-drop-at TICK]\n",
+            argv0);
 }
 
 int main(int argc, char **argv)
@@ -1179,6 +1293,7 @@ int main(int argc, char **argv)
         {"bot", no_argument, NULL, 'b'},
         {"quiet", no_argument, NULL, 'q'},
         {"no-ui", no_argument, NULL, 'U'},
+        {"test-drop-at", required_argument, NULL, 'T'},
         {"help", no_argument, NULL, 'h'},
         {0, 0, 0, 0},
     };
@@ -1199,6 +1314,7 @@ int main(int argc, char **argv)
         case 'b': G.bot = true; break;
         case 'q': G.quiet = true; break;
         case 'U': no_ui = true; break;
+        case 'T': G.test_drop_at = atoi(optarg); break;
         default: usage(argv[0]); return ch == 'h' ? 0 : 1;
         }
     }

@@ -11,7 +11,18 @@
  * Timers (heartbeat timeouts) run off the select() timeout for now.
  *
  * State machine (5.10): WAIT_PLAYERS -> MESHING -> RUNNING -> ENDED.
- * Not yet: the 5.7 disconnect protocol, card relay, mesh-timeout refill.
+ * Each seat also has a sub-state: ONLINE -> SUSPECT -> DROPPING -> OFFLINE
+ * (a suspect whose heartbeat comes back is ONLINE again).
+ *
+ * Disconnect (5.7): a lost connection or a silent heartbeat starts the drop of
+ * player X. We ask every remaining player which of X's tick commands they hold
+ * (MSG_CMD_QUERY), merge the answers with our own command copies, take the
+ * last tick L anybody holds, and announce "X offline from L+1" together with
+ * every command someone was missing (MSG_OFFLINE). Every client then computes
+ * the same ticks with the same inputs, so fingerprints stay identical.
+ * Drops are handled one at a time, in player order.
+ * Not yet: backup relay for a single broken peer link (P1), rejoin (P1),
+ * card relay, mesh-timeout refill.
  */
 #include <errno.h>
 #include <getopt.h>
@@ -41,6 +52,12 @@
 typedef enum { S_WAIT_PLAYERS, S_MESHING, S_RUNNING, S_ENDED } ServerState;
 static const char *state_name[] = {"WAIT_PLAYERS", "MESHING", "RUNNING", "ENDED"};
 
+/* per-seat sub-state while RUNNING (5.10) */
+typedef enum { P_ONLINE, P_SUSPECT, P_DROPPING, P_OFFLINE } PlayerState;
+static const char *pstate_name[] = {"ONLINE", "SUSPECT", "DROPPING", "OFFLINE"};
+
+#define RING 64 /* command copies kept in memory per player, for the 5.7 merge */
+
 typedef struct {
     int fd;                 /* -1 = free slot */
     FrameReader *rd;
@@ -56,6 +73,26 @@ typedef struct {
     uint32_t result_tick;
     uint64_t result_fp;
 } Conn;
+
+/* One player's tick commands keyed by tick % RING; used for our copies and for the merge. */
+typedef struct {
+    bool have[RING];
+    uint32_t tick[RING];
+    uint8_t ncmd[RING];
+    Cmd cmd[RING][MAX_CMDS];
+} CmdRing;
+
+static bool ring_put(CmdRing *r, uint32_t tick, const Cmd *cmds, uint8_t n)
+{
+    int s = (int)(tick % RING);
+    if (r->have[s] && r->tick[s] == tick)
+        return false; /* already held; X sent it, so the content is the same (5.7 step 3) */
+    r->have[s] = true;
+    r->tick[s] = tick;
+    r->ncmd[s] = n;
+    memcpy(r->cmd[s], cmds, n * sizeof *cmds);
+    return true;
+}
 
 /* ---------- log thread ---------- */
 
@@ -110,14 +147,17 @@ static void *log_main(void *arg)
 }
 
 /* Log file: "ZHLOG1" | version u8 | players u8 | preset u8 | match_ticks u32 | seed u64 |
- *           map_len u16 | map text | then records: tick u32 | player u8 | len u16 | tick-command payload */
+ *           map_len u16 | map text | then records: tick u32 | player u8 | len u16 | tick-command payload.
+ * A record with player = 0x80 | p and len 0 marks player p offline from that tick (5.7, R7.4).
+ * Commands relayed during a drop are logged when the drop finishes, so records are not
+ * strictly in tick order; a replay should index them by (tick, player). */
 static int log_open(const char *path, const SetupMsg *s)
 {
     logq.f = fopen(path, "wb");
     if (!logq.f)
         return -1;
     fwrite("ZHLOG1", 1, 6, logq.f);
-    put_u8(logq.f, 1);
+    put_u8(logq.f, 2); /* 2: offline markers */
     put_u8(logq.f, s->nplayers);
     put_u8(logq.f, s->preset);
     put_u32(logq.f, s->match_ticks);
@@ -136,7 +176,8 @@ static void log_push(uint32_t tick, int player, const uint8_t *data, uint16_t le
     r->tick = tick;
     r->player = (uint8_t)player;
     r->len = len;
-    memcpy(r->data, data, len);
+    if (len)
+        memcpy(r->data, data, len);
     pthread_mutex_lock(&logq.mx);
     if (logq.tail)
         logq.tail->next = r;
@@ -181,6 +222,17 @@ static struct {
     uint32_t fp_tick[FP_WINDOW];
     uint64_t fp[FP_WINDOW][MAX_P];
     bool fp_have[FP_WINDOW][MAX_P];
+    /* disconnect handling (5.7) */
+    Params params;
+    PlayerState pstate[MAX_P];
+    CmdRing copies[MAX_P];  /* our own command copies, per player */
+    int64_t copy_hi[MAX_P]; /* highest tick copied to us, -1 if none */
+    uint32_t drop_queue;    /* bitmask of players waiting for their drop to start */
+    int dropping;           /* player whose drop is in progress, -1 if none */
+    uint32_t awaiting;      /* bitmask of players we still need an inventory from */
+    CmdRing merged;         /* the dropping player's commands, merged from everyone */
+    int test_drop_bot;      /* test hook: bot number that drops at test_drop_tick, 0 = none */
+    uint32_t test_drop_tick;
     int exit_code;
     bool quit;
 } S;
@@ -197,6 +249,14 @@ static void anomaly(const Conn *c, uint8_t type)
     fprintf(stderr, "[server] anomaly: msg 0x%02x from %s in state %s, ignored\n",
             type, c->name[0] ? c->name : "?", state_name[S.state]);
 }
+
+/* Does player p still count for fingerprints and the final result? */
+static bool counted(int p)
+{
+    return S.pstate[p] == P_ONLINE || S.pstate[p] == P_SUSPECT;
+}
+
+static void request_drop(int p, const char *why);
 
 static int joined_count(void)
 {
@@ -217,10 +277,8 @@ static void conn_close(int i, const char *why)
     free(c->rd);
     c->fd = -1;
     c->rd = NULL;
-    if (c->player >= 0 && S.state == S_RUNNING) {
-        c->offline = true; /* TODO 5.7: command query -> fill gaps -> offline announcement */
-        printf("[server] player %d marked offline (full 5.7 handling not implemented yet)\n", c->player);
-    }
+    if (c->player >= 0 && S.state == S_RUNNING)
+        request_drop(c->player, why); /* 5.10: a lost connection counts as a heartbeat timeout */
 }
 
 static void send_to(int i, uint8_t type, const void *p, uint16_t len)
@@ -239,6 +297,132 @@ static void broadcast(uint8_t type, const void *p, uint16_t len)
     }
 }
 
+/* ---------- disconnect handling (5.7) ---------- */
+
+static void log_push(uint32_t tick, int player, const uint8_t *data, uint16_t len);
+static void maybe_end(void);
+
+static void start_next_drop(void);
+static bool sending_queries; /* a failed send inside the query loop must not finish the drop early */
+
+static void finish_drop(void)
+{
+    int x = S.dropping;
+    /* L = the last tick of X's commands anybody holds. The first cmd_delay ticks carry no
+     * commands by definition (5.6 step 5), so a player lost before sending anything is
+     * offline from tick cmd_delay. */
+    int64_t last = S.params.cmd_delay - 1;
+    for (int s = 0; s < RING; s++)
+        if (S.merged.have[s] && (int64_t)S.merged.tick[s] > last)
+            last = S.merged.tick[s];
+
+    static CmdBatch b;
+    static uint8_t buf[FRAME_MAX_PAYLOAD];
+    memset(&b, 0, sizeof b);
+    b.peer = (uint8_t)x;
+    b.from_tick = (uint32_t)(last + 1);
+    int relayed = 0; /* commands that reached somebody but not our log: the partial delivery */
+    for (int64_t t = last - RING + 1; t <= last; t++) { /* in tick order */
+        if (t < 0)
+            continue;
+        int s = (int)(t % RING);
+        if (!S.merged.have[s] || S.merged.tick[s] != (uint32_t)t)
+            continue;
+        b.rec[b.n].tick = (uint32_t)t;
+        b.rec[b.n].ncmd = S.merged.ncmd[s];
+        memcpy(b.rec[b.n].cmd, S.merged.cmd[s], S.merged.ncmd[s] * sizeof(Cmd));
+        if (t > S.copy_hi[x]) { /* keep the command log complete for replay */
+            uint8_t one[1024];
+            int len = proto_encode_tick(one, sizeof one, (uint32_t)t, S.merged.cmd[s], S.merged.ncmd[s]);
+            if (len >= 0)
+                log_push((uint32_t)t, x, one, (uint16_t)len);
+            relayed++;
+        }
+        b.n++;
+    }
+    int len = proto_encode_offline(buf, sizeof buf, &b);
+    if (len < 0) {
+        fprintf(stderr, "[server] cannot encode offline announcement for player %d\n", x);
+        len = 0;
+    }
+    S.pstate[x] = P_OFFLINE;
+    S.conn[S.by_player[x]].offline = true;
+    log_push(b.from_tick, 0x80 | x, NULL, 0); /* log marker: player x offline from this tick */
+    printf("[server] player %d (%s) offline from tick %u: our copies reached tick %lld, %d command tick(s) "
+           "relayed from other players, %u sent in the announcement\n",
+           x, S.conn[S.by_player[x]].name, b.from_tick, (long long)S.copy_hi[x], relayed, (unsigned)b.n);
+    if (len > 0)
+        broadcast(MSG_OFFLINE, buf, (uint16_t)len);
+    S.dropping = -1;
+    S.awaiting = 0;
+    start_next_drop();
+    if (S.state == S_RUNNING)
+        maybe_end(); /* the rest may already have finished */
+}
+
+/* 5.7 step 2: ask everyone still here which of X's commands they hold. */
+static void start_next_drop(void)
+{
+    if (S.dropping >= 0 || !S.drop_queue || S.state != S_RUNNING)
+        return;
+    int x = __builtin_ctz(S.drop_queue);
+    S.drop_queue &= ~(1u << x);
+    S.dropping = x;
+    S.merged = S.copies[x];
+    S.awaiting = 0;
+    uint8_t q = (uint8_t)x;
+    for (int p = 0; p < S.nplayers; p++) {
+        int i = S.by_player[p];
+        if (p != x && counted(p) && S.conn[i].fd >= 0 && !S.conn[i].reported)
+            S.awaiting |= 1u << p; /* a player who already finished the match has nothing left to compute */
+    }
+    sending_queries = true;
+    for (int p = 0; p < S.nplayers; p++)
+        if (S.awaiting & (1u << p))
+            send_to(S.by_player[p], MSG_CMD_QUERY, &q, 1); /* a failed send drops p from awaiting */
+    sending_queries = false;
+    printf("[server] player %d (%s): command query sent to %d player(s)\n", x, S.conn[S.by_player[x]].name,
+           __builtin_popcount(S.awaiting));
+    if (!S.awaiting)
+        finish_drop();
+}
+
+static void request_drop(int p, const char *why)
+{
+    if (S.state != S_RUNNING || S.pstate[p] == P_DROPPING || S.pstate[p] == P_OFFLINE)
+        return;
+    printf("[server] player %d (%s) %s -> DROPPING (%s)\n", p, S.conn[S.by_player[p]].name,
+           pstate_name[S.pstate[p]], why);
+    S.pstate[p] = P_DROPPING;
+    S.drop_queue |= 1u << p;
+    if (S.awaiting & (1u << p)) { /* lost while answering someone else's query: stop waiting for it */
+        S.awaiting &= ~(1u << p);
+        if (!S.awaiting && S.dropping >= 0 && !sending_queries) {
+            finish_drop();
+            return;
+        }
+    }
+    start_next_drop();
+}
+
+static void on_inventory(Conn *c, const uint8_t *p, uint16_t len)
+{
+    static CmdBatch b;
+    if (proto_decode_inventory(p, len, &b) < 0) {
+        fprintf(stderr, "[server] malformed command inventory from player %d\n", c->player);
+        return;
+    }
+    if (b.peer != S.dropping || !(S.awaiting & (1u << c->player))) {
+        anomaly(c, MSG_CMD_INVENTORY); /* late or unasked: the announcement already went out */
+        return;
+    }
+    for (int i = 0; i < b.n; i++)
+        ring_put(&S.merged, b.rec[i].tick, b.rec[i].cmd, b.rec[i].ncmd);
+    S.awaiting &= ~(1u << c->player);
+    if (!S.awaiting)
+        finish_drop();
+}
+
 /* ---------- bots (5.6: empty seats are filled by fork + exec) ---------- */
 
 static void spawn_bot(void)
@@ -247,6 +431,9 @@ static void spawn_bot(void)
     snprintf(portstr, sizeof portstr, "%u", (unsigned)S.port);
     snprintf(server, sizeof server, "127.0.0.1:%s", portstr);
     snprintf(name, sizeof name, "bot%d", ++S.bots_spawned);
+    char drop_at[16];
+    bool dropper = S.test_drop_bot == S.bots_spawned;
+    snprintf(drop_at, sizeof drop_at, "%u", S.test_drop_tick);
     pid_t pid = fork();
     if (pid < 0) {
         perror("fork");
@@ -254,7 +441,11 @@ static void spawn_bot(void)
     }
     if (pid == 0) {
         close(S.listen_fd);
-        execl(S.client_path, S.client_path, "--bot", "--quiet", "--server", server, "--name", name, (char *)NULL);
+        if (dropper)
+            execl(S.client_path, S.client_path, "--bot", "--quiet", "--server", server, "--name", name,
+                  "--test-drop-at", drop_at, (char *)NULL);
+        else
+            execl(S.client_path, S.client_path, "--bot", "--quiet", "--server", server, "--name", name, (char *)NULL);
         perror("exec client");
         _exit(127);
     }
@@ -297,6 +488,12 @@ static void begin_game(void)
     s->nplayers = (uint8_t)S.nplayers;
     s->preset = S.preset;
     s->match_ticks = S.match_ticks;
+    if (S.preset == PRESET_STANDARD) /* same parameters the clients derive from the setup */
+        params_standard(&S.params, S.nplayers);
+    else
+        params_short(&S.params, S.nplayers);
+    if (S.match_ticks)
+        S.params.match_ticks = (int)S.match_ticks;
     uint64_t seed = (uint64_t)now_ms() * 0x9E3779B97F4A7C15ULL ^ (uint64_t)getpid();
     FILE *ur = fopen("/dev/urandom", "rb");
     if (ur) {
@@ -348,7 +545,7 @@ static void check_fingerprints(uint32_t tick)
     uint64_t ref = 0;
     bool have_ref = false, mismatch = false;
     for (int p = 0; p < S.nplayers; p++) {
-        if (S.conn[S.by_player[p]].offline)
+        if (!counted(p))
             continue;
         if (!S.fp_have[slot][p])
             return; /* not everyone has reported this tick yet */
@@ -362,7 +559,8 @@ static void check_fingerprints(uint32_t tick)
     if (mismatch) {
         printf("[server] DESYNC at tick %u:", tick);
         for (int p = 0; p < S.nplayers; p++)
-            printf(" p%d=%016llx", p, (unsigned long long)S.fp[slot][p]);
+            if (counted(p))
+                printf(" p%d=%016llx", p, (unsigned long long)S.fp[slot][p]);
         printf("\n");
         uint8_t b[4] = {(uint8_t)(tick >> 24), (uint8_t)(tick >> 16), (uint8_t)(tick >> 8), (uint8_t)tick};
         broadcast(MSG_DESYNC, b, sizeof b);
@@ -375,10 +573,12 @@ static void maybe_end(void)
     uint64_t ref = 0;
     bool have_ref = false, agree = true;
     int reported = 0;
+    if (S.dropping >= 0 || S.drop_queue)
+        return; /* finish the drop first so every survivor got the same announcement */
     for (int p = 0; p < S.nplayers; p++) {
         Conn *c = &S.conn[S.by_player[p]];
-        if (c->offline)
-            continue;
+        if (!counted(p) && !c->reported)
+            continue; /* offline, or lost before reporting */
         if (!c->reported)
             return;
         reported++;
@@ -406,8 +606,36 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
     c->last_heard = now_ms();
 
     switch (type) {
-    case MSG_HEARTBEAT:
-        return; /* last_heard already updated in every state */
+    case MSG_HEARTBEAT: /* last_heard already updated in every state */
+        if (c->player >= 0 && S.state == S_RUNNING && S.pstate[c->player] == P_SUSPECT) {
+            S.pstate[c->player] = P_ONLINE; /* 5.10: a suspect whose heartbeat arrives is back to normal */
+            printf("[server] player %d heartbeat ok, SUSPECT -> ONLINE\n", c->player);
+        }
+        return;
+
+    case MSG_STALL_REPORT: {
+        uint8_t who;
+        uint32_t tick;
+        if (S.state != S_RUNNING || c->player < 0 || proto_decode_stall(p, len, &who, &tick) < 0 ||
+            who >= S.nplayers) {
+            anomaly(c, type);
+            return;
+        }
+        printf("[server] player %d is stuck at tick %u waiting for player %d\n", c->player, tick, who);
+        /* 5.7 step 1: only a suspicion. The drop starts when the heartbeat stays silent for
+         * 〔斷線判定〕 (check_timers) or the connection is gone. */
+        if (S.pstate[who] == P_ONLINE)
+            S.pstate[who] = P_SUSPECT;
+        return;
+    }
+
+    case MSG_CMD_INVENTORY:
+        if (S.state != S_RUNNING || c->player < 0) {
+            anomaly(c, type);
+            return;
+        }
+        on_inventory(c, p, len);
+        return;
 
     case MSG_JOIN: {
         JoinMsg j;
@@ -457,7 +685,12 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
             fprintf(stderr, "[server] malformed command copy from player %d\n", c->player);
             return;
         }
+        if (S.pstate[c->player] == P_DROPPING || S.pstate[c->player] == P_OFFLINE)
+            return; /* frozen at the query; the merge decides what counts */
         log_push(tick, c->player, p, len); /* store only; never compute, never block (5.2) */
+        ring_put(&S.copies[c->player], tick, cmds, n);
+        if ((int64_t)tick > S.copy_hi[c->player])
+            S.copy_hi[c->player] = tick;
         return;
     }
 
@@ -518,8 +751,8 @@ static void on_accept(void)
         return;
     for (int i = 0; i < MAX_CONN; i++) {
         Conn *c = &S.conn[i];
-        if (c->fd >= 0)
-            continue;
+        if (c->fd >= 0 || c->player >= 0)
+            continue; /* a seat's slot stays reserved after it disconnects */
         memset(c, 0, sizeof *c);
         c->fd = fd;
         c->player = -1;
@@ -580,10 +813,11 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
             "usage: %s [-p port] [-n players] [-m map] [-o log] [-t match_ticks] [--standard]\n"
-            "          [--autostart] [--client path]\n"
+            "          [--autostart] [--client path] [--test-drop-bot N:TICK]\n"
             "  -n          seats in the match (default 4)\n"
             "  -t          end the match after this many ticks (default: preset length)\n"
             "  --autostart fill every seat with bots right away (tests)\n"
+            "  --test-drop-bot N:TICK  bot N vanishes at TICK after a partial send (5.7 test)\n"
             "  stdin: 'start' fills the remaining seats with bots\n",
             argv0);
 }
@@ -604,6 +838,7 @@ int main(int argc, char **argv)
         {"standard", no_argument, NULL, 'S'},
         {"autostart", no_argument, NULL, 'A'},
         {"client", required_argument, NULL, 'C'},
+        {"test-drop-bot", required_argument, NULL, 'D'},
         {"help", no_argument, NULL, 'h'},
         {0, 0, 0, 0},
     };
@@ -618,6 +853,12 @@ int main(int argc, char **argv)
         case 'S': S.preset = PRESET_STANDARD; break;
         case 'A': S.autostart = true; break;
         case 'C': S.client_path = optarg; break;
+        case 'D':
+            if (sscanf(optarg, "%d:%u", &S.test_drop_bot, &S.test_drop_tick) != 2) {
+                usage(argv[0]);
+                return 1;
+            }
+            break;
         default: usage(argv[0]); return ch == 'h' ? 0 : 1;
         }
     }
@@ -625,10 +866,15 @@ int main(int argc, char **argv)
         fprintf(stderr, "players must be 2..%d\n", MAX_P);
         return 1;
     }
-    for (int i = 0; i < MAX_CONN; i++)
+    for (int i = 0; i < MAX_CONN; i++) {
         S.conn[i].fd = -1;
-    for (int k = 0; k < MAX_P; k++)
+        S.conn[i].player = -1;
+    }
+    for (int k = 0; k < MAX_P; k++) {
         S.by_player[k] = -1;
+        S.copy_hi[k] = -1;
+    }
+    S.dropping = -1;
 
     S.listen_fd = net_listen(port, &S.port);
     if (S.listen_fd < 0) {
