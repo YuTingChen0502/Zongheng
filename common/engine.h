@@ -40,6 +40,8 @@ typedef struct {
     int32_t standoff_since;  /* tick the standoff began, -1 if none (R5.6) */
 } Region;
 
+/* Sides (一方) are players until alliances land (R4); then a side is an alliance or a lone player. */
+
 typedef struct {
     bool used;
     uint8_t region;
@@ -85,6 +87,8 @@ enum EventType {
     EV_ARRIVE, EV_FIGHT, EV_STANDOFF, EV_DEFECT, EV_CAPTURE,
     EV_OBJECT_SPAWN, EV_OBJECT_TAKEN, EV_REFILL, EV_ENDGAME, EV_REVEAL_FAIL,
     EV_INVALID_CMD,          /* a = player, value = op; the command was ignored */
+    EV_ALERT,                /* a = territory owner: someone started timing your territory (R6.3; who is hidden) */
+    EV_DEPART,               /* a = player, value = units; destination stays secret (R3.5) */
 };
 
 typedef struct {
@@ -118,5 +122,11 @@ uint64_t world_fingerprint(const World *w); /* public state only (5.8) */
  * rule outcomes such as a refused join or a failed reveal stay with the rules. */
 bool engine_cmd_valid(const World *w, const Map *m, const Params *p, int player, const Cmd *c);
 void make_view(const World *w, const Map *m, int player, View *out);
+
+/* SHA-256(dest || nonce || depart_id) for CMD_DEPART; the reveal must reproduce it (R3.5). */
+void engine_commit(uint8_t dest, const uint8_t nonce[NONCE_LEN], uint16_t depart_id, uint8_t out[COMMIT_LEN]);
+
+/* 總人數 (glossary): units in regions plus units marching. */
+int engine_total_units(const World *w, int player);
 
 #endif

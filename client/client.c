@@ -87,10 +87,24 @@ static struct {
     uint8_t ncmd[WINDOW][MAX_P];
 
     int32_t cur_tick;        /* next tick to compute */
+
+    /* outgoing commands: the UI and the bot push here, the tick thread drains (one queue for all inputs) */
+    Cmd queue[MAX_CMDS];
+    int nqueue;
+    uint16_t next_depart_id;
+    Rng local_rng;           /* private randomness (nonces, bot choices); never the shared World.rng */
+    struct {
+        bool used;
+        uint16_t id;
+        uint8_t dest;
+        uint8_t nonce[NONCE_LEN];
+        int32_t reveal_tick; /* -1 until the departure is scheduled */
+    } reveal[MAX_MARCH];
     int64_t start_at;        /* local monotonic time of tick 0 */
     pthread_t tick_th;
     bool tick_started, tick_done, end_received, quit;
     int64_t done_at;
+    int stat_fights;
 } G = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER};
 
 static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -177,12 +191,129 @@ static int missing_for(int32_t t)
 
 /* ---------- tick thread ---------- */
 
-static uint8_t decide(Cmd *out)
+/* Queue a move (R3.2). Only the starting region and count go out now; the destination is
+ * hidden behind SHA-256(dest || nonce || id) until the arrival tick (R3.5, 5.5). Caller holds G.mx. */
+static bool queue_move(int from, int count, int dest)
 {
-    (void)out;
-    /* Humans: commands typed in the UI go here. Bots: a strategy goes here.
-     * Movement is not in the engine yet, so both send empty ticks for now. */
-    return 0;
+    int slot = -1;
+    for (int i = 0; i < MAX_MARCH && slot < 0; i++)
+        if (!G.reveal[i].used)
+            slot = i;
+    if (slot < 0 || G.nqueue >= MAX_CMDS - 4)
+        return false;
+    uint16_t id = G.next_depart_id++;
+    G.reveal[slot].used = true;
+    G.reveal[slot].id = id;
+    G.reveal[slot].dest = (uint8_t)dest;
+    G.reveal[slot].reveal_tick = -1;
+    for (int i = 0; i < NONCE_LEN; i += 8) {
+        uint64_t r = rng_next(&G.local_rng);
+        memcpy(G.reveal[slot].nonce + i, &r, NONCE_LEN - i < 8 ? (size_t)(NONCE_LEN - i) : 8);
+    }
+    Cmd *c = &G.queue[G.nqueue++];
+    memset(c, 0, sizeof *c);
+    c->op = CMD_DEPART;
+    c->u.depart.from = (uint8_t)from;
+    c->u.depart.count = (uint16_t)count;
+    c->u.depart.depart_id = id;
+    engine_commit((uint8_t)dest, G.reveal[slot].nonce, id, c->u.depart.commit);
+    return true;
+}
+
+/* ---------- bot ---------- */
+
+/* Is region r worth walking to for player me standing with `strength` units? */
+static bool bot_goal(int r, int me, int strength)
+{
+    const Region *g = &G.world.region[r];
+    int enemy = 0;
+    for (int k = 0; k < G.n; k++)
+        if (k != me && g->units[k] > enemy)
+            enemy = g->units[k];
+    if (enemy)
+        return enemy < strength;         /* only pick fights we win */
+    if (g->object)
+        return true;                     /* 人手 / 檔案 */
+    return G.map.type[r] != REGION_GENERAL && g->owner != me; /* territory to take */
+}
+
+/* First step from `from` toward the nearest goal (BFS over the map), or -1. */
+static int bot_next_step(int from, int strength)
+{
+    int prev[MAX_R], queue[MAX_R], head = 0, tail = 0;
+    for (int r = 0; r < G.map.n; r++)
+        prev[r] = -2;
+    prev[from] = -1;
+    queue[tail++] = from;
+    while (head < tail) {
+        int r = queue[head++];
+        if (r != from && bot_goal(r, G.me, strength)) {
+            while (prev[r] != from)
+                r = prev[r];
+            return r;
+        }
+        for (int i = 0; i < G.map.nadj[r]; i++) {
+            int nb = G.map.adj[r][i];
+            if (prev[nb] == -2) {
+                prev[nb] = r;
+                queue[tail++] = nb;
+            }
+        }
+    }
+    return -1;
+}
+
+/* A deliberately simple strategy (P0): every 2 seconds each stack walks toward the nearest
+ * object, unowned territory, or weaker enemy. It reads the full world (no fog) for now.
+ * Runs on the tick thread, the only writer of G.world, so reading without the lock is safe. */
+static void bot_think(void)
+{
+    if ((G.cur_tick + G.me) % (2 * TICKS_PER_SEC) != 0)
+        return;
+    for (int r = 0; r < G.map.n; r++) {
+        int units = G.world.region[r].units[G.me];
+        if (!units)
+            continue;
+        const Region *g = &G.world.region[r];
+        if (g->timer_side == G.me)
+            continue;                    /* busy capturing or picking up here */
+        int keep = r == G.map.hq[G.me] && units > 1 ? 1 : 0;
+        int step = bot_next_step(r, units - keep);
+        if (step < 0)
+            continue;
+        pthread_mutex_lock(&G.mx);
+        queue_move(r, units - keep, step);
+        pthread_mutex_unlock(&G.mx);
+    }
+}
+
+/* Take everything queued for execution tick `exec`: reveals due at `exec`, then new orders. */
+static uint8_t drain_commands(int32_t exec, Cmd *out)
+{
+    uint8_t n = 0;
+    pthread_mutex_lock(&G.mx);
+    for (int i = 0; i < MAX_MARCH && n < MAX_CMDS; i++) {
+        if (!G.reveal[i].used || G.reveal[i].reveal_tick != exec)
+            continue;
+        Cmd *c = &out[n++];
+        memset(c, 0, sizeof *c);
+        c->op = CMD_REVEAL;
+        c->u.reveal.depart_id = G.reveal[i].id;
+        c->u.reveal.dest = G.reveal[i].dest;
+        memcpy(c->u.reveal.nonce, G.reveal[i].nonce, NONCE_LEN);
+        G.reveal[i].used = false;
+    }
+    for (int q = 0; q < G.nqueue && n < MAX_CMDS; q++) {
+        out[n] = G.queue[q];
+        if (out[n].op == CMD_DEPART) /* departs at exec, arrives (and must reveal) march_ticks later */
+            for (int i = 0; i < MAX_MARCH; i++)
+                if (G.reveal[i].used && G.reveal[i].reveal_tick < 0 && G.reveal[i].id == out[n].u.depart.depart_id)
+                    G.reveal[i].reveal_tick = exec + G.params.march_ticks;
+        n++;
+    }
+    G.nqueue = 0;
+    pthread_mutex_unlock(&G.mx);
+    return n;
 }
 
 static void *tick_main(void *arg)
@@ -201,7 +332,9 @@ static void *tick_main(void *arg)
         /* 1. our commands for t + delay: keep, send to every peer, copy to the server */
         if (t + delay < end) {
             Cmd mine[MAX_CMDS];
-            uint8_t nm = decide(mine);
+            if (G.bot)
+                bot_think();
+            uint8_t nm = drain_commands(t + delay, mine);
             int len = proto_encode_tick(buf, sizeof buf, (uint32_t)(t + delay), mine, nm);
             pthread_mutex_lock(&G.mx);
             store_cmds(G.me, (uint32_t)(t + delay), mine, nm);
@@ -249,6 +382,11 @@ static void *tick_main(void *arg)
         G.cur_tick = t + 1;
         fp = world_fingerprint(&G.world);
         int64_t my_score = G.world.score[G.me];
+        int my_units = engine_total_units(&G.world, G.me);
+        int fights = 0;
+        for (int i = 0; i < ev.n; i++)
+            fights += ev.ev[i].type == EV_FIGHT;
+        G.stat_fights += fights;
         pthread_mutex_unlock(&G.mx);
 
         if ((t + 1) % G.params.reconcile_ticks == 0) { /* 5.8 */
@@ -256,14 +394,16 @@ static void *tick_main(void *arg)
             send_server(MSG_FINGERPRINT, buf, (uint16_t)len);
         }
         if (!G.quiet && (t + 1) % TICKS_PER_SEC == 0)
-            say("tick %d/%d | fp %016llx | score %lld.%02lld", t + 1, end, (unsigned long long)fp,
-                (long long)(my_score / CENTI), (long long)(my_score % CENTI));
+            say("tick %d/%d | fp %016llx | score %lld.%02lld | units %d", t + 1, end, (unsigned long long)fp,
+                (long long)(my_score / CENTI), (long long)(my_score % CENTI), my_units);
     }
 
     int len = proto_encode_tick_fp(buf, sizeof buf, (uint32_t)G.cur_tick, fp);
     send_server(MSG_RESULT, buf, (uint16_t)len);
     pthread_mutex_lock(&G.mx);
-    say("finished at tick %d, fingerprint %016llx", G.cur_tick, (unsigned long long)fp);
+    say("finished at tick %d, fingerprint %016llx, score %lld.%02lld, fights seen %d", G.cur_tick,
+        (unsigned long long)fp, (long long)(G.world.score[G.me] / CENTI), (long long)(G.world.score[G.me] % CENTI),
+        G.stat_fights);
     set_state(C_ENDED);
     G.tick_done = true;
     G.done_at = now_ms();
@@ -607,6 +747,15 @@ int main(int argc, char **argv)
         G.peer_fd[p] = -1;
         G.pending[p].fd = -1;
     }
+
+    uint64_t seed = (uint64_t)now_ms() ^ ((uint64_t)getpid() << 32);
+    FILE *ur = fopen("/dev/urandom", "rb");
+    if (ur) {
+        if (fread(&seed, sizeof seed, 1, ur) != 1)
+            seed ^= 0x9e3779b9;
+        fclose(ur);
+    }
+    rng_seed(&G.local_rng, seed);
 
     G.listen_fd = net_listen(0, &G.listen_port);
     if (G.listen_fd < 0) {
