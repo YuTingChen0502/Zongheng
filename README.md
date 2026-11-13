@@ -2,4 +2,32 @@
 
 網路程式設計期末專題第 12 組：即時外交策略遊戲，4–8 人、一局 15 分鐘。
 
-設計依據是組內的《縱橫｜內部設計文件》；本 repo 只放程式。
+設計依據是組內的《縱橫｜內部設計文件》；實作層的約定與 11/19 前的計畫在 [docs/implementation-plan.md](docs/implementation-plan.md)。
+
+## Build
+
+Needs a C11 compiler and make (Linux or macOS). ncurses will be needed once the client lands.
+
+```sh
+make          # build/libzh.a + tests
+make test     # run unit tests (AddressSanitizer + UBSan on by default)
+make SAN=     # build without sanitizers
+```
+
+## Layout
+
+| Path | What |
+|---|---|
+| `common/frame.*` | message framing: 1-byte type + 2-byte length; reassembles partial reads (5.1) |
+| `common/proto.*` | message type ids (5.9) and tick-command encoding (5.3) |
+| `common/engine.*` | rules engine R1–R7, pure and deterministic; the contract between network and rules |
+| `common/map.*` | grid maps and adjacency; maps live in `maps/` |
+| `common/params.*` | parameter table, converted from seconds to ticks |
+| `common/rng.*` | shared-seed PRNG (splitmix64) |
+| `tests/` | unit tests; every conflict scenario in design doc 5.13 should end up here |
+
+Coming next: `server/`, `client/` (network, tick and ncurses UI threads), `bot/`, `tools/replay`.
+
+## Ground rules for engine code
+
+Integers only (scores in 0.01-point units), no `time()`/`rand()`/`malloc`, ties broken by lowest player id (R7.3). Break one and clients silently desync.

@@ -1,0 +1,87 @@
+/* proto.h - message types (design doc 5.9) and tick command encoding (5.3)
+ *
+ * Type ranges: 0x01-0x1F player->server, 0x20-0x3F server->player,
+ * 0x40-0x4F player<->player. MSG_HEARTBEAT is used in both directions.
+ * All multi-byte fields are network byte order (big-endian).
+ */
+#ifndef ZH_PROTO_H
+#define ZH_PROTO_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+enum MsgType {
+    /* player -> server */
+    MSG_JOIN = 0x01,          /* join: player name */
+    MSG_MESH_DONE = 0x02,     /* mesh complete */
+    MSG_HEARTBEAT = 0x03,     /* heartbeat (both directions) */
+    MSG_STALL_REPORT = 0x04,  /* stall report: peer, stuck tick */
+    MSG_CMD_INVENTORY = 0x05, /* command inventory: peer, commands held */
+    MSG_FINGERPRINT = 0x06,   /* world fingerprint: tick, hash */
+    MSG_CARD_USE = 0x07,      /* card use: kind, target */
+    MSG_FILE_TAKEN = 0x08,    /* file taken: tick, object id */
+    MSG_DEST_DELIVER = 0x09,  /* destination handover: depart id, dest, nonce */
+    MSG_LINE_COPY = 0x0A,     /* secret line copy */
+    MSG_RESULT = 0x0B,        /* result: final scores */
+    MSG_CMD_COPY = 0x0C,      /* command copy: same payload as MSG_TICK_CMDS */
+
+    /* server -> player */
+    MSG_GAME_SETUP = 0x20,    /* game setup: id, map, params, seed, address table */
+    MSG_START = 0x21,         /* start: countdown */
+    MSG_CMD_QUERY = 0x22,     /* command query: peer */
+    MSG_OFFLINE = 0x23,       /* offline: peer, from tick, missing commands */
+    MSG_CARD_KIND = 0x24,     /* card kind */
+    MSG_WATCH_NOTICE = 0x25,  /* watch notice: regions, until (watcher hidden) */
+    MSG_WATCH_RESULT = 0x26,  /* watch result: depart id, dest */
+    MSG_TAP_BEGIN = 0x27,     /* tap begin: peers, until */
+    MSG_TAP_END = 0x28,       /* tap end */
+    MSG_TAP_CONTENT = 0x29,   /* tap content */
+    MSG_NOISE = 0x2A,         /* line noise */
+    MSG_DESYNC = 0x2B,        /* desync: tick, mismatching players */
+    MSG_END = 0x2C,           /* end: final ranking */
+    MSG_CMD_LOG = 0x2D,       /* command log (P1: rejoin/spectate; chunk above 64 KB) */
+    MSG_REJOIN = 0x2E,        /* rejoin announce (P1) */
+
+    /* player <-> player */
+    MSG_HELLO = 0x40,         /* hello: player id */
+    MSG_TICK_CMDS = 0x41,     /* tick commands: tick, command list */
+    MSG_LINE = 0x42,          /* secret line: text or quick phrase */
+};
+
+/* the 8 in-tick commands (5.3) */
+enum CmdOp {
+    CMD_DEPART = 0x01, /* depart */
+    CMD_REVEAL = 0x02, /* reveal */
+    CMD_JOIN = 0x03,   /* join alliance */
+    CMD_ALLOW = 0x04,  /* allow list */
+    CMD_DEFECT = 0x05, /* defect */
+    CMD_FIRE = 0x06,   /* fire */
+    CMD_LINE = 0x07,   /* open/close secret line */
+    CMD_CARD = 0x08,   /* use card (kind not included) */
+};
+
+#define COMMIT_LEN 32 /* SHA-256(dest || nonce || depart id) */
+#define NONCE_LEN 16
+#define MAX_CMDS 16   /* max commands per player per tick */
+
+typedef struct {
+    uint8_t op;
+    union {
+        struct { uint8_t from; uint16_t count; uint16_t depart_id; uint8_t commit[COMMIT_LEN]; } depart;
+        struct { uint16_t depart_id; uint8_t dest; uint8_t nonce[NONCE_LEN]; } reveal;
+        struct { uint8_t leader; uint8_t region; } join;
+        struct { uint8_t add; uint8_t player; } allow;
+        struct { uint8_t region; } fire;
+        struct { uint8_t open; uint8_t peer; } line;
+    } u;
+} Cmd;
+
+/* Tick command payload: tick u32 | n u8 | n x (op u8 + fields). An empty tick is n = 0.
+ * Returns bytes written; -1 if cap is too small or a command is invalid. */
+int proto_encode_tick(uint8_t *out, size_t cap, uint32_t tick, const Cmd *cmds, uint8_t n);
+
+/* Decode at most max commands. Returns -1 on malformed input, unknown op or
+ * trailing bytes. All peer input goes through here; bad data must never crash us. */
+int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, uint8_t *n, uint8_t max);
+
+#endif
