@@ -84,6 +84,7 @@ enum EventType {
     EV_NONE = 0,
     EV_ARRIVE, EV_FIGHT, EV_STANDOFF, EV_DEFECT, EV_CAPTURE,
     EV_OBJECT_SPAWN, EV_OBJECT_TAKEN, EV_REFILL, EV_ENDGAME, EV_REVEAL_FAIL,
+    EV_INVALID_CMD,          /* a = player, value = op; the command was ignored */
 };
 
 typedef struct {
@@ -110,6 +111,12 @@ typedef struct {
 void engine_init(World *w, const Map *m, const Params *p, uint64_t seed);
 void engine_step(World *w, const Map *m, const Params *p, const TickInput *in, Events *out);
 uint64_t world_fingerprint(const World *w); /* public state only (5.8) */
+
+/* Can this command apply to this world? engine_step calls it on every command first
+ * and drops the ones that fail (logged as EV_INVALID_CMD), identically on every client.
+ * It only rejects impossible input (bad ids, more units than you have, unknown march);
+ * rule outcomes such as a refused join or a failed reveal stay with the rules. */
+bool engine_cmd_valid(const World *w, const Map *m, const Params *p, int player, const Cmd *c);
 void make_view(const World *w, const Map *m, int player, View *out);
 
 #endif

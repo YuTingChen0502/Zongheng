@@ -26,7 +26,7 @@ int main(void)
     /* Two worlds fed the same input must stay identical (lockstep's core assumption). */
     static World a, b;
     static TickInput in;
-    Events ev;
+    Events ev, ev2;
     memset(&in, 0, sizeof in);
     engine_init(&a, &m, &p, 42);
     engine_init(&b, &m, &p, 42);
@@ -67,6 +67,67 @@ int main(void)
     for (int i = 0; i < 100; i++)
         CHECK(rng_next(&r1) == rng_next(&r2));
     CHECK(rng_below(&r1, 10) < 10);
+
+    /* Fingerprint covers alliances, RNG, offline flags and the object timer, so a
+     * divergence there is caught the tick it happens. */
+    engine_init(&a, &m, &p, 42);
+    f0 = world_fingerprint(&a);
+    b = a;
+    b.alliance[0].used = true;
+    b.alliance[0].leader = 1;
+    CHECK(world_fingerprint(&b) != f0);
+    b = a;
+    rng_next(&b.rng);
+    CHECK(world_fingerprint(&b) != f0);
+    b = a;
+    b.offline[3] = true;
+    CHECK(world_fingerprint(&b) != f0);
+    b = a;
+    b.next_object_tick++;
+    CHECK(world_fingerprint(&b) != f0);
+    /* ...but not private data: a march's destination before reveal. */
+    a.march[0].used = true;
+    a.march[0].dest = -1;
+    b = a;
+    b.march[0].dest = 5;
+    CHECK(world_fingerprint(&a) == world_fingerprint(&b));
+
+    /* Invalid commands are dropped identically everywhere and never change the world. */
+    engine_init(&a, &m, &p, 42);
+    engine_init(&b, &m, &p, 42);
+    static TickInput bad;
+    memset(&bad, 0, sizeof bad);
+    Cmd *c = bad.cmd[0];
+    c[0].op = CMD_DEPART; c[0].u.depart.from = 0; c[0].u.depart.count = 99;  /* more than owned */
+    c[1].op = CMD_DEPART; c[1].u.depart.from = 200; c[1].u.depart.count = 1; /* no such region */
+    c[2].op = CMD_FIRE;   c[2].u.fire.region = 24;                             /* no units there */
+    c[3].op = CMD_JOIN;   c[3].u.join.leader = 0; c[3].u.join.region = 0;      /* join yourself */
+    c[4].op = CMD_LINE;   c[4].u.line.peer = 7;                                /* only 6 players */
+    c[5].op = CMD_CARD;                                                        /* empty hand */
+    c[6].op = CMD_REVEAL; c[6].u.reveal.depart_id = 9;                         /* unknown march */
+    c[7].op = 0x7F;                                                            /* unknown op */
+    bad.ncmd[0] = 8;
+    bad.ncmd[1] = 200;                                                         /* count > MAX_CMDS */
+    engine_step(&a, &m, &p, &bad, &ev);
+    engine_step(&b, &m, &p, &in, &ev2);
+    CHECK(memcmp(&a, &b, sizeof a) == 0);
+    int invalid = 0;
+    for (int i = 0; i < ev.n; i++)
+        invalid += ev.ev[i].type == EV_INVALID_CMD;
+    CHECK(invalid == 8 + MAX_CMDS); /* player 1's count of 200 is clamped to MAX_CMDS; op 0 is invalid */
+    Cmd okc = {0};
+    okc.op = CMD_DEPART; okc.u.depart.from = 0; okc.u.depart.count = 2; okc.u.depart.depart_id = 1;
+    CHECK(engine_cmd_valid(&a, &m, &p, 0, &okc));
+    CHECK(!engine_cmd_valid(&a, &m, &p, 1, &okc)); /* player 1 has nobody in region 0 */
+    a.offline[0] = true;
+    CHECK(!engine_cmd_valid(&a, &m, &p, 0, &okc));
+
+    /* Extra edges for non-grid links; MAX_ADJ caps them. */
+    CHECK(map_parse_grid(&m, "1 . .\n. . 2\nedge 0 5\n", 2, err, sizeof err) == 0);
+    CHECK(map_adjacent(&m, 0, 5) && map_adjacent(&m, 5, 0) && m.nadj[0] == 3);
+    CHECK(map_parse_grid(&m, "1 . .\n. . 2\nedge 0 9\n", 2, err, sizeof err) == -1);
+    CHECK(map_parse_grid(&m, "1 . .\n. . 2\nedge 0\n", 2, err, sizeof err) == -1);
+    CHECK(map_add_edge(&m, 1, 1) == -1);
 
     CHECK_DONE("test_engine");
 }
