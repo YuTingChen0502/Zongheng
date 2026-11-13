@@ -629,6 +629,7 @@ int main(int argc, char **argv)
     frame_reader_init(G.server_rd);
     JoinMsg j;
     memset(&j, 0, sizeof j);
+    j.version = PROTO_VERSION;
     memcpy(j.name, G.name, sizeof j.name);
     j.listen_port = G.listen_port;
     uint8_t buf[64];

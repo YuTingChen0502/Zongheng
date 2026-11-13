@@ -420,6 +420,11 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
             conn_close(i, "malformed join");
             return;
         }
+        if (j.version != PROTO_VERSION) {
+            fprintf(stderr, "[server] %s speaks protocol %u, we speak %u\n", j.name, j.version, PROTO_VERSION);
+            conn_close(i, "protocol version mismatch");
+            return;
+        }
         c->joined = true;
         memcpy(c->name, j.name, sizeof c->name);
         c->port = j.listen_port;

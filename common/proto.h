@@ -88,12 +88,14 @@ int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, 
 
 /* ---- control messages (player <-> server, peer hello) ---- */
 
+#define PROTO_VERSION 1   /* bump on any wire-format change; the server refuses mismatched clients */
 #define NAME_LEN 16       /* max player name bytes, not counting the terminator */
 #define MAP_TEXT_MAX 4096
 
 enum ParamPreset { PRESET_SHORT = 0, PRESET_STANDARD = 1 };
 
 typedef struct {
+    uint16_t version;       /* PROTO_VERSION of the sender */
     char name[NAME_LEN + 1];
     uint16_t listen_port;   /* where this player accepts peer connections */
 } JoinMsg;

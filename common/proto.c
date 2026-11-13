@@ -138,6 +138,7 @@ static void r_str(R *r, char *s, size_t max)
 int proto_encode_join(uint8_t *out, size_t cap, const JoinMsg *m)
 {
     W w = w_init(out, cap);
+    w_u16(&w, m->version);
     w_str(&w, m->name, NAME_LEN);
     w_u16(&w, m->listen_port);
     return w.err ? -1 : (int)w.len;
@@ -147,6 +148,7 @@ int proto_decode_join(const uint8_t *in, size_t len, JoinMsg *m)
 {
     R r = r_init(in, len);
     memset(m, 0, sizeof *m);
+    m->version = r_u16(&r);
     r_str(&r, m->name, NAME_LEN);
     m->listen_port = r_u16(&r);
     return r_done(&r) ? 0 : -1;

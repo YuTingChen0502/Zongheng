@@ -48,11 +48,11 @@ int main(void)
     CHECK(proto_encode_tick(buf, 4, 1, in, 3) == -1); /* buffer too small */
 
     /* join and setup round-trip */
-    JoinMsg j = {.listen_port = 40001}, j2;
+    JoinMsg j = {.version = PROTO_VERSION, .listen_port = 40001}, j2;
     strcpy(j.name, "alice");
     len = proto_encode_join(buf, sizeof buf, &j);
     CHECK(len > 0 && proto_decode_join(buf, (size_t)len, &j2) == 0);
-    CHECK(strcmp(j2.name, "alice") == 0 && j2.listen_port == 40001);
+    CHECK(strcmp(j2.name, "alice") == 0 && j2.listen_port == 40001 && j2.version == PROTO_VERSION);
 
     static SetupMsg su, su2;
     static uint8_t big[8192];
