@@ -3,6 +3,8 @@
 
 #include <string.h>
 
+#include "sha256.h"
+
 static void emit(Events *out, uint8_t type, int region, int a, int b, int32_t value)
 {
     if (out->n >= MAX_EVENTS)
@@ -100,37 +102,292 @@ static bool in_endgame(const World *w, const Params *p)
     return w->tick >= p->match_ticks - p->endgame_ticks; /* R1.3 */
 }
 
-/* R7.2 step 1 */
-static void step_commands(World *w, const Map *m, const Params *p, const TickInput *in, Events *out)
+void engine_commit(uint8_t dest, const uint8_t nonce[NONCE_LEN], uint16_t depart_id, uint8_t out[COMMIT_LEN])
 {
-    (void)w; (void)m; (void)p; (void)in; (void)out;
-    /* TODO order: allow list (R4.1) -> defect (R4.7) -> same-region join (R4.2)
-     *   -> secret line (R6.4) -> card (R6.6) -> depart (R3.2, R3.5) */
+    uint8_t buf[1 + NONCE_LEN + 2];
+    buf[0] = dest;
+    memcpy(buf + 1, nonce, NONCE_LEN);
+    buf[1 + NONCE_LEN] = (uint8_t)(depart_id >> 8);
+    buf[2 + NONCE_LEN] = (uint8_t)depart_id;
+    sha256(buf, sizeof buf, out);
 }
 
-/* R7.2 step 2 */
-static void step_arrivals(World *w, const Map *m, const Params *p, Events *out)
+int engine_total_units(const World *w, int player)
 {
-    (void)w; (void)m; (void)p; (void)out;
-    /* TODO reveal + verify commit, merge, join, defect takes effect, failed reveal returns (R3.5, R3.6) */
+    int n = 0;
+    for (int r = 0; r < MAX_R; r++)
+        n += w->region[r].units[player];
+    for (int i = 0; i < MAX_MARCH; i++)
+        if (w->march[i].used && w->march[i].player == player)
+            n += w->march[i].count;
+    return n;
 }
 
-/* R7.2 step 3 */
-static void step_fights(World *w, const Map *m, const Params *p, Events *out)
+static int mult_now(const World *w, const Params *p) { return in_endgame(w, p) ? p->endgame_mult : 1; }
+
+/* Number of sides with units in a region, and the only side if there is exactly one. */
+static int sides_in(const Region *g, int players, int *only)
 {
-    (void)w; (void)m; (void)p; (void)out;
-    /* TODO attack arrivals, ordered fire, standoff timeout (R5.1-R5.5) */
+    int n = 0;
+    *only = NO_PLAYER;
+    for (int k = 0; k < players; k++)
+        if (g->units[k] > 0) {
+            n++;
+            *only = k;
+        }
+    if (n != 1)
+        *only = NO_PLAYER;
+    return n;
 }
 
-/* R7.2 step 4 */
+static bool region_empty(const Region *g)
+{
+    for (int k = 0; k < MAX_P; k++)
+        if (g->units[k])
+            return false;
+    return true;
+}
+
+/* Per-tick scratch passed between the R7.2 steps. */
+typedef struct {
+    bool fight[MAX_R];       /* fight this tick: attack arrival, ordered fire, standoff timeout */
+    const TickInput *in;     /* for reveals, which are processed in step 2 */
+} Scratch;
+
+/* R7.2 step 1: allow list -> defect -> same-region join -> secret line -> card -> depart.
+ * Alliances, lines and cards come with R4/R6; departures and fire orders are live. */
+static void step_commands(World *w, const Map *m, const Params *p, Scratch *sc, Events *out)
+{
+    (void)m;
+    const TickInput *in = sc->in;
+    for (int k = 0; k < p->players; k++) { /* R7.3: lowest player id first */
+        for (int i = 0; i < in->ncmd[k]; i++) {
+            const Cmd *c = &in->cmd[k][i];
+            if (c->op == CMD_FIRE) {
+                /* R5.1: only meaningful in a standoff; otherwise nothing to fire at */
+                Region *g = &w->region[c->u.fire.region];
+                int only;
+                if (sides_in(g, p->players, &only) >= 2)
+                    sc->fight[c->u.fire.region] = true;
+                continue;
+            }
+            if (c->op != CMD_DEPART)
+                continue; /* TODO R4.1, R4.7, R4.2, R6.4, R6.6 */
+            Region *g = &w->region[c->u.depart.from];
+            if (c->u.depart.count > g->units[k]) {
+                /* a second departure this tick took the units already */
+                emit(out, EV_INVALID_CMD, c->u.depart.from, k, NO_PLAYER, c->op);
+                continue;
+            }
+            int slot = -1;
+            for (int j = 0; j < MAX_MARCH && slot < 0; j++)
+                if (!w->march[j].used)
+                    slot = j;
+            if (slot < 0) {
+                emit(out, EV_INVALID_CMD, c->u.depart.from, k, NO_PLAYER, c->op);
+                continue;
+            }
+            March *mv = &w->march[slot];
+            memset(mv, 0, sizeof *mv);
+            mv->used = true;
+            mv->depart_id = c->u.depart.depart_id;
+            mv->player = (uint8_t)k;
+            mv->from = c->u.depart.from;
+            mv->count = c->u.depart.count;
+            mv->arrive_tick = w->tick + p->march_ticks;
+            mv->dest = -1;
+            memcpy(mv->commit, c->u.depart.commit, COMMIT_LEN);
+            g->units[k] = (uint16_t)(g->units[k] - c->u.depart.count); /* R3.2: leaves this tick */
+            emit(out, EV_DEPART, mv->from, k, NO_PLAYER, mv->count);
+        }
+    }
+}
+
+static const Cmd *find_reveal(const TickInput *in, int player, uint16_t depart_id)
+{
+    for (int i = 0; i < in->ncmd[player]; i++) {
+        const Cmd *c = &in->cmd[player][i];
+        if (c->op == CMD_REVEAL && c->u.reveal.depart_id == depart_id)
+            return c;
+    }
+    return NULL;
+}
+
+/* R7.2 step 2: reveal, then arrive per R3.6. Marches are handled in player order (R7.3),
+ * then by slot, which is identical on every client. */
+static void step_arrivals(World *w, const Map *m, const Params *p, Scratch *sc, Events *out)
+{
+    for (int k = 0; k < p->players; k++) {
+        for (int i = 0; i < MAX_MARCH; i++) {
+            March *mv = &w->march[i];
+            if (!mv->used || mv->player != k || mv->arrive_tick != w->tick)
+                continue;
+
+            /* R3.5: verify the reveal against the commitment; on failure go back where we came from */
+            int dest = mv->from;
+            const Cmd *rv = find_reveal(sc->in, k, mv->depart_id);
+            if (rv && map_adjacent(m, mv->from, rv->u.reveal.dest)) {
+                uint8_t h[COMMIT_LEN];
+                engine_commit(rv->u.reveal.dest, rv->u.reveal.nonce, mv->depart_id, h);
+                if (memcmp(h, mv->commit, COMMIT_LEN) == 0)
+                    dest = rv->u.reveal.dest;
+            }
+            if (dest == mv->from)
+                emit(out, EV_REVEAL_FAIL, dest, k, NO_PLAYER, mv->count);
+
+            /* R3.6 (without alliances): 1 own units -> merge; 3 empty -> occupy; 4 others -> attack */
+            Region *g = &w->region[dest];
+            bool own = g->units[k] > 0;
+            bool empty = region_empty(g);
+            g->units[k] = (uint16_t)(g->units[k] + mv->count);
+            if (!own && !empty)
+                sc->fight[dest] = true; /* 進攻抵達 */
+            emit(out, EV_ARRIVE, dest, k, NO_PLAYER, mv->count);
+            memset(mv, 0, sizeof *mv);
+        }
+    }
+}
+
+/* R5.3-R5.5: every side loses as many units as the second-largest side has. */
+static void resolve_fight(World *w, const Params *p, int r, Events *out)
+{
+    Region *g = &w->region[r];
+    int before[MAX_P], first = 0, second = 0;
+    for (int k = 0; k < p->players; k++) {
+        before[k] = g->units[k];
+        if (before[k] > first) {
+            second = first;
+            first = before[k];
+        } else if (before[k] > second) {
+            second = before[k];
+        }
+    }
+    int survivor = NO_PLAYER;
+    for (int k = 0; k < p->players; k++) {
+        if (!before[k])
+            continue;
+        int left = before[k] - second;
+        g->units[k] = (uint16_t)(left > 0 ? left : 0);
+        if (left > 0)
+            survivor = k;
+    }
+    /* R5.5 merit for the survivor, per wiped-out enemy: coeff * e * min(1, e / s), counts at fire
+     * time, in 0.01 units truncated. Mutual destruction pays nobody. Endgame doubles it (R1.3). */
+    if (survivor != NO_PLAYER) {
+        int64_t s = before[survivor], merit = 0;
+        for (int k = 0; k < p->players; k++) {
+            if (k == survivor || !before[k])
+                continue;
+            int64_t e = before[k];
+            merit += e >= s ? (int64_t)p->merit_coeff * CENTI * e
+                            : (int64_t)p->merit_coeff * CENTI * e * e / s;
+        }
+        w->score[survivor] += merit * mult_now(w, p);
+        emit(out, EV_FIGHT, r, survivor, NO_PLAYER, (int32_t)merit);
+    } else {
+        emit(out, EV_FIGHT, r, NO_PLAYER, NO_PLAYER, 0);
+    }
+    g->standoff_since = -1; /* at most one side is left */
+}
+
+/* R7.2 step 3: attack arrivals, fire orders, and standoff timeouts. */
+static void step_fights(World *w, const Map *m, const Params *p, Scratch *sc, Events *out)
+{
+    for (int r = 0; r < m->n; r++) {
+        Region *g = &w->region[r];
+        int only, n = sides_in(g, p->players, &only);
+        if (n < 2) {
+            g->standoff_since = -1;
+            continue;
+        }
+        if (!sc->fight[r] && g->standoff_since < 0) {
+            g->standoff_since = w->tick; /* 對峙 begins (R5.6) */
+            emit(out, EV_STANDOFF, r, NO_PLAYER, NO_PLAYER, 0);
+        }
+        if (sc->fight[r] || w->tick - g->standoff_since >= p->standoff_ticks)
+            resolve_fight(w, p, r, out);
+    }
+}
+
+/* R2.9: where a refill unit appears. Own HQ if no other side is there, else an own
+ * territory nobody stands in, else a random empty region. */
+static int refill_spot(World *w, const Map *m, const Params *p, int k)
+{
+    int hq = m->hq[k];
+    int only;
+    if (w->region[hq].owner == k && sides_in(&w->region[hq], p->players, &only) == (w->region[hq].units[k] ? 1 : 0))
+        return hq;
+    for (int r = 0; r < m->n; r++)
+        if (w->region[r].owner == k && region_empty(&w->region[r]))
+            return r;
+    int cand[MAX_R], nc = 0;
+    for (int r = 0; r < m->n; r++)
+        if (region_empty(&w->region[r]))
+            cand[nc++] = r;
+    return nc ? cand[rng_below(&w->rng, (uint32_t)nc)] : -1;
+}
+
+/* R7.2 step 4: capture, objects, refill, territory points. */
 static void step_timers_and_score(World *w, const Map *m, const Params *p, Events *out)
 {
-    (void)out;
-    /* TODO capture (R2.2), objects (R2.6, R2.7), refill (R2.9) */
+    for (int r = 0; r < m->n; r++) {
+        Region *g = &w->region[r];
+        int side;
+        if (sides_in(g, p->players, &side) != 1)
+            continue; /* R2.8: timers run only while one side holds the region alone; else paused */
+
+        int need = 0;
+        if (m->type[r] != REGION_GENERAL && g->owner != side)
+            need = p->capture_ticks;                      /* R2.2 (own territory never re-times) */
+        else if (g->object == OBJ_RECRUIT)
+            need = p->recruit_ticks;                      /* R2.6 */
+        else if (g->object == OBJ_FILE && w->hand_count[side] < p->hand_max)
+            need = p->file_ticks;                         /* R2.7: no timing with a full hand */
+        if (!need)
+            continue;
+
+        if (g->timer_side != side) {                      /* R2.8: a different side restarts from zero */
+            g->timer_side = (int8_t)side;
+            g->timer_ticks = 0;
+            if (need == p->capture_ticks && g->owner != NO_PLAYER && m->type[r] != REGION_GENERAL)
+                emit(out, EV_ALERT, r, g->owner, NO_PLAYER, 0); /* R6.3 */
+        }
+        if (++g->timer_ticks < need)
+            continue;
+
+        if (m->type[r] != REGION_GENERAL) {
+            g->owner = (int8_t)side;
+            emit(out, EV_CAPTURE, r, side, NO_PLAYER, 0);
+        } else if (g->object == OBJ_RECRUIT) {
+            g->units[side] = (uint16_t)(g->units[side] + p->recruit_units);
+            emit(out, EV_OBJECT_TAKEN, r, side, NO_PLAYER, OBJ_RECRUIT);
+            g->object = OBJ_NONE;
+        } else {
+            w->hand_count[side]++; /* the card's kind comes privately from the server (5.4) */
+            emit(out, EV_OBJECT_TAKEN, r, side, NO_PLAYER, OBJ_FILE);
+            g->object = OBJ_NONE;
+        }
+        g->timer_side = NO_PLAYER;
+        g->timer_ticks = 0;
+    }
+
+    /* R2.9 refill: below the floor, one unit per interval */
+    if ((w->tick + 1) % p->refill_interval == 0) {
+        for (int k = 0; k < p->players; k++) {
+            int floor_ = w->region[m->hq[k]].owner == k ? p->hq_floor : 1;
+            if (engine_total_units(w, k) >= floor_)
+                continue;
+            int r = refill_spot(w, m, p, k);
+            if (r < 0)
+                continue;
+            w->region[r].units[k]++;
+            emit(out, EV_REFILL, r, k, NO_PLAYER, 1);
+        }
+    }
 
     /* R2.4 territory points, paid once per second (every TICKS_PER_SEC ticks) */
     if ((w->tick + 1) % TICKS_PER_SEC == 0) {
-        int mult = in_endgame(w, p) ? p->endgame_mult : 1;
+        int mult = mult_now(w, p);
         for (int r = 0; r < m->n; r++) {
             int o = w->region[r].owner;
             if (o != NO_PLAYER && m->type[r] != REGION_GENERAL)
@@ -139,11 +396,27 @@ static void step_timers_and_score(World *w, const Map *m, const Params *p, Event
     }
 }
 
-/* R7.2 step 5 */
+/* R7.2 step 5: R2.5 object spawn, on the shared RNG. The interval halves in the endgame (R1.3). */
 static void step_spawn(World *w, const Map *m, const Params *p, Events *out)
 {
-    (void)w; (void)m; (void)p; (void)out;
-    /* TODO R2.5 object spawn via w->rng; interval halves in endgame (R1.3) */
+    if (w->tick + 1 < w->next_object_tick)
+        return;
+    int interval = in_endgame(w, p) ? p->object_interval / 2 : p->object_interval;
+    w->next_object_tick = w->tick + 1 + (interval > 0 ? interval : 1);
+
+    int count = 0, cand[MAX_R], nc = 0;
+    for (int r = 0; r < m->n; r++) {
+        if (w->region[r].object)
+            count++;
+        else if (m->type[r] == REGION_GENERAL && region_empty(&w->region[r]))
+            cand[nc++] = r; /* 無人: no units and no object */
+    }
+    if (count >= p->max_objects || nc == 0)
+        return;
+    int r = cand[rng_below(&w->rng, (uint32_t)nc)];
+    uint32_t roll = rng_below(&w->rng, (uint32_t)(p->ratio_recruit + p->ratio_file));
+    w->region[r].object = roll < (uint32_t)p->ratio_recruit ? OBJ_RECRUIT : OBJ_FILE;
+    emit(out, EV_OBJECT_SPAWN, r, NO_PLAYER, NO_PLAYER, w->region[r].object);
 }
 
 void engine_step(World *w, const Map *m, const Params *p, const TickInput *in, Events *out)
@@ -157,10 +430,13 @@ void engine_step(World *w, const Map *m, const Params *p, const TickInput *in, E
         emit(out, EV_ENDGAME, -1, NO_PLAYER, NO_PLAYER, 0);
 
     TickInput ok;
+    Scratch sc;
+    memset(&sc, 0, sizeof sc);
     filter_input(w, m, p, in, &ok, out);
-    step_commands(w, m, p, &ok, out);
-    step_arrivals(w, m, p, out);
-    step_fights(w, m, p, out);
+    sc.in = &ok;
+    step_commands(w, m, p, &sc, out);
+    step_arrivals(w, m, p, &sc, out);
+    step_fights(w, m, p, &sc, out);
     step_timers_and_score(w, m, p, out);
     step_spawn(w, m, p, out);
     w->tick++;
