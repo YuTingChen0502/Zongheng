@@ -6,10 +6,12 @@
  *
  * Reads only UiSnapshot (fogged through make_view) and acts only through ui_queue_*.
  */
+#define _XOPEN_SOURCE 700 /* wcwidth */
 #include <locale.h>
 #include <ncurses.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 
 #include "net.h"
 #include "ui.h"
@@ -20,7 +22,13 @@
 #define MAP_Y 2
 #define SIDE_X 60
 
-enum { PAIR_P0 = 1, PAIR_FOG = 9, PAIR_BAD, PAIR_GOOD, PAIR_ALERT, PAIR_NET, PAIR_OBJ };
+enum { PAIR_P0 = 1, PAIR_FOG = 9, PAIR_BAD, PAIR_GOOD, PAIR_ALERT, PAIR_NET, PAIR_OBJ, PAIR_LINE };
+
+/* Input modes: plain map keys, waiting for a player letter (p / c), or typing a line message. */
+enum { MODE_MAP = 0, MODE_ALLOW, MODE_CALL, MODE_COMPOSE };
+
+static const char *quick[] = {"一起打 %s", "我要去 %s", "別碰 %s", "你要去哪？"};
+#define NQUICK ((int)(sizeof quick / sizeof quick[0]))
 
 static const char *phase_text[] = {"連線中", "等待其他玩家加入", "玩家互連中", "準備開始", "進行中", "本局結束"};
 
@@ -44,6 +52,35 @@ static void init_colors(void)
     init_pair(PAIR_ALERT, COLOR_BLACK, COLOR_YELLOW);
     init_pair(PAIR_NET, COLOR_BLACK, COLOR_CYAN);
     init_pair(PAIR_OBJ, COLOR_YELLOW, -1);
+    init_pair(PAIR_LINE, COLOR_MAGENTA, -1);
+}
+
+/* Print UTF-8 text at (y, x) using at most `cols` screen columns (CJK counts two). */
+static void put_cols(int y, int x, const char *s, int cols)
+{
+    mbstate_t st;
+    memset(&st, 0, sizeof st);
+    move(y, x);
+    const char *p = s, *end = s + strlen(s);
+    while (p < end) {
+        wchar_t wc;
+        size_t n = mbrtowc(&wc, p, (size_t)(end - p), &st);
+        if (n == (size_t)-1 || n == (size_t)-2 || n == 0)
+            break;
+        int wd = wcwidth(wc);
+        if (wd < 0)
+            wd = 1;
+        if (wd > cols)
+            break;
+        addnstr(p, (int)n);
+        cols -= wd;
+        p += n;
+    }
+}
+
+static void region_name(int r, char *out, size_t n)
+{
+    snprintf(out, n, "%c%d", 'a' + r % snap.map.w, r / snap.map.w + 1);
 }
 
 /* ---------- map ---------- */
@@ -90,15 +127,25 @@ static void draw_cell(const View *v, int r, bool cursor, bool source)
     move(y + 1, x);
     addstr("       ");
     move(y + 1, x);
-    int shown = 0;
-    for (int k = 0; k < snap.n && shown < 2; k++) {
-        if (!g->units[k] || !(vis || v->spotlit[k]))
-            continue;
-        attron(pcolor(k) | (k == snap.me ? A_BOLD : 0));
-        printw("%c%d ", pletter(k), g->units[k] > 99 ? 99 : g->units[k]);
-        attroff(pcolor(k) | A_BOLD);
-        shown++;
-    }
+    /* Group by side so allies read as "A3+B2" (R4.3); stop when the cell is full. */
+    int shown = 0, used = 0, last_side = -1;
+    for (int s = 0; s < snap.n; s++)
+        for (int k = 0; k < snap.n; k++) {
+            if (!g->units[k] || !(vis || v->spotlit[k]) || engine_side_of(&snap.world, r, k) != s)
+                continue;
+            int u = g->units[k] > 99 ? 99 : g->units[k];
+            int wid = (shown ? 1 : 0) + 1 + (u > 9 ? 2 : 1);
+            if (used + wid > CELL_W - 1)
+                continue;
+            if (shown)
+                addch(last_side == s ? '+' : ' ');
+            attron(pcolor(k) | (k == snap.me ? A_BOLD : 0));
+            printw("%c%d", pletter(k), u);
+            attroff(pcolor(k) | A_BOLD);
+            used += wid;
+            shown++;
+            last_side = s;
+        }
     if (!vis && !shown) {
         attron(COLOR_PAIR(PAIR_FOG) | A_BOLD);
         addstr(" ░░░ ");
@@ -159,30 +206,75 @@ static void draw_side(int src, int count)
     for (int i = 0; i < snap.n; i++) {
         int k = order[i];
         attron(pcolor(k) | (k == snap.me ? A_BOLD : 0));
-        mvprintw(y++, SIDE_X, "%c %-8.8s%6lld.%02lld%s", pletter(k), snap.name[k],
+        mvprintw(y++, SIDE_X, "%c %-6.6s%7lld.%02lld%s", pletter(k), snap.name[k],
                  (long long)(w->score[k] / CENTI), (long long)(w->score[k] % CENTI),
                  v.spotlit[k] && w->score[k] > 0 ? " ★" : "");
         attroff(pcolor(k) | A_BOLD);
     }
     y++;
     attron(pcolor(snap.me) | A_BOLD);
-    mvprintw(y++, SIDE_X, "你是 %c  人馬 %d  手牌 %d", pletter(snap.me), engine_total_units(w, snap.me),
+    mvprintw(y++, SIDE_X, "你是 %c 人馬%d 手牌%d", pletter(snap.me), engine_total_units(w, snap.me),
              w->hand_count[snap.me]);
     attroff(pcolor(snap.me) | A_BOLD);
-    if (src >= 0) {
-        char n[8];
-        snprintf(n, sizeof n, "%d", count);
-        mvprintw(y++, SIDE_X, "已選 %c%d，派 %s 人", 'a' + src % snap.map.w, src / snap.map.w + 1,
-                 count ? n : "全部");
+
+    /* alliances we are in: one per region (R4.3), the leader first */
+    int shown_al = 0;
+    for (int i = 0; i < MAX_P && shown_al < 2; i++) {
+        const Alliance *al = &w->alliance[i];
+        bool in = al->used && al->leader == snap.me;
+        for (int j = 0; al->used && j < al->nmembers; j++)
+            in = in || al->members[j] == snap.me;
+        if (!in)
+            continue;
+        char where[8], who[24];
+        if (al->region == MARCHING)
+            snprintf(where, sizeof where, "行軍");
+        else
+            region_name(al->region, where, sizeof where);
+        int n = 0;
+        who[n++] = pletter(al->leader); /* leader first, then members in join order */
+        for (int j = 0; j < al->nmembers && n < (int)sizeof who - 3; j++) {
+            who[n++] = '+';
+            who[n++] = pletter(al->members[j]);
+        }
+        who[n] = 0;
+        mvprintw(y++, SIDE_X, "聯手 %s：%s", where, who);
+        shown_al++;
+    }
+    if (!shown_al)
+        mvprintw(y++, SIDE_X, "聯手：無");
+
+    char allow[24];
+    int n = 0;
+    for (int k = 0; k < snap.n; k++)
+        if (k != snap.me && (w->allow[snap.me] >> k & 1) && n < (int)sizeof allow - 2) {
+            allow[n++] = pletter(k);
+        }
+    allow[n] = 0;
+    mvprintw(y++, SIDE_X, "允許：%s", n ? allow : "無");
+
+    int peer = w->line[snap.me];
+    if (peer >= 0) {
+        attron(COLOR_PAIR(PAIR_LINE) | A_BOLD);
+        mvprintw(y++, SIDE_X, "密線：與 %c 通話中", pletter(peer));
+        attroff(COLOR_PAIR(PAIR_LINE) | A_BOLD);
     } else {
-        y++;
+        mvprintw(y++, SIDE_X, "密線：無");
+    }
+
+    if (src >= 0) {
+        char c[8], name[8];
+        snprintf(c, sizeof c, "%d", count);
+        region_name(src, name, sizeof name);
+        mvprintw(y++, SIDE_X, "已選 %s，派 %s 人", name, count ? c : "全部");
     }
     y++;
-    mvprintw(y++, SIDE_X, "方向鍵/hjkl 移動游標");
-    mvprintw(y++, SIDE_X, "Enter 選自己的人馬，");
-    mvprintw(y++, SIDE_X, "      再選相鄰格出發");
-    mvprintw(y++, SIDE_X, "1-9 派幾人  Esc 取消");
-    mvprintw(y++, SIDE_X, "f 在對峙中交火 q 離開");
+    static const char *help[] = {
+        "方向鍵/hjkl 游標",  "Enter 選人馬/出發", "1-9 人數  Esc 取消", "f 交火    a 聯手",
+        "d 倒戈 p+字母 允許", "c+字母 密線/掛斷",  "m 傳話    q 離開",
+    };
+    for (int i = 0; i < (int)(sizeof help / sizeof help[0]) && y < LINES - 2; i++)
+        mvprintw(y++, SIDE_X, "%s", help[i]);
 }
 
 /* ---------- log and network bar ---------- */
@@ -195,16 +287,16 @@ static void draw_log(void)
         return;
     int first = snap.nlog > rows ? snap.nlog - rows : 0;
     for (int i = 0; i < rows; i++) {
-        move(top + i, 0);
-        clrtoeol();
+        mvprintw(top + i, 0, "%*s", SIDE_X - 1, ""); /* the side panel keeps the right-hand columns */
         int idx = first + i;
         if (idx >= snap.nlog)
             continue;
         int pair = snap.tone[idx] == TONE_BAD ? PAIR_BAD
                  : snap.tone[idx] == TONE_ALERT ? PAIR_ALERT
-                 : snap.tone[idx] == TONE_GOOD ? PAIR_GOOD : 0;
+                 : snap.tone[idx] == TONE_GOOD ? PAIR_GOOD
+                 : snap.tone[idx] == TONE_LINE ? PAIR_LINE : 0;
         attron(COLOR_PAIR(pair));
-        mvaddnstr(top + i, 1, snap.log[idx], COLS - 2);
+        put_cols(top + i, 1, snap.log[idx], SIDE_X - 2);
         attroff(COLOR_PAIR(pair));
     }
 }
@@ -227,6 +319,74 @@ static void draw_netbar(void)
 
 /* ---------- main loop ---------- */
 
+static char draft[LINE_TEXT_MAX + 1];
+static int draft_len, quick_next;
+static char flash_msg[96];
+static int flash_frames;
+
+static void say_flash(const char *msg)
+{
+    snprintf(flash_msg, sizeof flash_msg, "%s", msg);
+    flash_frames = 60; /* about three seconds at 20 frames a second */
+}
+
+/* The prompt row just above the network bar, while choosing a player or typing a message. */
+static void draw_prompt(int mode)
+{
+    int y = LINES - 2;
+    char buf[LINE_TEXT_MAX + 64];
+    if (mode == MODE_ALLOW)
+        snprintf(buf, sizeof buf, " 允許誰加入？按對方字母 A-%c（再按一次取消允許），Esc 取消 ", pletter(snap.n - 1));
+    else if (mode == MODE_CALL)
+        snprintf(buf, sizeof buf, " 打密線給誰？按對方字母 A-%c（正在通話的會掛斷），Esc 取消 ", pletter(snap.n - 1));
+    else if (mode == MODE_COMPOSE)
+        snprintf(buf, sizeof buf, " 密線→%c> %s_   (Tab 快捷短句 Enter 送出 Esc 取消)",
+                 snap.world.line[snap.me] >= 0 ? pletter(snap.world.line[snap.me]) : '?', draft);
+    else if (flash_frames > 0)
+        snprintf(buf, sizeof buf, " %s ", flash_msg);
+    else
+        return;
+    mvprintw(y, 0, "%*s", COLS - 1, "");
+    attron(mode == MODE_COMPOSE ? COLOR_PAIR(PAIR_LINE) | A_BOLD : COLOR_PAIR(PAIR_ALERT));
+    put_cols(y, 0, buf, COLS - 1);
+    attroff(COLOR_PAIR(PAIR_LINE) | COLOR_PAIR(PAIR_ALERT) | A_BOLD);
+}
+
+/* Handle one key while composing; returns the next mode. Text is kept as raw UTF-8 bytes. */
+static int compose_key(int ch, int cur)
+{
+    if (ch == 27)
+        return MODE_MAP;
+    if (ch == '\n' || ch == '\r' || ch == KEY_ENTER) {
+        if (draft_len > 0 && !ui_send_line(draft))
+            say_flash("密線已斷，訊息沒送出");
+        draft_len = 0;
+        draft[0] = 0;
+        return MODE_MAP;
+    }
+    if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
+        while (draft_len > 0 && ((unsigned char)draft[draft_len - 1] & 0xC0) == 0x80)
+            draft_len--; /* continuation bytes of the last character */
+        if (draft_len > 0)
+            draft_len--;
+        draft[draft_len] = 0;
+        return MODE_COMPOSE;
+    }
+    if (ch == '\t') {
+        char where[8];
+        region_name(cur, where, sizeof where);
+        snprintf(draft, sizeof draft, quick[quick_next], where);
+        quick_next = (quick_next + 1) % NQUICK;
+        draft_len = (int)strlen(draft);
+        return MODE_COMPOSE;
+    }
+    if (ch >= 0x20 && ch <= 0xFF && ch != 0x7F && draft_len < LINE_TEXT_MAX - 1) {
+        draft[draft_len++] = (char)ch;
+        draft[draft_len] = 0;
+    }
+    return MODE_COMPOSE;
+}
+
 int ui_run(void)
 {
     setlocale(LC_ALL, "");
@@ -234,11 +394,12 @@ int ui_run(void)
     cbreak();
     noecho();
     keypad(stdscr, TRUE);
+    set_escdelay(25);
     curs_set(0);
     timeout(50); /* redraw ~20 times a second even without keys */
     init_colors();
 
-    int cur = -1, src = -1, count = 0;
+    int cur = -1, src = -1, count = 0, mode = MODE_MAP;
     while (!ui_should_exit()) {
         ui_snapshot(&snap);
         erase();
@@ -250,11 +411,16 @@ int ui_run(void)
         } else {
             if (cur < 0)
                 cur = snap.map.hq[snap.me];
+            if (mode == MODE_COMPOSE && snap.world.line[snap.me] < 0) {
+                mode = MODE_MAP; /* the other end hung up while we were typing */
+                say_flash("對方已掛斷密線");
+            }
             View v;
             make_view(&snap.world, &snap.map, snap.me, &v);
             draw_map(&v, cur, src);
             draw_side(src, count);
             draw_log();
+            draw_prompt(mode);
             draw_netbar();
             if (COLS < 80 || LINES < 24)
                 mvprintw(0, 0, "視窗太小，請放大到 80x24 以上");
@@ -264,17 +430,34 @@ int ui_run(void)
                 attroff(COLOR_PAIR(PAIR_ALERT) | A_BOLD);
             }
         }
+        if (flash_frames > 0)
+            flash_frames--;
         refresh();
 
         int ch = getch();
         if (ch == ERR)
             continue;
+        if (mode == MODE_COMPOSE && snap.phase == 4) {
+            mode = compose_key(ch, cur);
+            continue;
+        }
         if (ch == 'q' || ch == 'Q') {
             ui_quit();
             break;
         }
         if (snap.phase != 4 || cur < 0)
             continue;
+        if (mode == MODE_ALLOW || mode == MODE_CALL) {
+            int k = ch >= 'a' && ch <= 'z' ? ch - 'a' : ch >= 'A' && ch <= 'Z' ? ch - 'A' : -1;
+            if (k >= 0 && k < snap.n && k != snap.me) {
+                if (mode == MODE_ALLOW)
+                    ui_toggle_allow(k);
+                else
+                    ui_call(k);
+            }
+            mode = MODE_MAP;
+            continue;
+        }
         int w = snap.map.w, h = snap.map.h;
         int cx = cur % w, cy = cur / w;
         switch (ch) {
@@ -284,6 +467,21 @@ int ui_run(void)
         case KEY_DOWN: case 'j': if (cy < h - 1) cur += w; break;
         case 27: case 'x': src = -1; count = 0; break; /* Esc */
         case 'f': ui_queue_fire(cur); break;
+        case 'a':
+            if (!ui_queue_join(cur))
+                say_flash("這格沒有可以加入的一方");
+            else if (snap.world.region[cur].units[snap.me] == 0)
+                say_flash("已表明要加入，派人馬到這格就會聯手");
+            break;
+        case 'd': ui_queue_defect(); break;
+        case 'p': mode = MODE_ALLOW; break;
+        case 'c': mode = MODE_CALL; break;
+        case 'm':
+            if (snap.world.line[snap.me] >= 0)
+                mode = MODE_COMPOSE;
+            else
+                say_flash("先按 c 加對方字母打密線");
+            break;
         case '\n': case '\r': case KEY_ENTER: case ' ':
             if (src < 0) {
                 if (snap.world.region[cur].units[snap.me] > 0)
