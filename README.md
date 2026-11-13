@@ -11,7 +11,8 @@ Needs a C11 compiler and make (Linux or macOS). ncurses will be needed once the 
 ```sh
 make          # build/libzh.a + tests
 make test     # run unit tests (AddressSanitizer + UBSan on by default)
-make itest    # server + 2/4/8 bot clients play short lockstep matches over TCP, plus disconnect cases (~4 min)
+make itest    # server + 2/4/8 bot clients play short lockstep matches over TCP, plus disconnect cases,
+              # and every match is replayed from its log to the same fingerprint (~5 min)
 make SAN=     # build without sanitizers
 ```
 
@@ -29,6 +30,7 @@ make SAN=     # build without sanitizers
 
 | `server/server.c` | lobby → meshing → running → ended; heartbeats, fingerprint check, command log thread, bots via fork+exec |
 | `client/client.c` | network thread (select) + tick thread; peer mesh (lower id dials higher), lockstep |
+| `tools/replay.c` | replay a command log through the engine, in the ncurses interface or headless (5.12) |
 | `tests/itest.sh` | integration test: server fills every seat with bots, all must end on the same fingerprint |
 
 ### Try it by hand
@@ -72,7 +74,25 @@ marches return to where they started (R7.4, R3.5). `make itest` kills, freezes a
 drops bots mid-match and checks the survivors still agree. Not yet: backup relay for a single
 broken peer link and rejoining (both P1).
 
-Coming next: intelligence cards (R6), `tools/replay`.
+### Replay (5.12)
+
+The server writes every match to a command log (`game.zhlog` by default, `-o` to change it): seed,
+parameters, map, every player's commands for every tick, and offline markers. `build/zh-replay`
+feeds those inputs back through the same engine, so the match plays out exactly as it did.
+
+```sh
+build/zh-replay game.zhlog                       # watch it (80x24 or larger, UTF-8)
+build/zh-replay --check game.zhlog               # headless: final fingerprint and scores
+build/zh-replay --check --expect 72030d14db488d8f game.zhlog   # exit 2 if it differs
+build/zh-replay --check --until 400 game.zhlog   # stop at tick 400 (bisecting a desync)
+```
+
+Watching: space pauses, `+`/`-` change speed (0.25x to 16x), `,`/`.` step one tick, `[`/`]` jump
+10 seconds back or forward, `v` switches between the spectator view (no fog) and one player's view,
+and Tab picks the player. The bottom bar shows the tick and the running fingerprint, so you can
+compare it with what a client printed when chasing a desync.
+
+Coming next: intelligence cards (R6).
 
 ## Extension seams
 

@@ -12,7 +12,7 @@ COMMON  := $(wildcard common/*.c)
 OBJS    := $(COMMON:%.c=$(BUILD)/%.o)
 LIB     := $(BUILD)/libzh.a
 TESTS   := $(patsubst tests/%.c,$(BUILD)/%,$(wildcard tests/test_*.c))
-PROGS   := $(BUILD)/zh-server $(BUILD)/zh-client
+PROGS   := $(BUILD)/zh-server $(BUILD)/zh-client $(BUILD)/zh-replay
 
 .PHONY: all test itest clean
 all: $(LIB) $(PROGS) $(TESTS)
@@ -24,6 +24,10 @@ CURSES  ?= -lncursesw
 
 $(BUILD)/zh-client: client/client.c client/ui_curses.c client/ui.h $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iclient client/client.c client/ui_curses.c $(LIB) -o $@ $(LDFLAGS) $(LDLIBS) $(CURSES)
+
+# The replay tool reuses the ncurses interface; it supplies the ui.h functions itself.
+$(BUILD)/zh-replay: tools/replay.c client/ui_curses.c client/ui.h $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iclient tools/replay.c client/ui_curses.c $(LIB) -o $@ $(LDFLAGS) $(LDLIBS) $(CURSES)
 
 $(LIB): $(OBJS)
 	$(AR) rcs $@ $^

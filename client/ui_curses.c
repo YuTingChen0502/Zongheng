@@ -34,6 +34,17 @@ static const char *phase_text[] = {"連線中", "等待其他玩家加入", "玩
 
 static UiSnapshot snap; /* ~20 KB: keep it off the stack */
 
+bool (*ui_extra_key)(int ch);
+
+/* make_view, or everything visible for a replay spectator */
+static void view_of(View *v)
+{
+    make_view(&snap.world, &snap.map, snap.me, v);
+    if (snap.no_fog)
+        for (int r = 0; r < snap.map.n; r++)
+            v->visible[r] = true;
+}
+
 static int pcolor(int k) { return COLOR_PAIR(PAIR_P0 + k % 8); }
 static char pletter(int k) { return (char)('A' + k); }
 
@@ -193,7 +204,7 @@ static void draw_side(int src, int count)
 
     mvprintw(y++, SIDE_X, "積分榜");
     View v;
-    make_view(w, &snap.map, snap.me, &v);
+    view_of(&v);
     int order[MAX_P];
     for (int k = 0; k < snap.n; k++)
         order[k] = k;
@@ -273,8 +284,13 @@ static void draw_side(int src, int count)
         "方向鍵/hjkl 游標",  "Enter 選人馬/出發", "1-9 人數  Esc 取消", "f 交火    a 聯手",
         "d 倒戈 p+字母 允許", "c+字母 密線/掛斷",  "m 傳話    q 離開",
     };
+    static const char *replay_help[] = {
+        "空白 暫停/播放",    "+ - 速度",          ", . 單步（暫停時）", "[ ] 倒退/快進 10 秒",
+        "v 全知/玩家視角",   "Tab 換玩家",        "q 離開",
+    };
+    const char **h = snap.replay ? replay_help : help;
     for (int i = 0; i < (int)(sizeof help / sizeof help[0]) && y < LINES - 2; i++)
-        mvprintw(y++, SIDE_X, "%s", help[i]);
+        mvprintw(y++, SIDE_X, "%s", h[i]);
 }
 
 /* ---------- log and network bar ---------- */
@@ -303,6 +319,14 @@ static void draw_log(void)
 
 static void draw_netbar(void)
 {
+    if (snap.replay) {
+        attron(COLOR_PAIR(PAIR_NET));
+        move(LINES - 1, 0);
+        clrtoeol();
+        put_cols(LINES - 1, 0, snap.replay_status, COLS - 1);
+        attroff(COLOR_PAIR(PAIR_NET));
+        return;
+    }
     char wait[48];
     if (snap.waiting_on >= 0)
         snprintf(wait, sizeof wait, "等待 %c %s", pletter(snap.waiting_on), snap.name[snap.waiting_on]);
@@ -416,7 +440,7 @@ int ui_run(void)
                 say_flash("對方已掛斷密線");
             }
             View v;
-            make_view(&snap.world, &snap.map, snap.me, &v);
+            view_of(&v);
             draw_map(&v, cur, src);
             draw_side(src, count);
             draw_log();
@@ -436,6 +460,8 @@ int ui_run(void)
 
         int ch = getch();
         if (ch == ERR)
+            continue;
+        if (ui_extra_key && mode == MODE_MAP && ui_extra_key(ch))
             continue;
         if (mode == MODE_COMPOSE && snap.phase == 4) {
             mode = compose_key(ch, cur);
