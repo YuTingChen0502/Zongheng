@@ -1,0 +1,11 @@
+# 7x7 draft map (design doc: map not designed yet; tune after paper prototype)
+# digit k = HQ of player k-1 when the match has >= k players, otherwise a general region
+# T = neutral territory, C = central neutral territory, . = general region
+# Known issue: corner HQs are 3 steps from the nearest territory, edge HQs 2.
+1 . . 7 . . 2
+. . T . T . .
+. T . . . T .
+5 . . C . . 6
+. T . . . T .
+. . T . T . .
+3 . . 8 . . 4
