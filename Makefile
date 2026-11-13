@@ -20,8 +20,10 @@ all: $(LIB) $(PROGS) $(TESTS)
 $(BUILD)/zh-server: server/server.c $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@ $(LDFLAGS) $(LDLIBS)
 
-$(BUILD)/zh-client: client/client.c $(LIB)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@ $(LDFLAGS) $(LDLIBS)
+CURSES  ?= -lncursesw
+
+$(BUILD)/zh-client: client/client.c client/ui_curses.c client/ui.h $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iclient client/client.c client/ui_curses.c $(LIB) -o $@ $(LDFLAGS) $(LDLIBS) $(CURSES)
 
 $(LIB): $(OBJS)
 	$(AR) rcs $@ $^

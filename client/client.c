@@ -36,6 +36,7 @@
 #include "net.h"
 #include "params.h"
 #include "proto.h"
+#include "ui.h"
 
 #define WINDOW 64            /* ticks of commands we can buffer ahead */
 #define HEARTBEAT_MS 1000
@@ -105,28 +106,57 @@ static struct {
     bool tick_started, tick_done, end_received, quit;
     int64_t done_at;
     int stat_fights;
-} G = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER};
+
+    /* interface */
+    bool ui;
+    int waiting_on;
+    bool desync;
+    pthread_mutex_t log_mx;  /* own lock: say() is called with and without G.mx held */
+    char log[UI_LOG_LINES][UI_LOG_LEN];
+    int tone[UI_LOG_LINES];
+    int nlog;
+} G = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .log_mx = PTHREAD_MUTEX_INITIALIZER,
+       .waiting_on = -1};
 
 static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void log_line(int tone, const char *text)
+{
+    pthread_mutex_lock(&G.log_mx);
+    if (G.nlog == UI_LOG_LINES) {
+        memmove(G.log[0], G.log[1], sizeof G.log[0] * (UI_LOG_LINES - 1));
+        memmove(G.tone, G.tone + 1, sizeof G.tone[0] * (UI_LOG_LINES - 1));
+        G.nlog--;
+    }
+    snprintf(G.log[G.nlog], UI_LOG_LEN, "%s", text);
+    G.tone[G.nlog++] = tone;
+    pthread_mutex_unlock(&G.log_mx);
+}
+
 static void say(const char *fmt, ...)
 {
-    /* one write per line so several programs sharing a terminal don't interleave mid-line */
     char line[512];
-    int n = snprintf(line, sizeof line, "[%s] ", G.name);
     va_list ap;
     va_start(ap, fmt);
-    n += vsnprintf(line + n, sizeof line - (size_t)n - 1, fmt, ap);
+    int n = vsnprintf(line, sizeof line - 1, fmt, ap);
     va_end(ap);
+    if (n < 0)
+        return;
     if (n > (int)sizeof line - 2)
         n = (int)sizeof line - 2;
-    line[n++] = '\n';
-    if (write(STDERR_FILENO, line, (size_t)n) < 0)
+    if (G.ui) { /* the terminal belongs to ncurses: show it in the log panel instead */
+        log_line(TONE_NET, line);
+        return;
+    }
+    /* one write per line so several programs sharing a terminal don't interleave mid-line */
+    char out[600];
+    int m = snprintf(out, sizeof out, "[%s] %s\n", G.name, line);
+    if (write(STDERR_FILENO, out, (size_t)(m < (int)sizeof out ? m : (int)sizeof out - 1)) < 0)
         return;
 }
 
 static void set_state(CState s)
 {
-    if (!G.quiet)
+    if (!G.quiet && !G.ui)
         say("state %s -> %s", cstate_name[G.state], cstate_name[s]);
     G.state = s;
 }
@@ -287,6 +317,90 @@ static void bot_think(void)
     }
 }
 
+static void region_name(int r, char out[8])
+{
+    snprintf(out, 8, "%c%d", 'a' + r % G.map.w, r / G.map.w + 1);
+}
+
+/* Turn this tick's events into log lines, keeping only what this player may know (R6.2).
+ * `before` and `after` are the views at the start and end of the tick: a fight we lost
+ * our units in still happened in sight. Caller holds G.mx. */
+static void log_events(const Events *ev, const View *before, const View *after)
+{
+    char line[UI_LOG_LEN], rn[8];
+    for (int i = 0; i < ev->n; i++) {
+        const Event *e = &ev->ev[i];
+        bool seen = e->region >= 0 && (before->visible[e->region] || after->visible[e->region]);
+        char who = e->a >= 0 ? (char)('A' + e->a) : '?';
+        if (e->region >= 0)
+            region_name(e->region, rn);
+        int tone = TONE_PLAIN;
+        line[0] = '\0';
+        switch (e->type) {
+        case EV_FIGHT:
+            if (!seen)
+                break;
+            tone = TONE_BAD;
+            if (e->a >= 0)
+                snprintf(line, sizeof line, "交火 %s：%c 勝，戰功 +%d.%02d", rn, who, e->value / CENTI, e->value % CENTI);
+            else
+                snprintf(line, sizeof line, "交火 %s：同歸於盡", rn);
+            break;
+        case EV_STANDOFF:
+            if (seen)
+                snprintf(line, sizeof line, "%s 對峙中", rn);
+            break;
+        case EV_CAPTURE: /* territory ownership is public */
+            tone = e->a == G.me ? TONE_GOOD : TONE_PLAIN;
+            snprintf(line, sizeof line, "%c 佔領地盤 %s", who, rn);
+            break;
+        case EV_ALERT:
+            if (e->a == G.me) {
+                tone = TONE_ALERT;
+                snprintf(line, sizeof line, "告急！你的地盤 %s 正被佔領", rn);
+            }
+            break;
+        case EV_OBJECT_SPAWN:
+            snprintf(line, sizeof line, "%s 出現%s", rn, e->value == OBJ_RECRUIT ? "人手" : "檔案");
+            break;
+        case EV_OBJECT_TAKEN: /* that it was taken is public; by whom is not */
+            if (e->a == G.me) {
+                tone = TONE_GOOD;
+                snprintf(line, sizeof line, e->value == OBJ_RECRUIT ? "你在 %s 招到人手" : "你在 %s 拿到檔案", rn);
+            } else {
+                snprintf(line, sizeof line, "%s 的%s被取走", rn, e->value == OBJ_RECRUIT ? "人手" : "檔案");
+            }
+            break;
+        case EV_REFILL:
+            if (e->a == G.me)
+                snprintf(line, sizeof line, "補人 +1（%s）", rn);
+            break;
+        case EV_ENDGAME:
+            tone = TONE_BAD;
+            snprintf(line, sizeof line, "收網開始！得分加倍");
+            break;
+        case EV_DEPART:
+            if (seen && e->a != G.me)
+                snprintf(line, sizeof line, "%c 從 %s 出發 %d 人，目的地不明", who, rn, e->value);
+            break;
+        case EV_ARRIVE:
+            if (seen && e->a != G.me)
+                snprintf(line, sizeof line, "%c 抵達 %s（%d 人）", who, rn, e->value);
+            break;
+        case EV_REVEAL_FAIL:
+            if (e->a == G.me) {
+                tone = TONE_ALERT;
+                snprintf(line, sizeof line, "揭曉失敗，人馬退回 %s", rn);
+            }
+            break;
+        default:
+            break;
+        }
+        if (line[0])
+            log_line(tone, line);
+    }
+}
+
 /* Take everything queued for execution tick `exec`: reveals due at `exec`, then new orders. */
 static uint8_t drain_commands(int32_t exec, Cmd *out)
 {
@@ -351,6 +465,7 @@ static void *tick_main(void *arg)
         bool stall_said = false;
         int who;
         while ((who = missing_for(t)) >= 0 && !G.quit) {
+            G.waiting_on = now_ms() - wait_from > TICK_MS ? who : -1;
             struct timeval tv;
             gettimeofday(&tv, NULL);
             struct timespec ts = {tv.tv_sec, (long)tv.tv_usec * 1000 + 50 * 1000000L};
@@ -378,7 +493,12 @@ static void *tick_main(void *arg)
                 memcpy(in.cmd[p], G.cmds[slot][p], in.ncmd[p] * sizeof(Cmd));
             }
         }
+        G.waiting_on = -1;
+        View before, after;
+        make_view(&G.world, &G.map, G.me, &before);
         engine_step(&G.world, &G.map, &G.params, &in, &ev);
+        make_view(&G.world, &G.map, G.me, &after);
+        log_events(&ev, &before, &after);
         G.cur_tick = t + 1;
         fp = world_fingerprint(&G.world);
         int64_t my_score = G.world.score[G.me];
@@ -393,7 +513,7 @@ static void *tick_main(void *arg)
             int len = proto_encode_tick_fp(buf, sizeof buf, (uint32_t)(t + 1), fp);
             send_server(MSG_FINGERPRINT, buf, (uint16_t)len);
         }
-        if (!G.quiet && (t + 1) % TICKS_PER_SEC == 0)
+        if (!G.quiet && !G.ui && (t + 1) % TICKS_PER_SEC == 0)
             say("tick %d/%d | fp %016llx | score %lld.%02lld | units %d", t + 1, end, (unsigned long long)fp,
                 (long long)(my_score / CENTI), (long long)(my_score % CENTI), my_units);
     }
@@ -478,7 +598,7 @@ static void on_setup(const uint8_t *p, uint16_t len)
     engine_init(&G.world, &G.map, &G.params, G.setup.seed);
     for (int t = 0; t < WINDOW; t++)
         G.slot_tick[t] = -1;
-    if (!G.quiet)
+    if (!G.quiet && !G.ui)
         say("I am player %d of %d, seed %016llx", G.me, G.n, (unsigned long long)G.setup.seed);
     set_state(C_MESHING);
 
@@ -516,6 +636,7 @@ static void on_server_message(uint8_t type, const uint8_t *p, uint16_t len)
             G.tick_started = true;
         return;
     case MSG_DESYNC:
+        G.desync = true;
         if (len == 4)
             say("server reports DESYNC at tick %u", (unsigned)((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]));
         return;
@@ -603,7 +724,8 @@ static void on_accept(void)
 
 static void close_peer(int p, const char *why)
 {
-    say("lost peer %d (%s): %s", p, G.n ? G.setup.name[p] : "?", why);
+    if (G.state != C_ENDED) /* after the match everyone hangs up; that is not news */
+        say("lost peer %d (%s): %s", p, G.n ? G.setup.name[p] : "?", why);
     pthread_mutex_lock(&G.send_mx[p]);
     close(G.peer_fd[p]);
     G.peer_fd[p] = -1;
@@ -660,7 +782,8 @@ static void net_loop(void)
         }
         if (G.server_alive && FD_ISSET(G.server_fd, &rs) && !pump(G.server_fd, G.server_rd, server_handler, -1)) {
             pthread_mutex_lock(&G.mx);
-            say("lost the server; the match goes on without disconnect handling, cards or reconciliation");
+            if (G.state != C_ENDED)
+                say("lost the server; the match goes on without disconnect handling, cards or reconciliation");
             G.server_alive = false;
             pthread_mutex_lock(&G.send_mx[SERVER]);
             close(G.server_fd);
@@ -695,16 +818,89 @@ static void net_loop(void)
             last_hb = now;
         }
         pthread_mutex_lock(&G.mx);
-        if (G.tick_done && (G.end_received || !G.server_alive || now - G.done_at > END_WAIT_MS))
-            G.quit = true;
+        if (!G.ui && G.tick_done && (G.end_received || !G.server_alive || now - G.done_at > END_WAIT_MS))
+            G.quit = true; /* with a UI, the player leaves the final screen with q */
         pthread_cond_broadcast(&G.cv);
         pthread_mutex_unlock(&G.mx);
     }
 }
 
+/* ---------- ui.h ---------- */
+
+void ui_snapshot(UiSnapshot *s)
+{
+    pthread_mutex_lock(&G.mx);
+    s->phase = (int)G.state;
+    s->world = G.world;
+    s->map = G.map;
+    s->params = G.params;
+    s->me = G.me;
+    s->n = G.n;
+    for (int k = 0; k < G.n; k++)
+        memcpy(s->name[k], G.setup.name[k], sizeof s->name[k]);
+    s->waiting_on = G.waiting_on;
+    s->desync = G.desync;
+    s->server_alive = G.server_alive;
+    s->peers_up = 0;
+    for (int k = 0; k < G.n; k++)
+        s->peers_up += k != G.me && G.peer_fd[k] >= 0;
+    s->countdown_ms = G.state == C_RUNNING && G.cur_tick == 0 ? G.start_at - now_ms() : 0;
+    pthread_mutex_unlock(&G.mx);
+
+    pthread_mutex_lock(&G.log_mx);
+    s->nlog = G.nlog;
+    memcpy(s->log, G.log, sizeof s->log);
+    memcpy(s->tone, G.tone, sizeof s->tone);
+    pthread_mutex_unlock(&G.log_mx);
+}
+
+bool ui_queue_move(int from, int count, int dest)
+{
+    pthread_mutex_lock(&G.mx);
+    bool ok = G.state == C_RUNNING && queue_move(from, count, dest);
+    pthread_mutex_unlock(&G.mx);
+    return ok;
+}
+
+void ui_queue_fire(int region)
+{
+    pthread_mutex_lock(&G.mx);
+    if (G.state == C_RUNNING && G.nqueue < MAX_CMDS - 4) {
+        Cmd *c = &G.queue[G.nqueue++];
+        memset(c, 0, sizeof *c);
+        c->op = CMD_FIRE;
+        c->u.fire.region = (uint8_t)region;
+    }
+    pthread_mutex_unlock(&G.mx);
+}
+
+void ui_quit(void)
+{
+    pthread_mutex_lock(&G.mx);
+    G.quit = true;
+    pthread_cond_broadcast(&G.cv);
+    pthread_mutex_unlock(&G.mx);
+}
+
+bool ui_should_exit(void)
+{
+    pthread_mutex_lock(&G.mx);
+    bool q = G.quit;
+    pthread_mutex_unlock(&G.mx);
+    return q;
+}
+
+static void *net_main(void *arg)
+{
+    (void)arg;
+    net_loop();
+    ui_quit();
+    return NULL;
+}
+
 static void usage(const char *argv0)
 {
-    fprintf(stderr, "usage: %s [--server host:port] [--name NAME] [--bot] [--quiet]\n", argv0);
+    fprintf(stderr, "usage: %s [--server host:port] [--name NAME] [--bot] [--quiet] [--no-ui]\n", argv0);
 }
 
 int main(int argc, char **argv)
@@ -719,10 +915,12 @@ int main(int argc, char **argv)
         {"name", required_argument, NULL, 'n'},
         {"bot", no_argument, NULL, 'b'},
         {"quiet", no_argument, NULL, 'q'},
+        {"no-ui", no_argument, NULL, 'U'},
         {"help", no_argument, NULL, 'h'},
         {0, 0, 0, 0},
     };
     int ch;
+    bool no_ui = false;
     while ((ch = getopt_long(argc, argv, "s:n:bqh", opts, NULL)) != -1) {
         switch (ch) {
         case 's': {
@@ -737,6 +935,7 @@ int main(int argc, char **argv)
         case 'n': snprintf(G.name, sizeof G.name, "%s", optarg); break;
         case 'b': G.bot = true; break;
         case 'q': G.quiet = true; break;
+        case 'U': no_ui = true; break;
         default: usage(argv[0]); return ch == 'h' ? 0 : 1;
         }
     }
@@ -786,7 +985,21 @@ int main(int argc, char **argv)
     send_server(MSG_JOIN, buf, (uint16_t)len);
     set_state(C_WAIT_SETUP);
 
-    net_loop();
+    /* A human gets the interface on the main thread (raylib on macOS will need that too);
+     * the network loop then runs on its own thread. Bots and --no-ui run it right here. */
+    G.ui = !G.bot && !G.quiet && !no_ui && isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
+    if (G.ui) {
+        pthread_t net_th;
+        if (pthread_create(&net_th, NULL, net_main, NULL) != 0) {
+            perror("pthread_create");
+            return 1;
+        }
+        ui_run();
+        ui_quit();
+        pthread_join(net_th, NULL);
+    } else {
+        net_loop();
+    }
 
     pthread_mutex_lock(&G.mx);
     G.quit = true;

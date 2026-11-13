@@ -33,13 +33,22 @@ make SAN=     # build without sanitizers
 
 ### Try it by hand
 
+Needs ncursesw (`sudo apt install libncurses-dev` on Debian/Ubuntu; macOS: `brew install ncurses`).
+
 ```sh
 make
 build/zh-server -n 4          # then type `start` to fill empty seats with bots
-build/zh-client --name alice  # in another terminal
+build/zh-client --name alice  # in another terminal (80x24 or larger, UTF-8)
 ```
 
-Coming next: ncurses UI thread, 5.7 disconnect handling, `tools/replay`.
+Keys: arrows or `hjkl` move the cursor; `Enter` on your own stack selects it, `Enter` on an
+adjacent cell sends it (type `1`-`9` first to send only that many); `Esc` cancels; `f` fires in a
+standoff; `q` quits. The bottom bar is the network status: tick, who we are waiting for, direct
+peer links, server, and the fingerprint check.
+
+| `client/ui.h`, `client/ui_curses.c` | the interface seam (snapshot in, commands out) and the ncurses screen |
+
+Coming next: alliances / defection / standoffs (R4), secret lines and cards (R6), 5.7 disconnect handling, `tools/replay`.
 
 ## Extension seams
 
