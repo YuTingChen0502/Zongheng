@@ -39,6 +39,10 @@ typedef struct {
     int32_t watch_until;       /* latest end tick of our watches, 0 if none */
     struct { int a, b; int32_t until; } tap[4]; /* lines we listen to */
     int ntap;
+    /* replay (tools/replay.c): no network, no own units; the bar shows replay_status instead */
+    bool replay;
+    bool no_fog;               /* spectator view: every region visible */
+    char replay_status[192];
 } UiSnapshot;
 
 /* Provided by the client. */
@@ -55,6 +59,10 @@ bool ui_use_watch(int region);          /* R6.6 監視 */
 bool ui_use_tap(int a, int b);           /* R6.6 監聽 */
 void ui_quit(void);
 bool ui_should_exit(void);
+
+/* Optional extra key handler, tried before the interface's own keys; returns true if it
+ * used the key. The replay tool installs one for its playback controls; the client leaves it NULL. */
+extern bool (*ui_extra_key)(int ch);
 
 /* Provided by the interface (ui_curses.c). Runs on the main thread until the player quits
  * or the client finishes; returns 0. */
