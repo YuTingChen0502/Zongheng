@@ -13,9 +13,9 @@
 #include "engine.h"
 
 #define UI_LOG_LINES 32
-#define UI_LOG_LEN 160
+#define UI_LOG_LEN 256
 
-enum UiTone { TONE_PLAIN = 0, TONE_GOOD, TONE_BAD, TONE_ALERT, TONE_NET };
+enum UiTone { TONE_PLAIN = 0, TONE_GOOD, TONE_BAD, TONE_ALERT, TONE_NET, TONE_LINE };
 
 typedef struct {
     int phase;                 /* client state: 0 connecting .. 4 running, 5 ended */
@@ -38,6 +38,12 @@ typedef struct {
 void ui_snapshot(UiSnapshot *s);
 bool ui_queue_move(int from, int count, int dest);
 void ui_queue_fire(int region);
+/* R4.2: join the strongest other side in `region` (now if we stand there, else when we arrive). */
+bool ui_queue_join(int region);
+void ui_queue_defect(void);              /* R4.7 */
+void ui_toggle_allow(int player);        /* R4.1 */
+void ui_call(int player);                /* R6.4: open a line, or hang up if already on one with them */
+bool ui_send_line(const char *text);     /* text to whoever we are on a line with */
 void ui_quit(void);
 bool ui_should_exit(void);
 

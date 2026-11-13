@@ -46,9 +46,22 @@ adjacent cell sends it (type `1`-`9` first to send only that many); `Esc` cancel
 standoff; `q` quits. The bottom bar is the network status: tick, who we are waiting for, direct
 peer links, server, and the fingerprint check.
 
+Alliances and secret lines (R4, R6.4):
+
+| Key | What |
+|---|---|
+| `p` then a letter | let that player join you (press again to take it back) |
+| `a` | join the strongest other side in the cursor cell; if you are not there yet, march there and you join on arrival |
+| `d` | defect: leave every alliance you are in (your units stay; a standoff starts) |
+| `c` then a letter | open a secret line to that player, or hang up if you are already on one with them |
+| `m` | type a line message (`Tab` cycles quick phrases using the cursor cell, `Enter` sends, `Esc` cancels) |
+
+Allies show in a cell as `A3+B2`. Line text goes straight to the other player over the peer link,
+never through the server; an idle line hangs up by itself.
+
 | `client/ui.h`, `client/ui_curses.c` | the interface seam (snapshot in, commands out) and the ncurses screen |
 
-Coming next: alliances / defection / standoffs (R4), secret lines and cards (R6), 5.7 disconnect handling, `tools/replay`.
+Coming next: intelligence cards (R6), 5.7 disconnect handling, `tools/replay`.
 
 ## Extension seams
 

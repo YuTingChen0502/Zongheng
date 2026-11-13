@@ -40,15 +40,17 @@ typedef struct {
     int32_t standoff_since;  /* tick the standoff began, -1 if none (R5.6) */
 } Region;
 
-/* Sides (一方) are players until alliances land (R4); then a side is an alliance or a lone player. */
+/* A side (一方) in a region is an alliance or a player not in one. Sides are named by their
+ * leader's player id: engine_side_of() gives the side a player's units in a region belong to. */
+#define MARCHING 255         /* Alliance.region while the whole alliance is on the move (R4.4) */
 
 typedef struct {
     bool used;
-    uint8_t region;
-    uint8_t leader;
-    uint8_t members[MAX_P];  /* in join order, leader not included (R4.5) */
+    uint8_t region;          /* MARCHING while it moves with its leader's march */
+    uint8_t leader;          /* 帶頭者 */
+    uint8_t members[MAX_P];  /* 協力者 in join order, leader not included (R4.5) */
     uint8_t nmembers;
-    uint32_t allow;          /* allow-list bitmask by player id (R4.1) */
+    int16_t march;           /* the leader's march slot while MARCHING, else -1 */
 } Alliance;
 
 typedef struct {
@@ -61,6 +63,7 @@ typedef struct {
     int8_t dest;             /* -1 until revealed (R3.5) */
     uint8_t commit[COMMIT_LEN];
     bool defected;           /* defected while marching (R4.7) */
+    int16_t follow;          /* slot of the leader march this one moves with (R4.4), -1 if own */
 } March;
 
 typedef struct {
@@ -72,6 +75,12 @@ typedef struct {
     uint8_t hand_count[MAX_P]; /* public; card kinds live only in the owner's client */
     bool offline[MAX_P];
     int32_t next_object_tick;
+    uint32_t allow[MAX_P];   /* each leader's allow list, bit k = player k may join (R4.1) */
+    int8_t line[MAX_P];      /* who each player is on a secret line with, -1 if free (R6.4) */
+    struct {
+        int8_t leader;       /* join this side when one of our marches arrives at region (R4.2) */
+        uint8_t region;
+    } intent[MAX_P];
     Rng rng;
 } World;
 
@@ -89,6 +98,11 @@ enum EventType {
     EV_INVALID_CMD,          /* a = player, value = op; the command was ignored */
     EV_ALERT,                /* a = territory owner: someone started timing your territory (R6.3; who is hidden) */
     EV_DEPART,               /* a = player, value = units; destination stays secret (R3.5) */
+    EV_JOIN,                 /* a = player, b = leader, value 1 joined / 0 refused (R4.2) */
+    EV_LEADER,               /* a = new leader of the alliance in region (R4.5) */
+    EV_LINE_OPEN,            /* a, b now on a secret line (R6.4; who talks to whom is public) */
+    EV_LINE_BUSY,            /* a called b, b (or a) was busy */
+    EV_LINE_CLOSE,           /* a hung up on b */
 };
 
 typedef struct {
@@ -128,5 +142,10 @@ void engine_commit(uint8_t dest, const uint8_t nonce[NONCE_LEN], uint16_t depart
 
 /* 總人數 (glossary): units in regions plus units marching. */
 int engine_total_units(const World *w, int player);
+
+/* The side player k's units in region r belong to: the alliance leader, or k itself. */
+int engine_side_of(const World *w, int r, int k);
+/* Index into World.alliance of the alliance standing in region r led by or including k, or -1. */
+int engine_alliance_at(const World *w, int r, int k);
 
 #endif

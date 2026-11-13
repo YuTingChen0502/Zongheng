@@ -213,3 +213,26 @@ int proto_decode_tick_fp(const uint8_t *in, size_t len, uint32_t *tick, uint64_t
     *fp = r_u64(&r);
     return r_done(&r) ? 0 : -1;
 }
+
+int proto_encode_line(uint8_t *out, size_t cap, const char *text)
+{
+    W w = w_init(out, cap);
+    size_t n = strnlen(text, LINE_TEXT_MAX);
+    w_u8(&w, (uint8_t)n);
+    w_bytes(&w, text, n);
+    return w.err ? -1 : (int)w.len;
+}
+
+int proto_decode_line(const uint8_t *in, size_t len, char *text, size_t cap)
+{
+    R r = r_init(in, len);
+    size_t n = r_u8(&r);
+    if (n > LINE_TEXT_MAX || n + 1 > cap)
+        return -1;
+    r_bytes(&r, text, n);
+    text[n] = '\0';
+    for (size_t i = 0; i < n; i++)
+        if ((unsigned char)text[i] < 0x20)
+            text[i] = ' '; /* no control characters on anyone's screen */
+    return r_done(&r) ? 0 : -1;
+}

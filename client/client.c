@@ -105,7 +105,7 @@ static struct {
     pthread_t tick_th;
     bool tick_started, tick_done, end_received, quit;
     int64_t done_at;
-    int stat_fights;
+    int stat_fights, stat_joins, stat_defects, stat_lines; /* events seen, for the itest summary */
 
     /* interface */
     bool ui;
@@ -115,8 +115,10 @@ static struct {
     char log[UI_LOG_LINES][UI_LOG_LEN];
     int tone[UI_LOG_LINES];
     int nlog;
+    int64_t line_last;       /* last message on our secret line, for the idle hang-up (R6.4) */
+    int line_seen;           /* who we were on a line with, to notice a new call */
 } G = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .log_mx = PTHREAD_MUTEX_INITIALIZER,
-       .waiting_on = -1};
+       .waiting_on = -1, .line_seen = -1};
 
 static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void log_line(int tone, const char *text)
@@ -252,19 +254,55 @@ static bool queue_move(int from, int count, int dest)
 
 /* ---------- bot ---------- */
 
+/* Are a and b in the same alliance anywhere? Allies are not targets. */
+static bool allied(int a, int b)
+{
+    for (int i = 0; i < MAX_P; i++) {
+        const Alliance *al = &G.world.alliance[i];
+        if (!al->used)
+            continue;
+        bool has_a = al->leader == a, has_b = al->leader == b;
+        for (int j = 0; j < al->nmembers; j++) {
+            has_a |= al->members[j] == a;
+            has_b |= al->members[j] == b;
+        }
+        if (has_a && has_b)
+            return true;
+    }
+    return false;
+}
+
+/* Strongest side in r other than mine, and its size (0 if none). */
+static int strongest_other(int r, int me, int *size)
+{
+    int count[MAX_P] = {0}, best = NO_PLAYER;
+    int mine = engine_side_of(&G.world, r, me);
+    for (int k = 0; k < G.n; k++) {
+        int u = G.world.region[r].units[k];
+        int s = engine_side_of(&G.world, r, k);
+        if (u && s != mine && !allied(k, me))
+            count[s] += u;
+    }
+    *size = 0;
+    for (int s = 0; s < G.n; s++)
+        if (count[s] > *size) {
+            *size = count[s];
+            best = s;
+        }
+    return best;
+}
+
 /* Is region r worth walking to for player me standing with `strength` units? */
 static bool bot_goal(int r, int me, int strength)
 {
     const Region *g = &G.world.region[r];
-    int enemy = 0;
-    for (int k = 0; k < G.n; k++)
-        if (k != me && g->units[k] > enemy)
-            enemy = g->units[k];
+    int enemy;
+    strongest_other(r, me, &enemy);
     if (enemy)
         return enemy < strength;         /* only pick fights we win */
     if (g->object)
         return true;                     /* 人手 / 檔案 */
-    return G.map.type[r] != REGION_GENERAL && g->owner != me; /* territory to take */
+    return G.map.type[r] != REGION_GENERAL && g->owner != me && !(g->owner >= 0 && allied(g->owner, me));
 }
 
 /* First step from `from` toward the nearest goal (BFS over the map), or -1. */
@@ -293,22 +331,110 @@ static int bot_next_step(int from, int strength)
     return -1;
 }
 
+static void queue_cmd(const Cmd *c) /* caller holds G.mx */
+{
+    if (G.nqueue < MAX_CMDS - 4)
+        G.queue[G.nqueue++] = *c;
+}
+
+static void queue_join(int leader, int region) /* caller holds G.mx */
+{
+    Cmd c;
+    memset(&c, 0, sizeof c);
+    c.op = CMD_JOIN;
+    c.u.join.leader = (uint8_t)leader;
+    c.u.join.region = (uint8_t)region;
+    queue_cmd(&c);
+}
+
 /* A deliberately simple strategy (P0): every 2 seconds each stack walks toward the nearest
- * object, unowned territory, or weaker enemy. It reads the full world (no fog) for now.
+ * object, unowned territory, or weaker enemy. Bots let anyone join them; a bot facing a
+ * stronger side asks to join it instead of dying, and in the endgame it may defect
+ * (R1.3 pushes alliances apart). It reads the full world (no fog) for now.
  * Runs on the tick thread, the only writer of G.world, so reading without the lock is safe. */
 static void bot_think(void)
 {
+    if (G.cur_tick == 0) { /* open doors: allow everyone (R4.1) */
+        pthread_mutex_lock(&G.mx);
+        for (int k = 0; k < G.n; k++)
+            if (k != G.me) {
+                Cmd c;
+                memset(&c, 0, sizeof c);
+                c.op = CMD_ALLOW;
+                c.u.allow.add = 1;
+                c.u.allow.player = (uint8_t)k;
+                queue_cmd(&c);
+            }
+        pthread_mutex_unlock(&G.mx);
+        return;
+    }
     if ((G.cur_tick + G.me) % (2 * TICKS_PER_SEC) != 0)
         return;
+
+    bool endgame = G.world.tick >= G.params.match_ticks - G.params.endgame_ticks;
+    bool in_alliance = false;
+    for (int r = 0; r < G.map.n; r++)
+        in_alliance |= G.world.region[r].units[G.me] && engine_alliance_at(&G.world, r, G.me) >= 0;
+    if (in_alliance && endgame && rng_below(&G.local_rng, 4) == 0) {
+        pthread_mutex_lock(&G.mx);
+        Cmd c;
+        memset(&c, 0, sizeof c);
+        c.op = CMD_DEFECT; /* 倒戈 */
+        queue_cmd(&c);
+        pthread_mutex_unlock(&G.mx);
+        return;
+    }
+
     for (int r = 0; r < G.map.n; r++) {
         int units = G.world.region[r].units[G.me];
         if (!units)
             continue;
         const Region *g = &G.world.region[r];
-        if (g->timer_side == G.me)
+        int a = engine_alliance_at(&G.world, r, G.me);
+        if (a >= 0 && G.world.alliance[a].leader != G.me)
+            continue;                    /* members follow their leader (R4.4) */
+        int big, other = strongest_other(r, G.me, &big);
+        int mine = 0;
+        for (int k = 0; k < G.n; k++)
+            if (G.world.region[r].units[k] && engine_side_of(&G.world, r, k) == engine_side_of(&G.world, r, G.me))
+                mine += G.world.region[r].units[k];
+        pthread_mutex_lock(&G.mx);
+        if (other >= 0 && a < 0 && big >= mine && ((G.world.allow[other] >> G.me) & 1)) {
+            queue_join(other, r);        /* standing off against a stronger side: join it */
+            pthread_mutex_unlock(&G.mx);
+            continue;
+        }
+        if (other >= 0 && big < mine && g->standoff_since >= 0) {
+            Cmd c;
+            memset(&c, 0, sizeof c);
+            c.op = CMD_FIRE;
+            c.u.fire.region = (uint8_t)r;
+            queue_cmd(&c);
+            pthread_mutex_unlock(&G.mx);
+            continue;
+        }
+        pthread_mutex_unlock(&G.mx);
+        if (g->timer_side == engine_side_of(&G.world, r, G.me))
             continue;                    /* busy capturing or picking up here */
         int keep = r == G.map.hq[G.me] && units > 1 ? 1 : 0;
-        int step = bot_next_step(r, units - keep);
+        if (a < 0 && units - keep > 0) { /* a stronger neighbour that lets us in: walk over and join it (R4.2) */
+            int join_at = -1, join_side = NO_PLAYER;
+            for (int i = 0; i < G.map.nadj[r] && join_at < 0; i++) {
+                int nb = G.map.adj[r][i], their, side = strongest_other(nb, G.me, &their);
+                if (side >= 0 && their > mine && ((G.world.allow[side] >> G.me) & 1)) {
+                    join_at = nb;
+                    join_side = side;
+                }
+            }
+            if (join_at >= 0 && rng_below(&G.local_rng, 2) == 0) {
+                pthread_mutex_lock(&G.mx);
+                queue_join(join_side, join_at);
+                queue_move(r, units - keep, join_at);
+                pthread_mutex_unlock(&G.mx);
+                continue;
+            }
+        }
+        int step = bot_next_step(r, mine - keep);
         if (step < 0)
             continue;
         pthread_mutex_lock(&G.mx);
@@ -387,6 +513,37 @@ static void log_events(const Events *ev, const View *before, const View *after)
             if (seen && e->a != G.me)
                 snprintf(line, sizeof line, "%c 抵達 %s（%d 人）", who, rn, e->value);
             break;
+        case EV_JOIN:
+            if (!seen && e->a != G.me && e->b != G.me)
+                break;
+            tone = e->a == G.me || e->b == G.me ? TONE_GOOD : TONE_PLAIN;
+            if (e->value)
+                snprintf(line, sizeof line, "%c 加入 %c 的聯手（%s）", who, 'A' + e->b, rn);
+            else
+                snprintf(line, sizeof line, "%c 不讓 %c 加入聯手（%s）", 'A' + e->b, who, rn);
+            break;
+        case EV_DEFECT:
+            if (!seen && e->a != G.me && e->b != G.me)
+                break;
+            tone = TONE_BAD;
+            snprintf(line, sizeof line, "%c 倒戈！在 %s 離開聯手", who, rn);
+            break;
+        case EV_LEADER:
+            if (seen)
+                snprintf(line, sizeof line, "%s 的聯手改由 %c 帶頭", rn, who);
+            break;
+        case EV_LINE_OPEN: /* who talks to whom is public (R6.2) */
+            tone = e->a == G.me || e->b == G.me ? TONE_LINE : TONE_PLAIN;
+            snprintf(line, sizeof line, "%c 與 %c 開始通密線", who, 'A' + e->b);
+            break;
+        case EV_LINE_BUSY:
+            if (e->a == G.me)
+                snprintf(line, sizeof line, "%c 忙線中", 'A' + e->b);
+            break;
+        case EV_LINE_CLOSE:
+            tone = e->a == G.me || e->b == G.me ? TONE_LINE : TONE_PLAIN;
+            snprintf(line, sizeof line, "%c 掛斷與 %c 的密線", who, 'A' + e->b);
+            break;
         case EV_REVEAL_FAIL:
             if (e->a == G.me) {
                 tone = TONE_ALERT;
@@ -399,6 +556,29 @@ static void log_events(const Events *ev, const View *before, const View *after)
         if (line[0])
             log_line(tone, line);
     }
+}
+
+/* R6.4: hang up after 〔閒置時間〕 without a word. Done by sending the ordinary hang-up
+ * command, so every client sees the line close on the same tick. Tick thread. */
+static void line_idle_check(void)
+{
+    pthread_mutex_lock(&G.mx);
+    int peer = G.world.line[G.me];
+    int64_t now = now_ms();
+    if (peer != G.line_seen) {
+        G.line_seen = peer;
+        G.line_last = now; /* a new call starts the idle clock */
+    }
+    if (peer >= 0 && now - G.line_last > (int64_t)G.params.idle_ticks * TICK_MS) {
+        Cmd c;
+        memset(&c, 0, sizeof c);
+        c.op = CMD_LINE;
+        c.u.line.open = 0;
+        c.u.line.peer = (uint8_t)peer;
+        queue_cmd(&c);
+        G.line_last = now;
+    }
+    pthread_mutex_unlock(&G.mx);
 }
 
 /* Take everything queued for execution tick `exec`: reveals due at `exec`, then new orders. */
@@ -448,6 +628,7 @@ static void *tick_main(void *arg)
             Cmd mine[MAX_CMDS];
             if (G.bot)
                 bot_think();
+            line_idle_check();
             uint8_t nm = drain_commands(t + delay, mine);
             int len = proto_encode_tick(buf, sizeof buf, (uint32_t)(t + delay), mine, nm);
             pthread_mutex_lock(&G.mx);
@@ -504,8 +685,12 @@ static void *tick_main(void *arg)
         int64_t my_score = G.world.score[G.me];
         int my_units = engine_total_units(&G.world, G.me);
         int fights = 0;
-        for (int i = 0; i < ev.n; i++)
+        for (int i = 0; i < ev.n; i++) {
             fights += ev.ev[i].type == EV_FIGHT;
+            G.stat_joins += ev.ev[i].type == EV_JOIN;
+            G.stat_defects += ev.ev[i].type == EV_DEFECT;
+            G.stat_lines += ev.ev[i].type == EV_LINE_OPEN;
+        }
         G.stat_fights += fights;
         pthread_mutex_unlock(&G.mx);
 
@@ -521,9 +706,9 @@ static void *tick_main(void *arg)
     int len = proto_encode_tick_fp(buf, sizeof buf, (uint32_t)G.cur_tick, fp);
     send_server(MSG_RESULT, buf, (uint16_t)len);
     pthread_mutex_lock(&G.mx);
-    say("finished at tick %d, fingerprint %016llx, score %lld.%02lld, fights seen %d", G.cur_tick,
+    say("finished at tick %d, fingerprint %016llx, score %lld.%02lld, fights %d joins %d defects %d lines %d", G.cur_tick,
         (unsigned long long)fp, (long long)(G.world.score[G.me] / CENTI), (long long)(G.world.score[G.me] % CENTI),
-        G.stat_fights);
+        G.stat_fights, G.stat_joins, G.stat_defects, G.stat_lines);
     set_state(C_ENDED);
     G.tick_done = true;
     G.done_at = now_ms();
@@ -664,6 +849,15 @@ static void on_peer_message(int from, uint8_t type, const uint8_t *p, uint16_t l
         }
         if (proto_decode_tick(p, len, &tick, cmds, &n, MAX_CMDS) < 0 || store_cmds(from, tick, cmds, n) < 0)
             say("dropping bad tick commands from player %d", from); /* 5.10: out-of-range tick is an anomaly */
+        return;
+    }
+    case MSG_LINE: { /* 5.10: shown only while we are on a line with the sender, else dropped */
+        char text[LINE_TEXT_MAX + 1], shown[UI_LOG_LEN];
+        if (G.state != C_RUNNING || G.world.line[G.me] != from || proto_decode_line(p, len, text, sizeof text) < 0)
+            return;
+        snprintf(shown, sizeof shown, "[密線] %c %s：%s", 'A' + from, G.setup.name[from], text);
+        log_line(TONE_LINE, shown);
+        G.line_last = now_ms();
         return;
     }
     default:
@@ -872,6 +1066,75 @@ void ui_queue_fire(int region)
         c->u.fire.region = (uint8_t)region;
     }
     pthread_mutex_unlock(&G.mx);
+}
+
+bool ui_queue_join(int region)
+{
+    pthread_mutex_lock(&G.mx);
+    int size, leader = G.state == C_RUNNING ? strongest_other(region, G.me, &size) : NO_PLAYER;
+    if (leader >= 0)
+        queue_join(leader, region);
+    pthread_mutex_unlock(&G.mx);
+    return leader >= 0;
+}
+
+void ui_queue_defect(void)
+{
+    pthread_mutex_lock(&G.mx);
+    if (G.state == C_RUNNING) {
+        Cmd c;
+        memset(&c, 0, sizeof c);
+        c.op = CMD_DEFECT;
+        queue_cmd(&c);
+    }
+    pthread_mutex_unlock(&G.mx);
+}
+
+void ui_toggle_allow(int player)
+{
+    pthread_mutex_lock(&G.mx);
+    if (G.state == C_RUNNING && player >= 0 && player < G.n && player != G.me) {
+        Cmd c;
+        memset(&c, 0, sizeof c);
+        c.op = CMD_ALLOW;
+        c.u.allow.add = (G.world.allow[G.me] >> player) & 1 ? 0 : 1;
+        c.u.allow.player = (uint8_t)player;
+        queue_cmd(&c);
+    }
+    pthread_mutex_unlock(&G.mx);
+}
+
+void ui_call(int player)
+{
+    pthread_mutex_lock(&G.mx);
+    if (G.state == C_RUNNING && player >= 0 && player < G.n && player != G.me) {
+        Cmd c;
+        memset(&c, 0, sizeof c);
+        c.op = CMD_LINE;
+        c.u.line.open = G.world.line[G.me] == player ? 0 : 1;
+        c.u.line.peer = (uint8_t)player;
+        queue_cmd(&c);
+    }
+    pthread_mutex_unlock(&G.mx);
+}
+
+bool ui_send_line(const char *text)
+{
+    uint8_t buf[LINE_TEXT_MAX + 4];
+    char shown[UI_LOG_LEN];
+    pthread_mutex_lock(&G.mx);
+    int peer = G.state == C_RUNNING ? G.world.line[G.me] : -1;
+    int len = peer >= 0 ? proto_encode_line(buf, sizeof buf, text) : -1;
+    if (len > 0) {
+        send_dest(peer, MSG_LINE, buf, (uint16_t)len); /* straight to the other end, never via the server */
+        G.line_last = now_ms();
+    }
+    pthread_mutex_unlock(&G.mx);
+    if (len <= 0)
+        return false;
+    snprintf(shown, sizeof shown, "[密線] 你 → %c：%s", 'A' + peer, text);
+    log_line(TONE_LINE, shown);
+    return true;
 }
 
 void ui_quit(void)
