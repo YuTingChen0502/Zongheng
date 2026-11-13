@@ -32,6 +32,13 @@ typedef struct {
     char log[UI_LOG_LINES][UI_LOG_LEN];
     int tone[UI_LOG_LINES];
     int nlog;                  /* lines in log[], oldest first */
+    /* intel cards (R6.6) */
+    uint8_t hand[8];           /* card kinds we know we hold (CARD_WATCH / CARD_TAP) */
+    int nhand;                 /* world.hand_count[me] - nhand cards are still on their way */
+    bool watched[MAX_R];       /* our watches make these visible */
+    int32_t watch_until;       /* latest end tick of our watches, 0 if none */
+    struct { int a, b; int32_t until; } tap[4]; /* lines we listen to */
+    int ntap;
 } UiSnapshot;
 
 /* Provided by the client. */
@@ -44,6 +51,8 @@ void ui_queue_defect(void);              /* R4.7 */
 void ui_toggle_allow(int player);        /* R4.1 */
 void ui_call(int player);                /* R6.4: open a line, or hang up if already on one with them */
 bool ui_send_line(const char *text);     /* text to whoever we are on a line with */
+bool ui_use_watch(int region);          /* R6.6 監視 */
+bool ui_use_tap(int a, int b);           /* R6.6 監聽 */
 void ui_quit(void);
 bool ui_should_exit(void);
 

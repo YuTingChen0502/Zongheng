@@ -180,5 +180,22 @@ int main(void)
     step();
     CHECK(w.line[0] == -1 && w.line[1] == -1);
 
+    /* R2.7 / R6.6 intel cards: a file fills the hand up to the limit, a card use spends one */
+    reset();
+    w.region[4].units[2] = 1;
+    w.region[4].object = OBJ_FILE;
+    run_until(w.tick + p.file_ticks + 2);
+    CHECK(w.hand_count[2] == 1 && w.region[4].object == OBJ_NONE);
+    add(2, CMD_CARD);
+    step();
+    CHECK(w.hand_count[2] == 0 && count_events(EV_CARD_USED) == 1);
+    add(2, CMD_CARD); /* empty hand: rejected identically everywhere */
+    step();
+    CHECK(w.hand_count[2] == 0 && count_events(EV_INVALID_CMD) == 1);
+    w.hand_count[2] = (uint8_t)p.hand_max;
+    w.region[4].object = OBJ_FILE;
+    run_until(w.tick + p.file_ticks + 2);
+    CHECK(w.hand_count[2] == p.hand_max && w.region[4].object == OBJ_FILE); /* full hand: no timing */
+
     CHECK_DONE("test_alliance");
 }

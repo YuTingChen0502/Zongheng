@@ -106,6 +106,8 @@ static struct {
         uint8_t dest;
         uint8_t nonce[NONCE_LEN];
         int32_t reveal_tick; /* -1 until the departure is scheduled */
+        uint8_t from;
+        bool delivered;      /* destination already handed to the server for a watch (5.5) */
     } reveal[MAX_MARCH];
     int64_t start_at;        /* local monotonic time of tick 0 */
     pthread_t tick_th;
@@ -117,6 +119,17 @@ static struct {
     int32_t offline_from[MAX_P]; /* first offline tick per player (R7.4), INT32_MAX while online */
     bool frozen[MAX_P];          /* under command query or offline: its tick commands are no longer accepted */
     int32_t test_drop_at;        /* test hook: vanish at this tick after a partial send, -1 = off */
+
+    /* intel cards (R6.6, 5.5) */
+    uint8_t hand[8];         /* kinds the server told us, oldest first */
+    int nhand;
+    uint8_t card_q[MAX_CMDS][3]; /* kind, a, b for each CMD_CARD in the queue, in order */
+    int ncard_q;
+    struct { uint64_t regions; int32_t from, until; } notice[16]; /* someone watches these: deliver */
+    struct { uint64_t regions; int32_t until; } mywatch[4];       /* our own watches */
+    struct { int8_t a, b; int32_t until; } mytap[4];              /* lines we listen to */
+    int32_t copy_until[MAX_P]; /* our line with this player is tapped: copy it to the server until then */
+    int stat_cards, stat_intel; /* cards used; watch results and tapped lines received */
 
     /* interface */
     bool ui;
@@ -251,6 +264,8 @@ static bool queue_move(int from, int count, int dest)
     G.reveal[slot].id = id;
     G.reveal[slot].dest = (uint8_t)dest;
     G.reveal[slot].reveal_tick = -1;
+    G.reveal[slot].from = (uint8_t)from;
+    G.reveal[slot].delivered = false;
     for (int i = 0; i < NONCE_LEN; i += 8) {
         uint64_t r = rng_next(&G.local_rng);
         memcpy(G.reveal[slot].nonce + i, &r, NONCE_LEN - i < 8 ? (size_t)(NONCE_LEN - i) : 8);
@@ -266,6 +281,9 @@ static bool queue_move(int from, int count, int dest)
 }
 
 /* ---------- bot ---------- */
+
+static bool queue_card(int kind, int a, int b);
+static void region_name(int r, char out[8]);
 
 /* Are a and b in the same alliance anywhere? Allies are not targets. */
 static bool allied(int a, int b)
@@ -383,6 +401,48 @@ static void bot_think(void)
     }
     if ((G.cur_tick + G.me) % (2 * TICKS_PER_SEC) != 0)
         return;
+
+    if (G.nhand > 0) { /* use cards as they come: watch the leader's HQ, tap whoever is talking */
+        pthread_mutex_lock(&G.mx);
+        int kind = G.hand[0], a = -1, b = -1;
+        if (kind == CARD_WATCH) {
+            int best = 0; /* the biggest stack that is not ours: where the next march will come from */
+            a = G.map.hq[G.me];
+            for (int r = 0; r < G.map.n; r++) {
+                int units = 0;
+                for (int k = 0; k < G.n; k++)
+                    if (k != G.me && !allied(k, G.me))
+                        units += G.world.region[r].units[k];
+                if (units > best) {
+                    best = units;
+                    a = r;
+                }
+            }
+        } else {
+            for (int k = 0; k < G.n && a < 0; k++)
+                if (k != G.me && G.world.line[k] > k && G.world.line[k] != G.me) {
+                    a = k;
+                    b = G.world.line[k];
+                }
+            if (a < 0) {
+                a = (int)rng_below(&G.local_rng, (uint32_t)G.n);
+                b = (a + 1 + (int)rng_below(&G.local_rng, (uint32_t)G.n - 1)) % G.n;
+            }
+        }
+        queue_card(kind, a, b < 0 ? 0 : b);
+        pthread_mutex_unlock(&G.mx);
+    }
+
+    if (G.world.line[G.me] < 0 && rng_below(&G.local_rng, 6) == 0) { /* small talk on secret lines (R6.4) */
+        int k = (int)rng_below(&G.local_rng, (uint32_t)G.n);
+        if (k != G.me)
+            ui_call(k);
+    } else if (G.world.line[G.me] >= 0 && rng_below(&G.local_rng, 2) == 0) {
+        char text[32], rn[8];
+        region_name((int)rng_below(&G.local_rng, (uint32_t)G.map.n), rn);
+        snprintf(text, sizeof text, "我要去 %s", rn);
+        ui_send_line(text);
+    }
 
     bool endgame = G.world.tick >= G.params.match_ticks - G.params.endgame_ticks;
     bool in_alliance = false;
@@ -557,6 +617,9 @@ static void log_events(const Events *ev, const View *before, const View *after)
             tone = e->a == G.me || e->b == G.me ? TONE_LINE : TONE_PLAIN;
             snprintf(line, sizeof line, "%c 掛斷與 %c 的密線", who, 'A' + e->b);
             break;
+        case EV_CARD_USED: /* R6.2: public, kind hidden */
+            snprintf(line, sizeof line, "%c 用了一張情報卡", who);
+            break;
         case EV_REVEAL_FAIL:
             if (e->a == G.me) {
                 tone = TONE_ALERT;
@@ -595,6 +658,193 @@ static void line_idle_check(void)
 }
 
 /* Take everything queued for execution tick `exec`: reveals due at `exec`, then new orders. */
+/* ---------- intel cards (R6.6, 5.5) ---------- */
+
+static const char *card_name(int kind) { return kind == CARD_WATCH ? "監視" : kind == CARD_TAP ? "監聽" : "?"; }
+
+static void send_intel(uint8_t type, const IntelMsg *m)
+{
+    uint8_t buf[64];
+    int len = proto_encode_intel(buf, sizeof buf, type, m);
+    if (len > 0)
+        send_server(type, buf, (uint16_t)len);
+}
+
+/* Queue a card use: CMD_CARD goes in the tick (kind hidden), the kind and target go to the
+ * server privately once we know the tick it executes on. Caller holds G.mx. */
+static bool queue_card(int kind, int a, int b)
+{
+    int at = -1;
+    for (int i = 0; i < G.nhand && at < 0; i++)
+        if (G.hand[i] == kind)
+            at = i;
+    if (at < 0 || G.state != C_RUNNING || G.nqueue >= MAX_CMDS - 4 || G.ncard_q >= G.world.hand_count[G.me])
+        return false;
+    memmove(&G.hand[at], &G.hand[at + 1], (size_t)(G.nhand - at - 1));
+    G.nhand--;
+    Cmd *c = &G.queue[G.nqueue++];
+    memset(c, 0, sizeof *c);
+    c->op = CMD_CARD;
+    G.card_q[G.ncard_q][0] = (uint8_t)kind;
+    G.card_q[G.ncard_q][1] = (uint8_t)a;
+    G.card_q[G.ncard_q][2] = (uint8_t)b;
+    G.ncard_q++;
+    return true;
+}
+
+/* The first queued card use leaves in the tick that executes at `exec`. Caller holds G.mx. */
+static void card_sent(int32_t exec)
+{
+    IntelMsg m;
+    memset(&m, 0, sizeof m);
+    m.kind = G.card_q[0][0];
+    m.a = G.card_q[0][1];
+    m.b = G.card_q[0][2];
+    m.tick = (uint32_t)exec;
+    send_intel(MSG_CARD_USE, &m);
+    if (m.kind == CARD_WATCH) { /* R6.6: we see the region and its neighbours ourselves */
+        uint64_t regions = 1ULL << m.a;
+        for (int i = 0; i < G.map.nadj[m.a]; i++)
+            regions |= 1ULL << G.map.adj[m.a][i];
+        int slot = 0;
+        for (int i = 0; i < 4; i++)
+            if (G.mywatch[i].until < G.mywatch[slot].until)
+                slot = i;
+        G.mywatch[slot].regions = regions;
+        G.mywatch[slot].until = exec + G.params.watch_ticks;
+    }
+    G.stat_cards++;
+    memmove(G.card_q[0], G.card_q[1], sizeof G.card_q[0] * (size_t)(G.ncard_q - 1));
+    G.ncard_q--;
+}
+
+/* Regions our own watches show at tick t (R6.6). */
+static uint64_t watched_at(int32_t t)
+{
+    uint64_t r = 0;
+    for (int i = 0; i < 4; i++)
+        if (G.mywatch[i].until > t)
+            r |= G.mywatch[i].regions;
+    return r;
+}
+
+static void apply_watch(View *v, int32_t t)
+{
+    uint64_t r = watched_at(t);
+    for (int i = 0; i < G.map.n; i++)
+        if (r >> i & 1)
+            v->visible[i] = true;
+}
+
+/* After tick t: claim files we picked up, and hand the server the destination of any of our
+ * marches that left a watched region during its window and is still on the way (5.5). */
+static void intel_after_step(int32_t t, const Events *ev)
+{
+    for (int i = 0; i < ev->n; i++)
+        if (ev->ev[i].type == EV_OBJECT_TAKEN && ev->ev[i].a == G.me && ev->ev[i].value == OBJ_FILE) {
+            IntelMsg m;
+            memset(&m, 0, sizeof m);
+            m.tick = (uint32_t)t;
+            m.a = (uint8_t)ev->ev[i].region;
+            send_intel(MSG_FILE_TAKEN, &m);
+        }
+    for (int i = 0; i < MAX_MARCH; i++) {
+        if (!G.reveal[i].used || G.reveal[i].reveal_tick < 0 || G.reveal[i].delivered)
+            continue;
+        int32_t left = G.reveal[i].reveal_tick - G.params.march_ticks;
+        if (left > t)
+            continue;
+        for (int j = 0; j < 16; j++)
+            if (G.notice[j].until > left && G.notice[j].from <= left && (G.notice[j].regions >> G.reveal[i].from & 1)) {
+                IntelMsg m;
+                memset(&m, 0, sizeof m);
+                m.id = G.reveal[i].id;
+                m.dest = G.reveal[i].dest;
+                memcpy(m.nonce, G.reveal[i].nonce, NONCE_LEN);
+                send_intel(MSG_DEST_DELIVER, &m);
+                G.reveal[i].delivered = true;
+                break;
+            }
+    }
+}
+
+static void region_name(int r, char out[8]);
+
+/* Server messages about cards. Caller holds G.mx. */
+static void on_intel(uint8_t type, const uint8_t *p, uint16_t len)
+{
+    char line[UI_LOG_LEN], rn[8], rd[8];
+    if (G.state != C_RUNNING) {
+        anomaly("server", type);
+        return;
+    }
+    if (type == MSG_TAP_CONTENT) {
+        uint8_t a, b;
+        char text[LINE_TEXT_MAX + 1];
+        if (proto_decode_tap_text(p, len, &a, &b, text, sizeof text) < 0 || a >= G.n || b >= G.n)
+            return;
+        snprintf(line, sizeof line, "[監聽] %c→%c：%s", 'A' + a, 'A' + b, text);
+        log_line(TONE_LINE, line);
+        G.stat_intel++;
+        return;
+    }
+    IntelMsg m;
+    if (proto_decode_intel(p, len, type, &m) < 0) {
+        anomaly("server", type);
+        return;
+    }
+    switch (type) {
+    case MSG_CARD_KIND:
+        if (G.nhand < 8)
+            G.hand[G.nhand++] = m.kind;
+        snprintf(line, sizeof line, "拿到情報卡：%s", card_name(m.kind));
+        log_line(TONE_GOOD, line);
+        break;
+    case MSG_WATCH_NOTICE: {
+        int slot = 0;
+        for (int i = 0; i < 16; i++)
+            if (G.notice[i].until < G.notice[slot].until)
+                slot = i;
+        G.notice[slot].regions = m.regions;
+        G.notice[slot].from = (int32_t)m.tick;
+        G.notice[slot].until = (int32_t)m.until;
+        break;
+    }
+    case MSG_WATCH_RESULT:
+        if (m.a >= G.n || m.b >= G.map.n || m.dest >= G.map.n)
+            return;
+        region_name(m.b, rn);
+        region_name(m.dest, rd);
+        snprintf(line, sizeof line, "[監視] %c 的 %d 人從 %s 出發，目的地 %s", 'A' + m.a, m.count, rn, rd);
+        log_line(TONE_ALERT, line);
+        G.stat_intel++;
+        break;
+    case MSG_TAP_BEGIN:
+        if (m.a >= G.n || m.b >= G.n)
+            return;
+        if (m.role == 1) {
+            int slot = 0;
+            for (int i = 0; i < 4; i++)
+                if (G.mytap[i].until < G.mytap[slot].until)
+                    slot = i;
+            G.mytap[slot].a = (int8_t)m.a;
+            G.mytap[slot].b = (int8_t)m.b;
+            G.mytap[slot].until = (int32_t)m.until;
+            snprintf(line, sizeof line, "開始監聽 %c 和 %c 的密線", 'A' + m.a, 'A' + m.b);
+            log_line(TONE_LINE, line);
+        } else if (m.a == G.me || m.b == G.me) { /* quietly copy our lines; nothing on screen (5.5) */
+            G.copy_until[m.a == G.me ? m.b : m.a] = (int32_t)m.until;
+        }
+        break;
+    case MSG_NOISE:
+        if (m.a < G.n) {
+            snprintf(line, sizeof line, "與 %c 的線路有雜音……", 'A' + m.a);
+            log_line(TONE_ALERT, line);
+        }
+        break;
+    }
+}
+
 static uint8_t drain_commands(int32_t exec, Cmd *out)
 {
     uint8_t n = 0;
@@ -616,9 +866,12 @@ static uint8_t drain_commands(int32_t exec, Cmd *out)
             for (int i = 0; i < MAX_MARCH; i++)
                 if (G.reveal[i].used && G.reveal[i].reveal_tick < 0 && G.reveal[i].id == out[n].u.depart.depart_id)
                     G.reveal[i].reveal_tick = exec + G.params.march_ticks;
+        if (out[n].op == CMD_CARD && G.ncard_q > 0)
+            card_sent(exec);
         n++;
     }
     G.nqueue = 0;
+    G.ncard_q = 0;
     pthread_mutex_unlock(&G.mx);
     return n;
 }
@@ -706,9 +959,12 @@ static void *tick_main(void *arg)
         G.waiting_on = -1;
         View before, after;
         make_view(&G.world, &G.map, G.me, &before);
+        apply_watch(&before, t);
         engine_step(&G.world, &G.map, &G.params, &in, &ev);
         make_view(&G.world, &G.map, G.me, &after);
+        apply_watch(&after, t);
         log_events(&ev, &before, &after);
+        intel_after_step(t, &ev);
         G.cur_tick = t + 1;
         fp = world_fingerprint(&G.world);
         int64_t my_score = G.world.score[G.me];
@@ -735,9 +991,9 @@ static void *tick_main(void *arg)
     int len = proto_encode_tick_fp(buf, sizeof buf, (uint32_t)G.cur_tick, fp);
     send_server(MSG_RESULT, buf, (uint16_t)len);
     pthread_mutex_lock(&G.mx);
-    say("finished at tick %d, fingerprint %016llx, score %lld.%02lld, fights %d joins %d defects %d lines %d", G.cur_tick,
+    say("finished at tick %d, fingerprint %016llx, score %lld.%02lld, fights %d joins %d defects %d lines %d cards %d intel %d", G.cur_tick,
         (unsigned long long)fp, (long long)(G.world.score[G.me] / CENTI), (long long)(G.world.score[G.me] % CENTI),
-        G.stat_fights, G.stat_joins, G.stat_defects, G.stat_lines);
+        G.stat_fights, G.stat_joins, G.stat_defects, G.stat_lines, G.stat_cards, G.stat_intel);
     set_state(C_ENDED);
     G.tick_done = true;
     G.done_at = now_ms();
@@ -941,6 +1197,14 @@ static void on_server_message(uint8_t type, const uint8_t *p, uint16_t len)
         on_offline(p, len);
         return;
     case MSG_HEARTBEAT:
+        return;
+    case MSG_CARD_KIND:
+    case MSG_WATCH_NOTICE:
+    case MSG_WATCH_RESULT:
+    case MSG_TAP_BEGIN:
+    case MSG_TAP_CONTENT:
+    case MSG_NOISE:
+        on_intel(type, p, len);
         return;
     default:
         anomaly("server", type);
@@ -1152,6 +1416,23 @@ void ui_snapshot(UiSnapshot *s)
     for (int k = 0; k < G.n; k++)
         s->peers_up += k != G.me && G.peer_fd[k] >= 0;
     s->countdown_ms = G.state == C_RUNNING && G.cur_tick == 0 ? G.start_at - now_ms() : 0;
+    s->nhand = G.nhand;
+    memcpy(s->hand, G.hand, sizeof s->hand);
+    uint64_t wr = watched_at(G.cur_tick);
+    s->watch_until = 0;
+    for (int i = 0; i < 4; i++)
+        if (G.mywatch[i].until > G.cur_tick && G.mywatch[i].until > s->watch_until)
+            s->watch_until = G.mywatch[i].until;
+    for (int r = 0; r < MAX_R; r++)
+        s->watched[r] = r < G.map.n && (wr >> r & 1);
+    s->ntap = 0;
+    for (int i = 0; i < 4; i++)
+        if (G.mytap[i].until > G.cur_tick) {
+            s->tap[s->ntap].a = G.mytap[i].a;
+            s->tap[s->ntap].b = G.mytap[i].b;
+            s->tap[s->ntap].until = G.mytap[i].until;
+            s->ntap++;
+        }
     pthread_mutex_unlock(&G.mx);
 
     pthread_mutex_lock(&G.log_mx);
@@ -1241,6 +1522,13 @@ bool ui_send_line(const char *text)
     if (len > 0) {
         send_dest(peer, MSG_LINE, buf, (uint16_t)len); /* straight to the other end, never via the server */
         G.line_last = now_ms();
+        if (G.copy_until[peer] > G.cur_tick) { /* tapped (R6.6): the server forwards a copy to the listener */
+            uint8_t copy[LINE_TEXT_MAX + 4];
+            copy[0] = (uint8_t)peer;
+            int n = proto_encode_line(copy + 1, sizeof copy - 1, text);
+            if (n > 0)
+                send_server(MSG_LINE_COPY, copy, (uint16_t)(n + 1));
+        }
     }
     pthread_mutex_unlock(&G.mx);
     if (len <= 0)
@@ -1248,6 +1536,22 @@ bool ui_send_line(const char *text)
     snprintf(shown, sizeof shown, "[密線] 你 → %c：%s", 'A' + peer, text);
     log_line(TONE_LINE, shown);
     return true;
+}
+
+bool ui_use_watch(int region)
+{
+    pthread_mutex_lock(&G.mx);
+    bool ok = region >= 0 && region < G.map.n && queue_card(CARD_WATCH, region, 0);
+    pthread_mutex_unlock(&G.mx);
+    return ok;
+}
+
+bool ui_use_tap(int a, int b)
+{
+    pthread_mutex_lock(&G.mx);
+    bool ok = a >= 0 && b >= 0 && a < G.n && b < G.n && a != b && queue_card(CARD_TAP, a, b);
+    pthread_mutex_unlock(&G.mx);
+    return ok;
 }
 
 void ui_quit(void)

@@ -103,6 +103,7 @@ enum EventType {
     EV_LINE_OPEN,            /* a, b now on a secret line (R6.4; who talks to whom is public) */
     EV_LINE_BUSY,            /* a called b, b (or a) was busy */
     EV_LINE_CLOSE,           /* a hung up on b */
+    EV_CARD_USED,            /* a used an intel card (R6.2: public, kind hidden) */
 };
 
 typedef struct {

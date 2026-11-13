@@ -88,7 +88,7 @@ int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, 
 
 /* ---- control messages (player <-> server, peer hello) ---- */
 
-#define PROTO_VERSION 3   /* bump on any wire-format change; the server refuses mismatched clients */
+#define PROTO_VERSION 4   /* bump on any wire-format change; the server refuses mismatched clients */
 #define NAME_LEN 16       /* max player name bytes, not counting the terminator */
 #define MAP_TEXT_MAX 4096
 
@@ -154,5 +154,36 @@ int proto_decode_offline(const uint8_t *in, size_t len, CmdBatch *b);
 #define LINE_TEXT_MAX 160 /* bytes of UTF-8 */
 int proto_encode_line(uint8_t *out, size_t cap, const char *text);
 int proto_decode_line(const uint8_t *in, size_t len, char *text, size_t cap); /* cap > LINE_TEXT_MAX */
+
+/* ---- intel cards (R6.6, 5.5): server-relayed, never part of the World ----
+ * One struct for all of them; each message type uses only some fields:
+ *   MSG_FILE_TAKEN   (p->s) tick, a = region            we picked up a file at that tick
+ *   MSG_CARD_KIND    (s->p) kind                         the kind of the card we just got
+ *   MSG_CARD_USE     (p->s) kind, tick, a, b             watch: a = region; tap: players a and b
+ *   MSG_WATCH_NOTICE (s->p) tick (from), until, regions  marches leaving these regions get delivered
+ *   MSG_DEST_DELIVER (p->s) id, dest, nonce              one of our marches in a watched window
+ *   MSG_WATCH_RESULT (s->p) a = player, b = from, count, id, dest
+ *   MSG_TAP_BEGIN    (s->p) a, b, until, role            role 0: copy your lines with the other to the
+ *                                                        server; role 1: you are the listener
+ *   MSG_NOISE        (s->p) a = the other end of the tapped line  ("線路有雜音")
+ * MSG_LINE_COPY (p->s: a = to) and MSG_TAP_CONTENT (s->p: a = from, b = to) carry line text. */
+enum CardKind { CARD_NONE = 0, CARD_WATCH = 1, CARD_TAP = 2 }; /* 監視 / 監聽 */
+
+typedef struct {
+    uint8_t kind;
+    uint8_t a, b;
+    uint8_t role;
+    uint8_t dest;
+    uint16_t id;
+    uint16_t count;
+    uint32_t tick, until;
+    uint64_t regions;        /* bit r = region r (MAX_R <= 64) */
+    uint8_t nonce[NONCE_LEN];
+} IntelMsg;
+
+int proto_encode_intel(uint8_t *out, size_t cap, uint8_t type, const IntelMsg *m);
+int proto_decode_intel(const uint8_t *in, size_t len, uint8_t type, IntelMsg *m);
+int proto_encode_tap_text(uint8_t *out, size_t cap, uint8_t a, uint8_t b, const char *text);
+int proto_decode_tap_text(const uint8_t *in, size_t len, uint8_t *a, uint8_t *b, char *text, size_t cap);
 
 #endif
