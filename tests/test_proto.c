@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <string.h>
 
 #include "check.h"
@@ -45,6 +46,35 @@ int main(void)
     uint8_t too_many[] = {0, 0, 0, 1, 200};
     CHECK(proto_decode_tick(too_many, sizeof too_many, &tick, out, &n, MAX_CMDS) == -1);
     CHECK(proto_encode_tick(buf, 4, 1, in, 3) == -1); /* buffer too small */
+
+    /* join and setup round-trip */
+    JoinMsg j = {.version = PROTO_VERSION, .listen_port = 40001}, j2;
+    strcpy(j.name, "alice");
+    len = proto_encode_join(buf, sizeof buf, &j);
+    CHECK(len > 0 && proto_decode_join(buf, (size_t)len, &j2) == 0);
+    CHECK(strcmp(j2.name, "alice") == 0 && j2.listen_port == 40001 && j2.version == PROTO_VERSION);
+
+    static SetupMsg su, su2;
+    static uint8_t big[8192];
+    memset(&su, 0, sizeof su);
+    su.you = 2;
+    su.nplayers = 3;
+    su.preset = PRESET_SHORT;
+    su.match_ticks = 80;
+    su.seed = 0x0123456789abcdefULL;
+    for (int i = 0; i < 3; i++) {
+        su.ip[i] = 0x7f000001;
+        su.port[i] = (uint16_t)(5000 + i);
+        snprintf(su.name[i], sizeof su.name[i], "p%d", i);
+    }
+    strcpy(su.map_text, "1 2 3\n");
+    su.map_len = (uint16_t)strlen(su.map_text);
+    len = proto_encode_setup(big, sizeof big, &su);
+    CHECK(len > 0 && proto_decode_setup(big, (size_t)len, &su2) == 0);
+    CHECK(su2.you == 2 && su2.seed == su.seed && su2.port[2] == 5002 && strcmp(su2.name[1], "p1") == 0);
+    CHECK(strcmp(su2.map_text, su.map_text) == 0);
+    big[0] = 5; /* you >= nplayers */
+    CHECK(proto_decode_setup(big, (size_t)len, &su2) == -1);
 
     CHECK_DONE("test_proto");
 }

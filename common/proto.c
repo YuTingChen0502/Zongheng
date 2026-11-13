@@ -2,36 +2,7 @@
 
 #include <string.h>
 
-typedef struct { uint8_t *p; size_t cap, len; int err; } W;
-typedef struct { const uint8_t *p; size_t len, pos; int err; } R;
-
-static void w_u8(W *w, uint8_t v)
-{
-    if (w->len + 1 > w->cap) { w->err = 1; return; }
-    w->p[w->len++] = v;
-}
-static void w_u16(W *w, uint16_t v) { w_u8(w, (uint8_t)(v >> 8)); w_u8(w, (uint8_t)v); }
-static void w_u32(W *w, uint32_t v) { w_u16(w, (uint16_t)(v >> 16)); w_u16(w, (uint16_t)v); }
-static void w_bytes(W *w, const uint8_t *b, size_t n)
-{
-    if (w->len + n > w->cap) { w->err = 1; return; }
-    memcpy(w->p + w->len, b, n);
-    w->len += n;
-}
-
-static uint8_t r_u8(R *r)
-{
-    if (r->pos + 1 > r->len) { r->err = 1; return 0; }
-    return r->p[r->pos++];
-}
-static uint16_t r_u16(R *r) { uint16_t hi = r_u8(r); return (uint16_t)((hi << 8) | r_u8(r)); }
-static uint32_t r_u32(R *r) { uint32_t hi = r_u16(r); return (hi << 16) | r_u16(r); }
-static void r_bytes(R *r, uint8_t *b, size_t n)
-{
-    if (r->pos + n > r->len) { r->err = 1; memset(b, 0, n); return; }
-    memcpy(b, r->p + r->pos, n);
-    r->pos += n;
-}
+#include "buf.h"
 
 static int encode_cmd(W *w, const Cmd *c)
 {
@@ -118,7 +89,7 @@ static int decode_cmd(R *r, Cmd *c)
 
 int proto_encode_tick(uint8_t *out, size_t cap, uint32_t tick, const Cmd *cmds, uint8_t n)
 {
-    W w = {out, cap, 0, 0};
+    W w = w_init(out, cap);
     if (n > MAX_CMDS)
         return -1;
     w_u32(&w, tick);
@@ -131,7 +102,7 @@ int proto_encode_tick(uint8_t *out, size_t cap, uint32_t tick, const Cmd *cmds, 
 
 int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, uint8_t *n, uint8_t max)
 {
-    R r = {in, len, 0, 0};
+    R r = r_init(in, len);
     uint32_t t = r_u32(&r);
     uint8_t cnt = r_u8(&r);
     if (r.err || cnt > max || cnt > MAX_CMDS)
@@ -144,4 +115,101 @@ int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, 
     *tick = t;
     *n = cnt;
     return 0;
+}
+
+static void w_str(W *w, const char *s, size_t max)
+{
+    size_t n = strnlen(s, max);
+    w_u8(w, (uint8_t)n);
+    w_bytes(w, s, n);
+}
+
+static void r_str(R *r, char *s, size_t max)
+{
+    size_t n = r_u8(r);
+    if (n > max) {
+        r->err = 1;
+        n = 0;
+    }
+    r_bytes(r, s, n);
+    s[n] = '\0';
+}
+
+int proto_encode_join(uint8_t *out, size_t cap, const JoinMsg *m)
+{
+    W w = w_init(out, cap);
+    w_u16(&w, m->version);
+    w_str(&w, m->name, NAME_LEN);
+    w_u16(&w, m->listen_port);
+    return w.err ? -1 : (int)w.len;
+}
+
+int proto_decode_join(const uint8_t *in, size_t len, JoinMsg *m)
+{
+    R r = r_init(in, len);
+    memset(m, 0, sizeof *m);
+    m->version = r_u16(&r);
+    r_str(&r, m->name, NAME_LEN);
+    m->listen_port = r_u16(&r);
+    return r_done(&r) ? 0 : -1;
+}
+
+int proto_encode_setup(uint8_t *out, size_t cap, const SetupMsg *m)
+{
+    W w = w_init(out, cap);
+    if (m->nplayers < 1 || m->nplayers > MAX_P || m->map_len > MAP_TEXT_MAX)
+        return -1;
+    w_u8(&w, m->you);
+    w_u8(&w, m->nplayers);
+    w_u8(&w, m->preset);
+    w_u32(&w, m->match_ticks);
+    w_u64(&w, m->seed);
+    for (int i = 0; i < m->nplayers; i++) {
+        w_u32(&w, m->ip[i]);
+        w_u16(&w, m->port[i]);
+        w_str(&w, m->name[i], NAME_LEN);
+    }
+    w_u16(&w, m->map_len);
+    w_bytes(&w, m->map_text, m->map_len);
+    return w.err ? -1 : (int)w.len;
+}
+
+int proto_decode_setup(const uint8_t *in, size_t len, SetupMsg *m)
+{
+    R r = r_init(in, len);
+    memset(m, 0, sizeof *m);
+    m->you = r_u8(&r);
+    m->nplayers = r_u8(&r);
+    m->preset = r_u8(&r);
+    if (m->nplayers < 1 || m->nplayers > MAX_P || m->you >= m->nplayers || m->preset > PRESET_STANDARD)
+        return -1;
+    m->match_ticks = r_u32(&r);
+    m->seed = r_u64(&r);
+    for (int i = 0; i < m->nplayers; i++) {
+        m->ip[i] = r_u32(&r);
+        m->port[i] = r_u16(&r);
+        r_str(&r, m->name[i], NAME_LEN);
+    }
+    m->map_len = r_u16(&r);
+    if (m->map_len > MAP_TEXT_MAX)
+        return -1;
+    r_bytes(&r, m->map_text, m->map_len);
+    m->map_text[m->map_len] = '\0';
+    return r_done(&r) ? 0 : -1;
+}
+
+int proto_encode_tick_fp(uint8_t *out, size_t cap, uint32_t tick, uint64_t fp)
+{
+    W w = w_init(out, cap);
+    w_u32(&w, tick);
+    w_u64(&w, fp);
+    return w.err ? -1 : (int)w.len;
+}
+
+int proto_decode_tick_fp(const uint8_t *in, size_t len, uint32_t *tick, uint64_t *fp)
+{
+    R r = r_init(in, len);
+    *tick = r_u32(&r);
+    *fp = r_u64(&r);
+    return r_done(&r) ? 0 : -1;
 }
