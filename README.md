@@ -41,6 +41,10 @@ build/zh-client --name alice  # in another terminal
 
 Coming next: ncurses UI thread, 5.7 disconnect handling, `tools/replay`.
 
+## Extension seams
+
+See [docs/implementation-plan.md §3.8](docs/implementation-plan.md): full-state fingerprint, `engine_cmd_valid`, `MAX_ADJ` + `edge` lines in map files, and the shapes server/client code should follow (one send exit, one command queue, UI reads a published `World` copy on the main thread, `struct Room`).
+
 ## Ground rules for engine code
 
-Integers only (scores in 0.01-point units), no `time()`/`rand()`/`malloc`, ties broken by lowest player id (R7.3). Break one and clients silently desync.
+Integers only (scores in 0.01-point units), no `time()`/`rand()`/`malloc`, ties broken by lowest player id (R7.3). Break one and clients silently desync. Any change to engine behaviour or the wire format bumps `PROTO_VERSION`.
