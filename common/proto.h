@@ -10,6 +10,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "map.h" /* MAX_P */
+
 enum MsgType {
     /* player -> server */
     MSG_JOIN = 0x01,          /* join: player name */
@@ -83,5 +85,39 @@ int proto_encode_tick(uint8_t *out, size_t cap, uint32_t tick, const Cmd *cmds, 
 /* Decode at most max commands. Returns -1 on malformed input, unknown op or
  * trailing bytes. All peer input goes through here; bad data must never crash us. */
 int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, uint8_t *n, uint8_t max);
+
+/* ---- control messages (player <-> server, peer hello) ---- */
+
+#define NAME_LEN 16       /* max player name bytes, not counting the terminator */
+#define MAP_TEXT_MAX 4096
+
+enum ParamPreset { PRESET_SHORT = 0, PRESET_STANDARD = 1 };
+
+typedef struct {
+    char name[NAME_LEN + 1];
+    uint16_t listen_port;   /* where this player accepts peer connections */
+} JoinMsg;
+
+typedef struct {
+    uint8_t you;            /* your player id */
+    uint8_t nplayers;
+    uint8_t preset;         /* enum ParamPreset */
+    uint32_t match_ticks;   /* 0 = preset default; tests use short matches */
+    uint64_t seed;          /* shared seed (5.4) */
+    uint32_t ip[MAX_P];     /* IPv4, host byte order */
+    uint16_t port[MAX_P];
+    char name[MAX_P][NAME_LEN + 1];
+    uint16_t map_len;
+    char map_text[MAP_TEXT_MAX + 1];
+} SetupMsg;
+
+int proto_encode_join(uint8_t *out, size_t cap, const JoinMsg *m);
+int proto_decode_join(const uint8_t *in, size_t len, JoinMsg *m);
+int proto_encode_setup(uint8_t *out, size_t cap, const SetupMsg *m);
+int proto_decode_setup(const uint8_t *in, size_t len, SetupMsg *m);
+
+/* tick u32 + fingerprint u64: used by MSG_FINGERPRINT and MSG_RESULT */
+int proto_encode_tick_fp(uint8_t *out, size_t cap, uint32_t tick, uint64_t fp);
+int proto_decode_tick_fp(const uint8_t *in, size_t len, uint32_t *tick, uint64_t *fp);
 
 #endif

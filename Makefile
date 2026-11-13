@@ -12,9 +12,16 @@ COMMON  := $(wildcard common/*.c)
 OBJS    := $(COMMON:%.c=$(BUILD)/%.o)
 LIB     := $(BUILD)/libzh.a
 TESTS   := $(patsubst tests/%.c,$(BUILD)/%,$(wildcard tests/test_*.c))
+PROGS   := $(BUILD)/zh-server $(BUILD)/zh-client
 
-.PHONY: all test clean
-all: $(LIB) $(TESTS)
+.PHONY: all test itest clean
+all: $(LIB) $(PROGS) $(TESTS)
+
+$(BUILD)/zh-server: server/server.c $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@ $(LDFLAGS) $(LDLIBS)
+
+$(BUILD)/zh-client: client/client.c $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@ $(LDFLAGS) $(LDLIBS)
 
 $(LIB): $(OBJS)
 	$(AR) rcs $@ $^
@@ -28,6 +35,10 @@ $(BUILD)/test_%: tests/test_%.c $(LIB) tests/check.h
 
 test: $(TESTS)
 	@set -e; for t in $(TESTS); do ./$$t; done
+
+# Integration: a real server plus bot clients over TCP on this machine.
+itest: $(PROGS)
+	@sh tests/itest.sh
 
 clean:
 	rm -rf $(BUILD)
