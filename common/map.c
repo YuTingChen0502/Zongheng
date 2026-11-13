@@ -20,13 +20,29 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
         return fail(err, errlen, "player count out of range", 0);
 
     int line = 0, row = 0, seen_hq[MAX_P] = {0};
+    int edges[MAX_R * MAX_ADJ][3], nedges = 0; /* a, b, source line: applied after the grid */
     const char *p = text;
     while (*p) {
         line++;
         const char *eol = strchr(p, '\n');
         size_t len = eol ? (size_t)(eol - p) : strlen(p);
         int col = 0;
-        if (len > 0 && p[0] != '#') {
+        if (len >= 5 && strncmp(p, "edge ", 5) == 0) {
+            int a, b;
+            char tail;
+            char tmp[64];
+            size_t n = len < sizeof tmp - 1 ? len : sizeof tmp - 1;
+            memcpy(tmp, p, n);
+            tmp[n] = '\0';
+            if (sscanf(tmp, "edge %d %d %c", &a, &b, &tail) != 2)
+                return fail(err, errlen, "edge needs two region ids", line);
+            if (nedges >= MAX_R * MAX_ADJ)
+                return fail(err, errlen, "too many edges", line);
+            edges[nedges][0] = a;
+            edges[nedges][1] = b;
+            edges[nedges][2] = line;
+            nedges++;
+        } else if (len > 0 && p[0] != '#') {
             for (size_t i = 0; i < len; i++) {
                 char c = p[i];
                 if (c == ' ' || c == '\t' || c == '\r')
@@ -89,6 +105,22 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
                 m->adj[r][m->nadj[r]++] = (uint8_t)(cy * m->w + cx);
         }
     }
+    for (int i = 0; i < nedges; i++)
+        if (map_add_edge(m, edges[i][0], edges[i][1]) < 0)
+            return fail(err, errlen, "bad edge (unknown id, self-loop or region full)", edges[i][2]);
+    return 0;
+}
+
+int map_add_edge(Map *m, int a, int b)
+{
+    if (a < 0 || a >= m->n || b < 0 || b >= m->n || a == b)
+        return -1;
+    if (map_adjacent(m, a, b))
+        return 0; /* already linked */
+    if (m->nadj[a] >= MAX_ADJ || m->nadj[b] >= MAX_ADJ)
+        return -1;
+    m->adj[a][m->nadj[a]++] = (uint8_t)b;
+    m->adj[b][m->nadj[b]++] = (uint8_t)a;
     return 0;
 }
 
