@@ -1,0 +1,6 @@
+build/
+*.o
+*.a
+*.log
+*.zhlog
+.DS_Store
