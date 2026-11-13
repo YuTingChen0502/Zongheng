@@ -279,3 +279,25 @@ int proto_encode_inventory(uint8_t *out, size_t cap, const CmdBatch *b) { return
 int proto_decode_inventory(const uint8_t *in, size_t len, CmdBatch *b) { return decode_batch(in, len, b, 0); }
 int proto_encode_offline(uint8_t *out, size_t cap, const CmdBatch *b) { return encode_batch(out, cap, b, 1); }
 int proto_decode_offline(const uint8_t *in, size_t len, CmdBatch *b) { return decode_batch(in, len, b, 1); }
+int proto_encode_line(uint8_t *out, size_t cap, const char *text)
+{
+    W w = w_init(out, cap);
+    size_t n = strnlen(text, LINE_TEXT_MAX);
+    w_u8(&w, (uint8_t)n);
+    w_bytes(&w, text, n);
+    return w.err ? -1 : (int)w.len;
+}
+
+int proto_decode_line(const uint8_t *in, size_t len, char *text, size_t cap)
+{
+    R r = r_init(in, len);
+    size_t n = r_u8(&r);
+    if (n > LINE_TEXT_MAX || n + 1 > cap)
+        return -1;
+    r_bytes(&r, text, n);
+    text[n] = '\0';
+    for (size_t i = 0; i < n; i++)
+        if ((unsigned char)text[i] < 0x20)
+            text[i] = ' '; /* no control characters on anyone's screen */
+    return r_done(&r) ? 0 : -1;
+}

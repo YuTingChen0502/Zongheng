@@ -88,7 +88,7 @@ int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, 
 
 /* ---- control messages (player <-> server, peer hello) ---- */
 
-#define PROTO_VERSION 2   /* bump on any wire-format change; the server refuses mismatched clients */
+#define PROTO_VERSION 3   /* bump on any wire-format change; the server refuses mismatched clients */
 #define NAME_LEN 16       /* max player name bytes, not counting the terminator */
 #define MAP_TEXT_MAX 4096
 
@@ -149,5 +149,10 @@ int proto_encode_inventory(uint8_t *out, size_t cap, const CmdBatch *b);
 int proto_decode_inventory(const uint8_t *in, size_t len, CmdBatch *b);
 int proto_encode_offline(uint8_t *out, size_t cap, const CmdBatch *b);
 int proto_decode_offline(const uint8_t *in, size_t len, CmdBatch *b);
+
+/* ---- secret line text (MSG_LINE, peer to peer only; R6.4) ---- */
+#define LINE_TEXT_MAX 160 /* bytes of UTF-8 */
+int proto_encode_line(uint8_t *out, size_t cap, const char *text);
+int proto_decode_line(const uint8_t *in, size_t len, char *text, size_t cap); /* cap > LINE_TEXT_MAX */
 
 #endif
