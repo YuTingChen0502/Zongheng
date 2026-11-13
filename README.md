@@ -61,6 +61,19 @@ Alliances and secret lines (R4, R6.4):
 Allies show in a cell as `A3+B2`. Line text goes straight to the other player over the peer link,
 never through the server; an idle line hangs up by itself.
 
+Intel cards (R6.6): hold a stack on a 檔 for a few seconds to draw a card (hand limit 2). The
+server rolls the kind and tells only you; the side panel lists your hand.
+
+| Key | What |
+|---|---|
+| `w` | 監視 the cursor cell: it and its neighbours are visible to you for a while, and the destinations of marches leaving them in that time show up in the log |
+| `e` then two letters | 監聽 the line between those two players: their messages are copied to you; each of them may see "線路有雜音" |
+
+Everyone sees that someone used a card, never which kind or on what. Card kinds, watch results
+and tapped lines go through the server (the only thing it relays); the World never depends on
+them, so lockstep and replay are unaffected. The server checks each use against the kinds it
+dealt and each watched destination against the march's own commitment.
+
 | `client/ui.h`, `client/ui_curses.c` | the interface seam (snapshot in, commands out) and the ncurses screen |
 
 ### Disconnects (5.7)
@@ -92,7 +105,7 @@ Watching: space pauses, `+`/`-` change speed (0.25x to 16x), `,`/`.` step one ti
 and Tab picks the player. The bottom bar shows the tick and the running fingerprint, so you can
 compare it with what a client printed when chasing a desync.
 
-Coming next: intelligence cards (R6).
+Coming next: P1 items (backup relay, rejoin, spectators).
 
 ## Extension seams
 

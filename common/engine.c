@@ -444,8 +444,12 @@ static void step_commands(World *w, const Map *m, const Params *p, Scratch *sc, 
                 case CMD_LINE:
                     line_cmd(w, k, c, out);
                     break;
-                case CMD_CARD:
-                    break; /* TODO R6.6 cards */
+                case CMD_CARD: /* R6.6: one card is spent; its kind and target travel via the server (5.5) */
+                    if (w->hand_count[k] > 0) {
+                        w->hand_count[k]--;
+                        emit(out, EV_CARD_USED, -1, k, NO_PLAYER, 0);
+                    }
+                    break;
                 case CMD_DEPART:
                     depart(w, p, k, c, out);
                     break;

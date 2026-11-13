@@ -301,3 +301,64 @@ int proto_decode_line(const uint8_t *in, size_t len, char *text, size_t cap)
             text[i] = ' '; /* no control characters on anyone's screen */
     return r_done(&r) ? 0 : -1;
 }
+
+int proto_encode_intel(uint8_t *out, size_t cap, uint8_t type, const IntelMsg *m)
+{
+    W w = w_init(out, cap);
+    switch (type) {
+    case MSG_FILE_TAKEN: w_u32(&w, m->tick); w_u8(&w, m->a); break;
+    case MSG_CARD_KIND: w_u8(&w, m->kind); break;
+    case MSG_CARD_USE: w_u8(&w, m->kind); w_u32(&w, m->tick); w_u8(&w, m->a); w_u8(&w, m->b); break;
+    case MSG_WATCH_NOTICE: w_u32(&w, m->tick); w_u32(&w, m->until); w_u64(&w, m->regions); break;
+    case MSG_DEST_DELIVER: w_u16(&w, m->id); w_u8(&w, m->dest); w_bytes(&w, m->nonce, NONCE_LEN); break;
+    case MSG_WATCH_RESULT:
+        w_u8(&w, m->a); w_u8(&w, m->b); w_u16(&w, m->count); w_u16(&w, m->id); w_u8(&w, m->dest);
+        break;
+    case MSG_TAP_BEGIN: w_u8(&w, m->a); w_u8(&w, m->b); w_u32(&w, m->until); w_u8(&w, m->role); break;
+    case MSG_NOISE: w_u8(&w, m->a); break;
+    default: return -1;
+    }
+    return w.err ? -1 : (int)w.len;
+}
+
+int proto_decode_intel(const uint8_t *in, size_t len, uint8_t type, IntelMsg *m)
+{
+    R r = r_init(in, len);
+    memset(m, 0, sizeof *m);
+    switch (type) {
+    case MSG_FILE_TAKEN: m->tick = r_u32(&r); m->a = r_u8(&r); break;
+    case MSG_CARD_KIND: m->kind = r_u8(&r); break;
+    case MSG_CARD_USE: m->kind = r_u8(&r); m->tick = r_u32(&r); m->a = r_u8(&r); m->b = r_u8(&r); break;
+    case MSG_WATCH_NOTICE: m->tick = r_u32(&r); m->until = r_u32(&r); m->regions = r_u64(&r); break;
+    case MSG_DEST_DELIVER: m->id = r_u16(&r); m->dest = r_u8(&r); r_bytes(&r, m->nonce, NONCE_LEN); break;
+    case MSG_WATCH_RESULT:
+        m->a = r_u8(&r); m->b = r_u8(&r); m->count = r_u16(&r); m->id = r_u16(&r); m->dest = r_u8(&r);
+        break;
+    case MSG_TAP_BEGIN: m->a = r_u8(&r); m->b = r_u8(&r); m->until = r_u32(&r); m->role = r_u8(&r); break;
+    case MSG_NOISE: m->a = r_u8(&r); break;
+    default: return -1;
+    }
+    if (type == MSG_CARD_KIND || type == MSG_CARD_USE)
+        if (m->kind != CARD_WATCH && m->kind != CARD_TAP)
+            return -1;
+    return r_done(&r) ? 0 : -1;
+}
+
+int proto_encode_tap_text(uint8_t *out, size_t cap, uint8_t a, uint8_t b, const char *text)
+{
+    if (cap < 2)
+        return -1;
+    out[0] = a;
+    out[1] = b;
+    int n = proto_encode_line(out + 2, cap - 2, text);
+    return n < 0 ? -1 : n + 2;
+}
+
+int proto_decode_tap_text(const uint8_t *in, size_t len, uint8_t *a, uint8_t *b, char *text, size_t cap)
+{
+    if (len < 2)
+        return -1;
+    *a = in[0];
+    *b = in[1];
+    return proto_decode_line(in + 2, len - 2, text, cap);
+}

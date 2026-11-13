@@ -408,6 +408,8 @@ void ui_queue_defect(void) {}
 void ui_toggle_allow(int player) { (void)player; }
 void ui_call(int player) { (void)player; }
 bool ui_send_line(const char *text) { (void)text; return false; }
+bool ui_use_watch(int region) { (void)region; return false; }
+bool ui_use_tap(int a, int b) { (void)a; (void)b; return false; }
 void ui_quit(void) { R.quit = true; }
 bool ui_should_exit(void) { return R.quit; }
 
