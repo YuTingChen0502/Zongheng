@@ -11,7 +11,7 @@ Needs a C11 compiler and make (Linux or macOS). ncurses will be needed once the 
 ```sh
 make          # build/libzh.a + tests
 make test     # run unit tests (AddressSanitizer + UBSan on by default)
-make itest    # server + 2/4/8 bot clients play a short lockstep match over TCP
+make itest    # server + 2/4/8 bot clients play short lockstep matches over TCP, plus disconnect cases (~4 min)
 make SAN=     # build without sanitizers
 ```
 
@@ -48,7 +48,18 @@ peer links, server, and the fingerprint check.
 
 | `client/ui.h`, `client/ui_curses.c` | the interface seam (snapshot in, commands out) and the ncurses screen |
 
-Coming next: alliances / defection / standoffs (R4), secret lines and cards (R6), 5.7 disconnect handling, `tools/replay`.
+### Disconnects (5.7)
+
+If a player drops mid-match (connection lost, or heartbeat silent for 3 s after a stall report),
+the server asks every remaining player which of that player's tick commands they hold, merges
+the answers with its own copies, and announces "offline from tick L+1" together with any commands
+someone missed. Everyone feeds that tick to the engine as `went_offline`, so the remaining players
+keep identical worlds: the dropped player's commands count as empty, its units stay put, and its
+marches return to where they started (R7.4, R3.5). `make itest` kills, freezes and partially
+drops bots mid-match and checks the survivors still agree. Not yet: backup relay for a single
+broken peer link and rejoining (both P1).
+
+Coming next: alliances / defection / standoffs (R4), secret lines and cards (R6), `tools/replay`.
 
 ## Extension seams
 

@@ -88,7 +88,7 @@ int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, 
 
 /* ---- control messages (player <-> server, peer hello) ---- */
 
-#define PROTO_VERSION 1   /* bump on any wire-format change; the server refuses mismatched clients */
+#define PROTO_VERSION 2   /* bump on any wire-format change; the server refuses mismatched clients */
 #define NAME_LEN 16       /* max player name bytes, not counting the terminator */
 #define MAP_TEXT_MAX 4096
 
@@ -121,5 +121,33 @@ int proto_decode_setup(const uint8_t *in, size_t len, SetupMsg *m);
 /* tick u32 + fingerprint u64: used by MSG_FINGERPRINT and MSG_RESULT */
 int proto_encode_tick_fp(uint8_t *out, size_t cap, uint32_t tick, uint64_t fp);
 int proto_decode_tick_fp(const uint8_t *in, size_t len, uint32_t *tick, uint64_t *fp);
+
+/* ---- disconnect handling (5.7) ---- */
+
+/* MSG_STALL_REPORT (player -> server): peer u8 | stuck tick u32 */
+int proto_encode_stall(uint8_t *out, size_t cap, uint8_t peer, uint32_t tick);
+int proto_decode_stall(const uint8_t *in, size_t len, uint8_t *peer, uint32_t *tick);
+
+#define MAX_HELD 64 /* tick records in one inventory / offline message (>= the client's window) */
+
+/* One player's commands for several ticks, as held by someone.
+ * MSG_CMD_INVENTORY (player -> server): peer u8 | n u8 | n x (len u16 | tick-command payload)
+ * MSG_OFFLINE (server -> player):       peer u8 | from_tick u32 | n u8 | same records
+ * MSG_CMD_QUERY (server -> player) is just peer u8. */
+typedef struct {
+    uint8_t peer;            /* whose commands */
+    uint32_t from_tick;      /* MSG_OFFLINE only: offline from this tick on (R7.4) */
+    uint8_t n;
+    struct {
+        uint32_t tick;
+        uint8_t ncmd;
+        Cmd cmd[MAX_CMDS];
+    } rec[MAX_HELD];
+} CmdBatch;
+
+int proto_encode_inventory(uint8_t *out, size_t cap, const CmdBatch *b);
+int proto_decode_inventory(const uint8_t *in, size_t len, CmdBatch *b);
+int proto_encode_offline(uint8_t *out, size_t cap, const CmdBatch *b);
+int proto_decode_offline(const uint8_t *in, size_t len, CmdBatch *b);
 
 #endif
