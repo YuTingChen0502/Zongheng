@@ -2,7 +2,8 @@
 # Integration test: the server fills every seat with bot clients (fork + exec),
 # the bots mesh with each other over TCP and play a short match in lockstep
 # (bots move, capture and fight, so this exercises the real rules, not just empty ticks).
-# Passes only if every client ends on the same world fingerprint.
+# Passes only if every client ends on the same world fingerprint, and replaying the
+# server's command log (tools/replay.c) reproduces that fingerprint.
 #
 # The disconnect cases (5.7) drop players mid-match; the rest must carry on and still agree.
 set -u
@@ -39,6 +40,13 @@ check() {
         ! grep -q 'DESYNC\|BUG' "$out" && [ "$offline" -eq "$2" ]; then
         echo "itest $1: ok ($(grep -o 'all [0-9]* online players' "$out" | head -1), $offline dropped," \
             "$(grep -o 'fingerprints AGREE ([0-9a-f]*)' "$out"))"
+        # 5.12: replaying the server's command log must land on the same final fingerprint
+        fp=$(grep -o 'fingerprints AGREE ([0-9a-f]*)' "$out" | grep -o '[0-9a-f]\{16\}')
+        if ! build/zh-replay --check --expect "$fp" "build/itest-$1.zhlog" >"build/itest-$1.replay" 2>&1; then
+            echo "itest $1: replay FAIL"
+            cat "build/itest-$1.replay"
+            fail=1
+        fi
     else
         echo "itest $1: FAIL (expected $2 offline announcement(s), saw $offline)"
         grep -v '\] tick [0-9]*/' "$out"

@@ -32,6 +32,10 @@ typedef struct {
     char log[UI_LOG_LINES][UI_LOG_LEN];
     int tone[UI_LOG_LINES];
     int nlog;                  /* lines in log[], oldest first */
+    /* replay (tools/replay.c): no network, no own units; the bar shows replay_status instead */
+    bool replay;
+    bool no_fog;               /* spectator view: every region visible */
+    char replay_status[192];
 } UiSnapshot;
 
 /* Provided by the client. */
@@ -46,6 +50,10 @@ void ui_call(int player);                /* R6.4: open a line, or hang up if alr
 bool ui_send_line(const char *text);     /* text to whoever we are on a line with */
 void ui_quit(void);
 bool ui_should_exit(void);
+
+/* Optional extra key handler, tried before the interface's own keys; returns true if it
+ * used the key. The replay tool installs one for its playback controls; the client leaves it NULL. */
+extern bool (*ui_extra_key)(int ch);
 
 /* Provided by the interface (ui_curses.c). Runs on the main thread until the player quits
  * or the client finishes; returns 0. */
