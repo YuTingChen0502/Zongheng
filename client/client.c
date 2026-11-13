@@ -1351,19 +1351,6 @@ static void net_loop(void)
             on_accept();
             pthread_mutex_unlock(&G.mx);
         }
-        if (G.server_alive && FD_ISSET(G.server_fd, &rs) && !pump(G.server_fd, G.server_rd, server_handler, -1)) {
-            pthread_mutex_lock(&G.mx);
-            if (G.state != C_ENDED)
-                say("lost the server; the match goes on without disconnect handling, cards or reconciliation");
-            G.server_alive = false;
-            pthread_mutex_lock(&G.send_mx[SERVER]);
-            close(G.server_fd);
-            G.server_fd = -1;
-            pthread_mutex_unlock(&G.send_mx[SERVER]);
-            if (G.state < C_RUNNING)
-                G.quit = true; /* 5.10: before the match, losing the server ends the program */
-            pthread_mutex_unlock(&G.mx);
-        }
         for (int p = 0; p < MAX_P; p++) {
             if (peer_snap[p] >= 0 && G.peer_fd[p] == peer_snap[p] && FD_ISSET(peer_snap[p], &rs) &&
                 !pump(G.peer_fd[p], G.peer_rd[p], on_peer_message, p)) {
@@ -1383,6 +1370,22 @@ static void net_loop(void)
             }
         }
 
+        /* The server after the peers: a dropped player's last tick reaches us over its peer link
+         * before the server can notice the drop, so read that first; answering a command query
+         * (5.7) before it would leave the tick out of our inventory and freeze it out for good. */
+        if (G.server_alive && FD_ISSET(G.server_fd, &rs) && !pump(G.server_fd, G.server_rd, server_handler, -1)) {
+            pthread_mutex_lock(&G.mx);
+            if (G.state != C_ENDED)
+                say("lost the server; the match goes on without disconnect handling, cards or reconciliation");
+            G.server_alive = false;
+            pthread_mutex_lock(&G.send_mx[SERVER]);
+            close(G.server_fd);
+            G.server_fd = -1;
+            pthread_mutex_unlock(&G.send_mx[SERVER]);
+            if (G.state < C_RUNNING)
+                G.quit = true; /* 5.10: before the match, losing the server ends the program */
+            pthread_mutex_unlock(&G.mx);
+        }
         int64_t now = now_ms();
         if (G.server_alive && now - last_hb >= HEARTBEAT_MS) {
             send_server(MSG_HEARTBEAT, NULL, 0);
