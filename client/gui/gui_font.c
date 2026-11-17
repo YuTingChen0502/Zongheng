@@ -1,17 +1,25 @@
 /* gui_font.c - one CJK font for the whole window
  *
- * raylib bakes a font into a texture atlas for a fixed set of codepoints, and CJK has far
- * too many to bake them all. So the atlas starts with ASCII plus the interface's own
- * strings (glyphs.h) and grows: every string drawn is scanned, codepoints the atlas lacks
- * are noted, and at the end of the frame the atlas is rebuilt with them (player names and
- * line messages bring new characters now and then). Missing glyphs draw as '?' for that
- * one frame.
+ * raylib bakes a font into a texture atlas at one pixel size for a fixed set of codepoints.
+ * Drawing that atlas scaled smears the strokes (shrunk) or blurs them (enlarged), which is
+ * very visible on thin CJK glyphs, so text is drawn from an atlas baked at exactly the pixel
+ * size it lands on the screen: the requested size in window points times the display scale
+ * (2 on Retina, 1 on most external monitors, re-read every frame so moving the window
+ * between them works). Sizes and positions are snapped to whole device pixels, so every
+ * glyph is copied 1:1.
+ *
+ * Atlases are made on first use and cached (least recently used goes first). CJK has far
+ * too many characters to bake them all, so an atlas holds ASCII, the interface's own
+ * strings (glyphs.h) and every character drawn so far; a string with a character its atlas
+ * lacks rebuilds that atlas before it is drawn. Atlases for large sizes (titles, the clock)
+ * hold only what has been drawn at that size, to keep them small.
  *
  * Fonts come from --font, $ZH_FONT, or a list of well-known system paths. Most system CJK
  * fonts are collections (.ttc), which raylib's loader does not read: for those the first
  * face's table directory is moved to the front of the file. Table offsets in a collection
  * are counted from the start of the file, so the face then reads as a plain .ttf.
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,15 +27,26 @@
 #include "glyphs.h"
 #include "gui.h"
 
-#define BASE_SIZE 48 /* atlas pixel size; text is drawn scaled from it with trilinear filtering */
+#include "rlgl.h"
 
-static Font font;
+#define MAX_ATLAS 32
+#define BIG_PX 72 /* atlases above this many pixels hold only the glyphs drawn at their size */
+
+typedef struct {
+    int px; /* 0: free slot */
+    Font f;
+    uint64_t used; /* frame last drawn from */
+    uint8_t have[0x10000 / 8];
+} Atlas;
+
+static Atlas atlas[MAX_ATLAS];
 static bool have_font;
 static unsigned char *data;
 static int data_len;
 static char ext[8] = ".ttf";
-static uint8_t in_atlas[0x10000 / 8], wanted[0x10000 / 8];
-static bool pending;
+static uint8_t seen[0x10000 / 8]; /* every codepoint drawn so far, plus ASCII and glyphs.h */
+static float dpi = 1;
+static uint64_t frame = 1;
 
 static bool bit(const uint8_t *set, int cp) { return set[cp >> 3] >> (cp & 7) & 1; }
 static void set_bit(uint8_t *set, int cp) { set[cp >> 3] |= (uint8_t)(1 << (cp & 7)); }
@@ -69,29 +88,118 @@ static bool load_file(const char *path)
     return true;
 }
 
-static void build(void)
+/* Bake an atlas with every codepoint in set; false (and the old atlas kept) if that fails. */
+static bool bake(Atlas *a, int px, const uint8_t *set)
 {
     int n = 0;
     for (int cp = 0; cp < 0x10000; cp++)
-        n += bit(wanted, cp);
+        n += bit(set, cp);
     int *cps = malloc((size_t)n * sizeof *cps);
     if (!cps)
-        return;
+        return false;
     n = 0;
     for (int cp = 0; cp < 0x10000; cp++)
-        if (bit(wanted, cp))
+        if (bit(set, cp))
             cps[n++] = cp;
-    Font f = LoadFontFromMemory(ext, data, data_len, BASE_SIZE, cps, n);
+    Font f = LoadFontFromMemory(ext, data, data_len, px, cps, n);
     free(cps);
     if (f.texture.id == 0 || f.glyphCount == 0)
-        return; /* keep the old atlas */
-    GenTextureMipmaps(&f.texture);
-    SetTextureFilter(f.texture, TEXTURE_FILTER_TRILINEAR);
-    if (have_font)
-        UnloadFont(font);
-    font = f;
-    have_font = true;
-    memcpy(in_atlas, wanted, sizeof in_atlas);
+        return false;
+    SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
+    if (a->px) {
+        rlDrawRenderBatchActive(); /* text already queued this frame may still use the old texture */
+        UnloadFont(a->f);
+    }
+    a->px = px;
+    a->f = f;
+    memcpy(a->have, set, sizeof a->have);
+    return true;
+}
+
+static void note_into(uint8_t *set, const char *s)
+{
+    while (*s) {
+        int len = 0;
+        int cp = GetCodepointNext(s, &len);
+        s += len > 0 ? len : 1;
+        if (cp > 0 && cp < 0x10000)
+            set_bit(set, cp);
+    }
+}
+
+static bool covers(const uint8_t *set, const char *s)
+{
+    while (*s) {
+        int len = 0;
+        int cp = GetCodepointNext(s, &len);
+        s += len > 0 ? len : 1;
+        if (cp > 0 && cp < 0x10000 && !bit(set, cp))
+            return false;
+    }
+    return true;
+}
+
+static int px_of(float size)
+{
+    int px = (int)lroundf(size * dpi);
+    return px < 4 ? 4 : px > 512 ? 512 : px;
+}
+
+/* The font to draw s at size points with: baked at exactly that many device pixels, s included. */
+static Font *font_for(float size, const char *s)
+{
+    static Font fallback;
+    if (!have_font) {
+        fallback = GetFontDefault();
+        return &fallback;
+    }
+    int px = px_of(size);
+    Atlas *a = NULL, *slot = NULL;
+    for (int i = 0; i < MAX_ATLAS && !a; i++) {
+        if (atlas[i].px == px)
+            a = &atlas[i];
+        else if (!slot || (slot->px && (!atlas[i].px || atlas[i].used < slot->used)))
+            slot = &atlas[i];
+    }
+    if (!a || !covers(a->have, s)) {
+        static uint8_t set[0x10000 / 8];
+        if (a)
+            memcpy(set, a->have, sizeof set);
+        else
+            memset(set, 0, sizeof set);
+        for (int cp = 32; cp < 127; cp++)
+            set_bit(set, cp);
+        note_into(set, s);
+        if (px <= BIG_PX)
+            for (size_t i = 0; i < sizeof set; i++)
+                set[i] |= seen[i];
+        Atlas *target = a ? a : slot;
+        if (!bake(target, px, set) && !a) {
+            /* could not make it: draw from the nearest atlas we have, scaled */
+            for (int i = 0; i < MAX_ATLAS; i++)
+                if (atlas[i].px && (!a || abs(atlas[i].px - px) < abs(a->px - px)))
+                    a = &atlas[i];
+            if (!a) {
+                fallback = GetFontDefault();
+                return &fallback;
+            }
+        } else {
+            a = target;
+        }
+    }
+    a->used = frame;
+    return &a->f;
+}
+
+/* size snapped so that it maps to whole device pixels, and positions likewise */
+static float snap_size(float size) { return (float)px_of(size) / dpi; }
+static float snap_pos(float v) { return roundf(v * dpi) / dpi; }
+
+static void read_dpi(void)
+{
+    Vector2 d = GetWindowScaleDPI();
+    float s = fmaxf(d.x, d.y);
+    dpi = s >= 0.5f && s <= 4.0f ? s : 1.0f;
 }
 
 bool font_init(const char *path)
@@ -116,22 +224,21 @@ bool font_init(const char *path)
         "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
         "/usr/share/fonts/truetype/arphic/uming.ttc",
     };
+    read_dpi();
     bool ok = load_file(path) || load_file(getenv("ZH_FONT"));
     for (size_t i = 0; !ok && i < sizeof candidates / sizeof candidates[0]; i++)
         ok = load_file(candidates[i]);
     if (!ok) {
         fprintf(stderr, "zh-gui: no CJK font found; pass --font FILE (a .ttf/.otf/.ttc with Chinese glyphs)\n");
-        font = GetFontDefault();
         return false;
     }
     for (int cp = 32; cp < 127; cp++)
-        set_bit(wanted, cp);
-    font_note(GUI_GLYPHS);
-    build();
-    pending = false;
-    if (!have_font) {
+        set_bit(seen, cp);
+    note_into(seen, GUI_GLYPHS);
+    have_font = true;
+    if (font_for(14, "") == NULL || !atlas[0].px) { /* try one bake now so a bad file shows up */
         fprintf(stderr, "zh-gui: the font could not be read; pass --font FILE\n");
-        font = GetFontDefault();
+        have_font = false;
         return false;
     }
     return true;
@@ -139,8 +246,10 @@ bool font_init(const char *path)
 
 void font_free(void)
 {
-    if (have_font)
-        UnloadFont(font);
+    for (int i = 0; i < MAX_ATLAS; i++)
+        if (atlas[i].px)
+            UnloadFont(atlas[i].f);
+    memset(atlas, 0, sizeof atlas);
     have_font = false;
     if (data)
         UnloadFileData(data);
@@ -149,48 +258,39 @@ void font_free(void)
 
 void font_note(const char *s)
 {
-    if (!data || !s)
-        return;
-    while (*s) {
-        int len = 0;
-        int cp = GetCodepointNext(s, &len);
-        s += len > 0 ? len : 1;
-        if (cp > 0 && cp < 0x10000 && !bit(in_atlas, cp) && !bit(wanted, cp)) {
-            set_bit(wanted, cp);
-            pending = true;
-        }
-    }
+    if (data && s)
+        note_into(seen, s);
 }
 
 void font_frame_end(void)
 {
-    if (pending && data) {
-        build();
-        pending = false;
-    }
+    frame++;
+    read_dpi();
 }
 
 /* ---------- drawing ---------- */
 
-static float cp_width(int cp, float scale)
+static float cp_width(const Font *f, int cp, float size)
 {
-    int i = GetGlyphIndex(font, cp);
-    float adv = (float)font.glyphs[i].advanceX;
+    int i = GetGlyphIndex(*f, cp);
+    float adv = (float)f->glyphs[i].advanceX;
     if (adv == 0)
-        adv = font.recs[i].width;
-    return adv * scale;
+        adv = f->recs[i].width;
+    return adv * size / (float)f->baseSize;
 }
 
 Vector2 text_size(const char *s, float size)
 {
     font_note(s);
-    return MeasureTextEx(font, s, size, 0);
+    size = snap_size(size);
+    return MeasureTextEx(*font_for(size, s), s, size, 0);
 }
 
 void text(const char *s, float x, float y, float size, Color c)
 {
     font_note(s);
-    DrawTextEx(font, s, (Vector2){(float)(int)x, (float)(int)y}, size, 0, c);
+    size = snap_size(size);
+    DrawTextEx(*font_for(size, s), s, (Vector2){snap_pos(x), snap_pos(y)}, size, 0, c);
 }
 
 void text_center(const char *s, Rectangle r, float size, Color c)
@@ -207,15 +307,16 @@ void text_right(const char *s, float right, float y, float size, Color c)
 
 float text_fit(const char *s, float x, float y, float size, float maxw, Color c)
 {
-    font_note(s);
-    Vector2 m = MeasureTextEx(font, s, size, 0);
+    Vector2 m = text_size(s, size);
     if (m.x <= maxw) {
         text(s, x, y, size, c);
         return m.x;
     }
-    float scale = size / (float)font.baseSize;
-    float ell = cp_width(0x2026, scale), w = 0;
     font_note("…");
+    float sz = snap_size(size);
+    const Font *f = font_for(sz, s);
+    f = font_for(sz, "…");
+    float ell = cp_width(f, 0x2026, sz), w = 0;
     char buf[UI_LOG_LEN * 2];
     size_t n = 0;
     const char *p = s;
@@ -224,7 +325,7 @@ float text_fit(const char *s, float x, float y, float size, float maxw, Color c)
         int cp = GetCodepointNext(p, &len);
         if (len <= 0)
             break;
-        float cw = cp_width(cp, scale);
+        float cw = cp_width(f, cp, sz);
         if (w + cw + ell > maxw)
             break;
         memcpy(buf + n, p, (size_t)len);
@@ -240,7 +341,8 @@ float text_fit(const char *s, float x, float y, float size, float maxw, Color c)
 float text_wrap(const char *s, float x, float y, float size, float maxw, Color c, bool draw)
 {
     font_note(s);
-    float scale = size / (float)font.baseSize, line_h = size * 1.25f, w = 0, yy = y;
+    float sz = snap_size(size), line_h = size * 1.25f, w = 0, yy = y;
+    const Font *f = font_for(sz, s);
     char buf[1024];
     size_t n = 0, last_space = 0;
     const char *p = s;
@@ -249,7 +351,7 @@ float text_wrap(const char *s, float x, float y, float size, float maxw, Color c
         int cp = GetCodepointNext(p, &len);
         if (len <= 0)
             break;
-        if (cp == '\n' || (w + cp_width(cp, scale) > maxw && n > 0)) {
+        if (cp == '\n' || (w + cp_width(f, cp, sz) > maxw && n > 0)) {
             size_t cut = n;
             const char *resume = p;
             if (cp != '\n' && last_space > 0 && cp < 128) { /* break latin text at the last space */
@@ -274,7 +376,7 @@ float text_wrap(const char *s, float x, float y, float size, float maxw, Color c
             last_space = n;
         memcpy(buf + n, p, (size_t)len);
         n += (size_t)len;
-        w += cp_width(cp, scale);
+        w += cp_width(f, cp, sz);
         p += len;
     }
     if (n > 0) {

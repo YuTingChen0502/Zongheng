@@ -7,7 +7,7 @@
  *
  *   gui_main.c     window, screens (login / waiting / match / results), frame loop
  *   gui_draw.c     theme colours, widgets (buttons, panels), layout helpers
- *   gui_font.c     CJK font from the system (or --font), glyph atlas grown on demand
+ *   gui_font.c     CJK font from the system (or --font), atlases baked per pixel size
  *   gui_map.c      the board: regions, fog, units, timers, marches, hover card
  *   gui_panel.c    header, side panel, log, status bars, replay transport
  *   gui_input.c    mouse and keyboard: selection, sending, menus, pickers, compose box
@@ -96,7 +96,7 @@ void widgets_frame_end(void); /* tooltip and mouse cursor */
 
 bool font_init(const char *path);
 void font_free(void);
-void font_frame_end(void);    /* add glyphs first seen this frame to the atlas */
+void font_frame_end(void);    /* next frame: re-read the display scale (the window may have moved) */
 void text(const char *s, float x, float y, float size, Color c);
 Vector2 text_size(const char *s, float size);
 void text_center(const char *s, Rectangle r, float size, Color c);
@@ -105,7 +105,7 @@ void text_right(const char *s, float right, float y, float size, Color c);
 float text_fit(const char *s, float x, float y, float size, float maxw, Color c);
 /* Wrap into lines no wider than maxw; returns the height used. Draws only if draw is true. */
 float text_wrap(const char *s, float x, float y, float size, float maxw, Color c, bool draw);
-void font_note(const char *s); /* make sure these glyphs will exist */
+void font_note(const char *s); /* include these glyphs in atlases made from now on */
 
 /* ---------- gui_map.c ---------- */
 

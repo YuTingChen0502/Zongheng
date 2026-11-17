@@ -15,7 +15,7 @@ TESTS   := $(patsubst tests/%.c,$(BUILD)/%,$(wildcard tests/test_*.c))
 PROGS   := $(BUILD)/zh-server $(BUILD)/zh-client $(BUILD)/zh-replay
 
 .PHONY: all test itest clean gui
-all: $(LIB) $(PROGS) $(TESTS)
+all: $(LIB) $(PROGS) $(TESTS) gui
 
 $(BUILD)/zh-server: server/server.c $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@ $(LDFLAGS) $(LDLIBS)
@@ -36,8 +36,8 @@ $(BUILD)/zh-client: client/client.c client/ui_curses.c $(PLAYBACK) $(LIB)
 $(BUILD)/zh-replay: tools/replay.c client/ui_curses.c $(PLAYBACK) $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iclient tools/replay.c client/ui_curses.c client/playback.c $(LIB) -o $@ $(LDFLAGS) $(LDLIBS) $(CURSES)
 
-# Graphical interface (raylib): `make gui` builds zh-gui and zh-replay-gui. Not part of `all`, so the
-# terminal build, CI and itest need nothing new. raylib comes from pkg-config, else Homebrew/system paths.
+# Graphical interface (raylib): `make gui` builds zh-gui and zh-replay-gui; `make` (all) builds them too.
+# CI runs only `make test` and `make itest`, so it needs no raylib. raylib comes from pkg-config, else Homebrew/system paths.
 GUI_SRC := $(wildcard client/gui/*.c)
 GUI_DEP := $(GUI_SRC) $(wildcard client/gui/*.h) $(PLAYBACK) $(LIB)
 RAYLIB_CFLAGS ?= $(shell pkg-config --cflags raylib 2>/dev/null || { test -d /opt/homebrew/include && echo -I/opt/homebrew/include; } || echo -I/usr/local/include)

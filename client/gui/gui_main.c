@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "gui.h"
+#include "rlgl.h"
 
 Gui g;
 
@@ -130,12 +131,26 @@ static void match_draw(void)
     modals_draw();
 }
 
+/* TakeScreenshot multiplies the size of a HighDPI framebuffer by the display scale a second time and
+ * saves the picture in a corner of a too-large image, so read exactly the framebuffer instead. */
+static void screenshot(const char *name)
+{
+    int w = GetRenderWidth(), h = GetRenderHeight();
+    unsigned char *px = rlReadScreenPixels(w, h);
+    if (!px)
+        return;
+    Image img = {px, w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    ExportImage(img, name);
+    UnloadImage(img);
+}
+
 int ui_run(void)
 {
     SetTraceLogLevel(LOG_WARNING);
-    /* No FLAG_WINDOW_HIGHDPI: on a Retina screen raylib then hands us a 2x framebuffer but draws unscaled
-     * into a quarter of it. Without it macOS scales the whole window, which is right on every display. */
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    /* FLAG_WINDOW_HIGHDPI: on a Retina screen we get a framebuffer at the display's real resolution, and
+     * raylib scales our drawing (done in window points, as GetScreenWidth and the mouse report them) up
+     * to it. Without it macOS stretches a 1x framebuffer and all text comes out blurred. */
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
     InitWindow(1280, 800, "縱橫 Zongheng");
     if (!IsWindowReady()) {
         fprintf(stderr, "zh-gui: cannot open a window\n");
@@ -231,7 +246,7 @@ int ui_run(void)
             } else if (g.now > atof(p)) {
                 char name[128];
                 snprintf(name, sizeof name, "%s-%d.png", shot, ++shot_n);
-                TakeScreenshot(name);
+                screenshot(name);
             }
         }
     }

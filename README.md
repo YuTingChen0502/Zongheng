@@ -10,12 +10,12 @@ Needs a C11 compiler and make (Linux or macOS), and ncurses for the terminal cli
 client needs raylib as well (see below).
 
 ```sh
-make          # build/libzh.a + tests
+make          # build/libzh.a, server, clients, tests and the raylib GUI
 make test     # run unit tests (AddressSanitizer + UBSan on by default)
 make itest    # server + 2/4/8 bot clients play short lockstep matches over TCP, plus disconnect cases,
               # and every match is replayed from its log to the same fingerprint (~5 min)
 make SAN=     # build without sanitizers
-make gui      # build/zh-gui and build/zh-replay-gui (raylib; not part of `make`)
+make gui      # build/zh-gui and build/zh-replay-gui (raylib; also built by `make`)
 ```
 
 ## Layout
