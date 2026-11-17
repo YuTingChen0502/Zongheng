@@ -14,8 +14,33 @@
 
 #define UI_LOG_LINES 32
 #define UI_LOG_LEN 256
+#define UI_EV_RING 256 /* recent engine events, for animation and sound */
+#define UI_HIST 512    /* score samples for the end-of-match chart */
 
 enum UiTone { TONE_PLAIN = 0, TONE_GOOD, TONE_BAD, TONE_ALERT, TONE_NET, TONE_LINE };
+
+typedef struct {
+    int32_t tick;              /* the tick the event happened in */
+    Event e;
+} UiEvent;
+
+/* Match statistics, counted from every tick's events (playback.c: ui_stats_feed). */
+typedef struct {
+    int fights;                /* every fight in the match */
+    int won[MAX_P];            /* fights this player's side survived */
+    int64_t merit[MAX_P];      /* 戰功 from those fights, CENTI */
+    int captures[MAX_P];
+    int objects[MAX_P];        /* 人手 / 檔案 picked up */
+    int departs[MAX_P];        /* marches sent */
+    int joins[MAX_P];          /* joined someone's alliance */
+    int defects[MAX_P];
+    int cards[MAX_P];          /* intel cards used */
+    int lines[MAX_P];          /* secret lines opened (either end) */
+    int peak_units[MAX_P];
+    int32_t hist_every;        /* ticks between score samples; doubles when hist[] fills up */
+    int nhist;                 /* hist[i] is the score after tick (i + 1) * hist_every */
+    int64_t hist[UI_HIST][MAX_P];
+} UiStats;
 
 typedef struct {
     int phase;                 /* client state: 0 connecting .. 4 running, 5 ended */
@@ -43,6 +68,21 @@ typedef struct {
     bool replay;
     bool no_fog;               /* spectator view: every region visible */
     char replay_status[192];
+    /* everything below was added for the graphical interface; ui_curses.c ignores it */
+    UiEvent ev[UI_EV_RING];    /* ev[i % UI_EV_RING] for the last UI_EV_RING of ev_seq events */
+    uint32_t ev_seq;           /* events pushed so far */
+    uint32_t ev_epoch;         /* changes when the world jumps back (a replay rewinds): drop old effects */
+    UiStats stats;
+    int8_t march_dest[MAX_MARCH]; /* where our own marches go (only we know before arrival), else -1 */
+    bool need_login;           /* show the login form: no name was given on the command line */
+    bool connecting;           /* ui_connect() is trying to reach the server */
+    char conn_error[128];      /* why the last ui_connect() failed, "" if it didn't */
+    char def_name[NAME_LEN + 1], def_server[80];
+    bool can_replay;           /* the match ended and ui_replay_start() can show it again */
+    bool local_replay;         /* a player watching their own match again (ui_replay_stop() returns) */
+    int32_t replay_ticks;      /* match length, for the timeline */
+    bool replay_paused;
+    int replay_speed_x4;       /* playback speed x 4 */
 } UiSnapshot;
 
 /* Provided by the client. */
@@ -59,13 +99,23 @@ bool ui_use_watch(int region);          /* R6.6 監視 */
 bool ui_use_tap(int a, int b);           /* R6.6 監聽 */
 void ui_quit(void);
 bool ui_should_exit(void);
+/* Connect to `server` ("host" or "host:port") as `name`, in the background; progress and errors
+ * show in the snapshot. The graphical interface calls it from its login form. */
+bool ui_connect(const char *name, const char *server);
+/* After the match: play it again from the client's own record, and back to the results. */
+bool ui_replay_start(void);
+void ui_replay_stop(void);
 
 /* Optional extra key handler, tried before the interface's own keys; returns true if it
  * used the key. The replay tool installs one for its playback controls; the client leaves it NULL. */
 extern bool (*ui_extra_key)(int ch);
+/* Optional: jump a replay to this tick (the graphical timeline). NULL outside a replay. */
+extern void (*ui_seek)(int32_t tick);
 
-/* Provided by the interface (ui_curses.c). Runs on the main thread until the player quits
+/* Provided by the interface (ui_curses.c or gui/). Runs on the main thread until the player quits
  * or the client finishes; returns 0. */
 int ui_run(void);
+extern const bool ui_needs_tty; /* true: only start the interface on a terminal */
+extern const char *ui_font;     /* --font: a font file for the graphical interface, or NULL */
 
 #endif

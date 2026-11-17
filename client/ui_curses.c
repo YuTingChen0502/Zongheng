@@ -35,6 +35,9 @@ static const char *phase_text[] = {"連線中", "等待其他玩家加入", "玩
 static UiSnapshot snap; /* ~20 KB: keep it off the stack */
 
 bool (*ui_extra_key)(int ch);
+void (*ui_seek)(int32_t tick);
+const bool ui_needs_tty = true; /* ncurses draws on the terminal it was started from */
+const char *ui_font;            /* unused here */
 
 /* make_view, or everything visible for a replay spectator */
 static void view_of(View *v)
