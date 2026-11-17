@@ -14,7 +14,7 @@ LIB     := $(BUILD)/libzh.a
 TESTS   := $(patsubst tests/%.c,$(BUILD)/%,$(wildcard tests/test_*.c))
 PROGS   := $(BUILD)/zh-server $(BUILD)/zh-client $(BUILD)/zh-replay
 
-.PHONY: all test itest clean
+.PHONY: all test itest clean gui
 all: $(LIB) $(PROGS) $(TESTS)
 
 $(BUILD)/zh-server: server/server.c $(LIB)
@@ -27,12 +27,35 @@ else
 CURSES  ?= -lncursesw
 endif
 
-$(BUILD)/zh-client: client/client.c client/ui_curses.c client/ui.h $(LIB)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Iclient client/client.c client/ui_curses.c $(LIB) -o $@ $(LDFLAGS) $(LDLIBS) $(CURSES)
+PLAYBACK := client/playback.c client/playback.h client/ui.h
+
+$(BUILD)/zh-client: client/client.c client/ui_curses.c $(PLAYBACK) $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iclient client/client.c client/ui_curses.c client/playback.c $(LIB) -o $@ $(LDFLAGS) $(LDLIBS) $(CURSES)
 
 # The replay tool reuses the ncurses interface; it supplies the ui.h functions itself.
-$(BUILD)/zh-replay: tools/replay.c client/ui_curses.c client/ui.h $(LIB)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Iclient tools/replay.c client/ui_curses.c $(LIB) -o $@ $(LDFLAGS) $(LDLIBS) $(CURSES)
+$(BUILD)/zh-replay: tools/replay.c client/ui_curses.c $(PLAYBACK) $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iclient tools/replay.c client/ui_curses.c client/playback.c $(LIB) -o $@ $(LDFLAGS) $(LDLIBS) $(CURSES)
+
+# Graphical interface (raylib): `make gui` builds zh-gui and zh-replay-gui. Not part of `all`, so the
+# terminal build, CI and itest need nothing new. raylib comes from pkg-config, else Homebrew/system paths.
+GUI_SRC := $(wildcard client/gui/*.c)
+GUI_DEP := $(GUI_SRC) $(wildcard client/gui/*.h) $(PLAYBACK) $(LIB)
+RAYLIB_CFLAGS ?= $(shell pkg-config --cflags raylib 2>/dev/null || { test -d /opt/homebrew/include && echo -I/opt/homebrew/include; } || echo -I/usr/local/include)
+RAYLIB_LIBS ?= $(shell pkg-config --libs raylib 2>/dev/null || { test -d /opt/homebrew/lib && echo -L/opt/homebrew/lib; } || echo -L/usr/local/lib; pkg-config --exists raylib 2>/dev/null || echo -lraylib)
+ifeq ($(shell uname -s),Darwin)
+RAYLIB_LIBS += -framework Cocoa -framework IOKit -framework OpenGL -framework CoreVideo -framework CoreAudio
+else
+RAYLIB_LIBS += -lm -ldl
+endif
+GUI_CFLAGS := $(CFLAGS)
+
+gui: $(BUILD)/zh-gui $(BUILD)/zh-replay-gui
+
+$(BUILD)/zh-gui: client/client.c $(GUI_DEP)
+	$(CC) $(CPPFLAGS) $(GUI_CFLAGS) -Iclient -Iclient/gui $(RAYLIB_CFLAGS) client/client.c client/playback.c $(GUI_SRC) $(LIB) -o $@ $(LDFLAGS) $(RAYLIB_LIBS) $(LDLIBS) -lm
+
+$(BUILD)/zh-replay-gui: tools/replay.c $(GUI_DEP)
+	$(CC) $(CPPFLAGS) $(GUI_CFLAGS) -Iclient -Iclient/gui $(RAYLIB_CFLAGS) tools/replay.c client/playback.c $(GUI_SRC) $(LIB) -o $@ $(LDFLAGS) $(RAYLIB_LIBS) $(LDLIBS) -lm
 
 $(LIB): $(OBJS)
 	$(AR) rcs $@ $^

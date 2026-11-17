@@ -1,0 +1,171 @@
+/* gui.h - internals of the raylib interface (the files in client/gui/)
+ *
+ * Like ui_curses.c, the window reads only UiSnapshot (through the fog view) and changes
+ * the game only through ui_* calls (ui.h). Everything here is drawn immediate-mode:
+ * each frame takes a new snapshot, lays out the screen for the current window size,
+ * draws it and handles the input that hits it.
+ *
+ *   gui_main.c     window, screens (login / waiting / match / results), frame loop
+ *   gui_draw.c     theme colours, widgets (buttons, panels), layout helpers
+ *   gui_font.c     CJK font from the system (or --font), glyph atlas grown on demand
+ *   gui_map.c      the board: regions, fog, units, timers, marches, hover card
+ *   gui_panel.c    header, side panel, log, status bars, replay transport
+ *   gui_input.c    mouse and keyboard: selection, sending, menus, pickers, compose box
+ *   gui_fx.c       effects from the event ring: particles, rings, floating text, toasts
+ *   gui_sfx.c      sound effects synthesized at start-up (no audio files)
+ *   gui_results.c  end of match: podium, table, score chart, replay buttons
+ *   gui_login.c    name and server form
+ */
+#ifndef ZH_GUI_H
+#define ZH_GUI_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "raylib.h"
+#include "ui.h"
+
+/* ---------- shared state ---------- */
+
+enum { MODE_MAP = 0, MODE_ALLOW, MODE_CALL, MODE_COMPOSE, MODE_TAP1, MODE_TAP2 };
+enum { MODAL_NONE = 0, MODAL_MENU, MODAL_PICK, MODAL_QUIT };
+
+typedef struct {
+    UiSnapshot s;            /* this frame's snapshot (~100 KB: global, never on the stack) */
+    View v;                  /* what we may see of s.world (make_view + watches, or no fog) */
+    float sc;                /* UI scale: 1.0 at 1280x800 */
+    double now;              /* GetTime() */
+    float dt;
+    int64_t frame;
+
+    /* layout, recomputed every frame */
+    Rectangle header, map, side, log, bar, transport;
+    float cell;              /* size of one region on screen */
+    Vector2 shake;           /* screen shake offset for the board */
+
+    /* smooth time between ticks */
+    int32_t last_tick;
+    double tick_at;          /* when last_tick arrived */
+    float frac;              /* 0..1 of the way to the next tick */
+
+    /* input */
+    int cur, src, count;     /* cursor region, selected source (-1), units to send (0 = all) */
+    int mode, tap_first;
+    char draft[LINE_TEXT_MAX + 1];
+    int draft_len, quick_next;
+    int modal, menu_region;
+    bool in_modal;           /* drawing the modal: its widgets take the mouse */
+    bool blocked;            /* the results cover the screen: widgets under them stay inert */
+    int64_t modal_frame;     /* frame the modal opened in: its opening click must not close it */
+    Vector2 menu_pos;
+    int hover;               /* region under the mouse, -1 */
+    bool mouse_taken;        /* a widget is under the mouse: the board must not take the click */
+    int log_scroll;          /* lines scrolled back from the newest */
+    bool hide_results;       /* look at the final board instead of the results */
+    bool results_seen;
+
+    /* sound */
+    bool muted;
+} Gui;
+
+extern Gui g;
+
+#define FS(x) ((float)(x) * g.sc)
+
+/* ---------- gui_draw.c ---------- */
+
+extern const Color C_BG, C_BG2, C_PANEL, C_PANEL2, C_EDGE, C_TEXT, C_DIM, C_FAINT, C_GOLD, C_RED, C_GREEN,
+    C_CYAN, C_MAGENTA, C_BLUE;
+Color player_color(int k);
+Color tone_color(int tone);
+char pletter(int k);
+void region_name(int r, char out[8]);
+void layout_compute(void);
+void draw_background(void);
+void panel(Rectangle r, Color fill);
+bool mouse_in(Rectangle r);
+/* A button. Returns true when clicked. `on` draws it pressed in (a toggle). */
+bool button(Rectangle r, const char *label, bool enabled, bool on);
+bool button_colored(Rectangle r, const char *label, Color tint, bool enabled);
+bool ui_live(void);      /* mouse input reaches the normal screen (no modal open) */
+void tooltip(const char *text);
+Rectangle rect_inset(Rectangle r, float d);
+void widgets_frame_end(void); /* tooltip and mouse cursor */
+
+/* ---------- gui_font.c ---------- */
+
+bool font_init(const char *path);
+void font_free(void);
+void font_frame_end(void);    /* add glyphs first seen this frame to the atlas */
+void text(const char *s, float x, float y, float size, Color c);
+Vector2 text_size(const char *s, float size);
+void text_center(const char *s, Rectangle r, float size, Color c);
+void text_right(const char *s, float right, float y, float size, Color c);
+/* Draw at most maxw wide, cutting at a character boundary with "…". Returns the width drawn. */
+float text_fit(const char *s, float x, float y, float size, float maxw, Color c);
+/* Wrap into lines no wider than maxw; returns the height used. Draws only if draw is true. */
+float text_wrap(const char *s, float x, float y, float size, float maxw, Color c, bool draw);
+void font_note(const char *s); /* make sure these glyphs will exist */
+
+/* ---------- gui_map.c ---------- */
+
+Rectangle cell_rect(int r);
+Vector2 cell_center(int r);
+int cell_at(Vector2 p);
+void map_draw(void);
+void map_draw_hover_card(void);
+bool region_visible(int r);
+
+/* ---------- gui_panel.c ---------- */
+
+void header_draw(void);
+void side_draw(void);
+void log_draw(void);
+void bar_draw(void);
+void transport_draw(void);
+
+/* ---------- gui_input.c ---------- */
+
+void input_reset(void);
+void input_keys(void);        /* keyboard for the match / replay screen */
+void input_board(void);       /* mouse on the board (after the overlays had their chance) */
+void overlays_draw(void);     /* count chooser, compose box, prompt line */
+void modals_draw(void);       /* context menu, player picker, quit confirmation */
+void flash(const char *msg);  /* short message on the prompt line, like ui_curses.c */
+void act_join(int r);
+void act_fire(int r);
+void act_watch(int r);
+void act_defect(void);
+void act_mode(int mode);
+void act_compose(void);
+void ask_quit(void);
+
+/* ---------- gui_fx.c ---------- */
+
+void fx_reset(void);
+void fx_events(void);         /* turn new ring events into effects and sounds */
+void fx_update(float dt);
+void fx_draw_board(void);     /* rings, particles, floating text over the board */
+void fx_draw_overlay(void);   /* toasts and banners over everything */
+void fx_toast(const char *msg, Color c);
+void fx_pulse(int region, Color c);
+float fx_cell_pulse(int region, Color *c);
+
+/* ---------- gui_sfx.c ---------- */
+
+enum Sfx {
+    SFX_CLICK, SFX_SELECT, SFX_SEND, SFX_DEPART, SFX_ARRIVE, SFX_FIGHT, SFX_CAPTURE, SFX_SPAWN, SFX_PICKUP,
+    SFX_ALERT, SFX_LINE, SFX_MSG, SFX_CARD, SFX_ENDGAME, SFX_COUNT, SFX_GO, SFX_WIN, SFX_ERROR, SFX_STANDOFF,
+    SFX_N
+};
+void sfx_init(void);
+void sfx_free(void);
+void sfx_play(int id);
+
+/* ---------- screens ---------- */
+
+void login_draw(void);
+void waiting_draw(void);
+void results_draw(void);
+
+#endif
