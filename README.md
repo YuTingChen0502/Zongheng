@@ -97,8 +97,8 @@ you are back from, about 3 s ahead so every client hears it first. From that tic
 for your commands again and you command the units you left behind; they never moved while you were
 gone (R7.4). The log records the comeback (`0x40|p` marker, log version 3), so `zh-replay` still
 reproduces the match. Limits: the name is the only identity, a rejoin is refused in the last ~10 s,
-and if a peer link cannot be opened after the return, the match stalls just as a failed mesh does
-at the start. `make itest` kills a bot and brings it back (also: dropped again after returning,
+and if a peer link cannot be opened after the return (each dial gives up after 1 s), the match
+stalls just as a failed mesh does at the start. `make itest` kills a bot and brings it back (also: dropped again after returning,
 frozen while catching up, hanging up before catching up, and a refused name that is still online).
 
 ### Replay (5.12)

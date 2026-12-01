@@ -52,6 +52,7 @@
 
 #define WINDOW 64            /* ticks of commands we can buffer ahead */
 #define HEARTBEAT_MS 1000
+#define PEER_CONNECT_MS 1000 /* give up on a peer address well inside the server's 3 s heartbeat timeout */
 #define END_WAIT_MS 3000
 #define SERVER MAX_P         /* index of the server in send_mx[] */
 
@@ -1086,7 +1087,7 @@ static void resend_own(int p)
 static void dial_peer(int j)
 {
     uint8_t hello = (uint8_t)G.me;
-    int fd = net_connect_ipv4(G.setup.ip[j], G.setup.port[j]);
+    int fd = net_connect_ipv4(G.setup.ip[j], G.setup.port[j], PEER_CONNECT_MS);
     if (fd < 0) {
         say("cannot connect to player %d: %s", j, strerror(errno));
         return; /* TODO: report to the server so it can re-mesh */
