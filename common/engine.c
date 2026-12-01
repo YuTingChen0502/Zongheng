@@ -852,6 +852,9 @@ void engine_step(World *w, const Map *m, const Params *p, const TickInput *in, E
                 w->line[k] = -1;
             }
         }
+    for (int k = 0; k < p->players; k++)
+        if (in->went_online[k] && !in->went_offline[k])
+            w->offline[k] = false; /* rejoin: its units never left (R7.4), its commands count again */
 
     if (w->tick == p->match_ticks - p->endgame_ticks)
         emit(out, EV_ENDGAME, -1, NO_PLAYER, NO_PLAYER, 0);

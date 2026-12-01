@@ -89,6 +89,7 @@ typedef struct {
     Cmd cmd[MAX_P][MAX_CMDS];
     uint8_t ncmd[MAX_P];
     bool went_offline[MAX_P]; /* offline from this tick on (R7.4) */
+    bool went_online[MAX_P];  /* back from this tick on (rejoin); with went_offline on the same tick, no change */
 } TickInput;
 
 enum EventType {
