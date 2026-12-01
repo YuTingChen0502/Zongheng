@@ -182,15 +182,22 @@ if ! grep -q 'back to OFFLINE' build/itest-rejoin-lost.out || ! grep -q 'rejoins
     fail=1
 fi
 
-# Two rejoins close together: the higher id (bot3) comes back first and bot2 starts the moment
-# bot3's return is announced, so bot2 learns of it only from the log. bot2 must still dial bot3.
+# Two rejoins close together: player 2 comes back first and player 1 starts the moment player 2's
+# return is announced, so player 1 learns of it only from the log. The lower id must still dial.
+# (Player ids follow join order, so look the names up rather than assume bot2 is player 1.)
 run tworejoin -n 4 -t 320
-wait_tick tworejoin 40 && pkill -9 -f -- '--name bot(2|3)( |$)'
+wait_line tworejoin 'match starts'
+lo=$(grep -o 'player 1 (bot[0-9]*) meshed' build/itest-tworejoin.out | grep -o 'bot[0-9]*')
+hi=$(grep -o 'player 2 (bot[0-9]*) meshed' build/itest-tworejoin.out | grep -o 'bot[0-9]*')
+# Player 2 drops early, player 1 later: when player 1 is caught up, player 2 is offline in its
+# world and its return lies ahead, known only from the log.
+wait_tick tworejoin 20 && pkill -9 -f -- "--name $hi( |\$)"
+wait_line tworejoin 'offline from tick' && sleep 5 && pkill -9 -f -- "--name $lo( |\$)"
 i=0
 until [ "$(grep -c 'offline from tick' build/itest-tworejoin.out)" -ge 2 ] || [ $i -gt 300 ]; do i=$((i + 1)); sleep 0.1; done
-comeback tworejoin bot3
-wait_line tworejoin 'bot3) rejoins from tick'
-timeout 120 build/zh-client --bot --quiet --server "127.0.0.1:$(port_of tworejoin)" --name bot2 </dev/null \
+comeback tworejoin "$hi"
+wait_line tworejoin "$hi) rejoins from tick"
+timeout 120 build/zh-client --bot --quiet --server "127.0.0.1:$(port_of tworejoin)" --name "$lo" </dev/null \
     >build/itest-tworejoin.client2 2>&1 &
 c2=$!
 wait "$pid"
@@ -198,8 +205,16 @@ wait "$cpid"
 wait "$c2"
 check tworejoin 2 4
 if grep -q 'BUG\|DESYNC' build/itest-tworejoin.client2; then
-    echo "itest tworejoin: FAIL (bot2)"
+    echo "itest tworejoin: FAIL ($lo)"
     cat build/itest-tworejoin.client2
+    fail=1
+fi
+# The server's idea of "now" must not jump to the first return tick (3 s ahead) when it is
+# announced: the second player is told to catch up to about the tick the match is at.
+back_hi=$(grep -o "$hi) rejoins from tick [0-9]*" build/itest-tworejoin.out | grep -o '[0-9]*$')
+catch_lo=$(grep "$lo) is rejoining" build/itest-tworejoin.out | grep -o 'catch up to tick [0-9]*' | grep -o '[0-9]*$')
+if [ -z "$back_hi" ] || [ -z "$catch_lo" ] || [ "$catch_lo" -ge $((back_hi - 4)) ]; then
+    echo "itest tworejoin: FAIL ($lo told to catch up to tick ${catch_lo:-?}, $hi back from ${back_hi:-?})"
     fail=1
 fi
 

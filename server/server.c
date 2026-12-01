@@ -934,9 +934,8 @@ static void rejoin_ready(int i)
         return;
     }
     S.pstate[k] = P_ONLINE;
-    S.copy_hi[k] = (int64_t)back - 1; /* its copies start at `back` */
-    S.fwd_below[k] = back;            /* ticks before `back` still come from the log */
-    S.rejoin_from[k] = back;
+    S.fwd_below[k] = back;   /* ticks before `back` still come from the log */
+    S.rejoin_from[k] = back; /* a later drop is never before this (finish_drop) */
     record(back, LOG_ONLINE | k, NULL, 0);
     uint8_t buf[32];
     RejoinMsg m = {(uint8_t)k, back, c->ip, c->port, server_tick()};
