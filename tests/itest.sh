@@ -32,12 +32,37 @@ wait_tick() {
     sleep $((3 + $2 / 4))
 }
 
-# check NAME OFFLINE_COUNT: the match ended with AGREE, no desync, and that many offline announcements
+# wait_line NAME PATTERN: block until the server output has a line matching PATTERN (30 s at most)
+wait_line() {
+    i=0
+    until grep -q "$2" "build/itest-$1.out" 2>/dev/null; do
+        i=$((i + 1))
+        [ $i -gt 300 ] && return 1
+        sleep 0.1
+    done
+}
+
+# port_of NAME: the port the server of that match listens on (it runs with -p 0)
+port_of() {
+    wait_line "$1" 'listening on port' && grep -o 'listening on port [0-9]*' "build/itest-$1.out" | grep -o '[0-9]*$'
+}
+
+# comeback NAME BOT: start bot BOT again by hand, as a returning player would; output in build/itest-NAME.client
+comeback() {
+    timeout 120 build/zh-client --bot --quiet --server "127.0.0.1:$(port_of "$1")" --name "$2" </dev/null \
+        >"build/itest-$1.client" 2>&1 &
+    cpid=$!
+}
+
+# check NAME OFFLINE_COUNT [FINISHED]: the match ended with AGREE, no desync, that many offline
+# announcements and, if given, that many players reporting a result
 check() {
     out="build/itest-$1.out"
     offline=$(grep -c 'offline from tick' "$out")
+    finished=$(grep -o 'all [0-9]* online players' "$out" | grep -o '[0-9]*')
     if grep -q 'server exit 0' "$out" && grep -q 'fingerprints AGREE' "$out" &&
-        ! grep -q 'DESYNC\|BUG' "$out" && [ "$offline" -eq "$2" ]; then
+        ! cat "$out" "build/itest-$1.client" 2>/dev/null | grep -q 'DESYNC\|BUG' && [ "$offline" -eq "$2" ] &&
+        [ "${3:-$finished}" = "$finished" ]; then
         echo "itest $1: ok ($(grep -o 'all [0-9]* online players' "$out" | head -1), $offline dropped," \
             "$(grep -o 'fingerprints AGREE ([0-9a-f]*)' "$out"))"
         # 5.12: replaying the server's command log must land on the same final fingerprint
@@ -48,8 +73,9 @@ check() {
             fail=1
         fi
     else
-        echo "itest $1: FAIL (expected $2 offline announcement(s), saw $offline)"
+        echo "itest $1: FAIL (expected $2 offline announcement(s) and ${3:-any} finished, saw $offline and $finished)"
         grep -v '\] tick [0-9]*/' "$out"
+        [ -f "build/itest-$1.client" ] && sed 's/^/client: /' "build/itest-$1.client"
         fail=1
     fi
 }
@@ -95,6 +121,75 @@ check partial 1
 if ! grep -q 'offline from tick 103: our copies reached tick 101, 1 command tick(s) relayed' build/itest-partial.out; then
     echo "itest partial: FAIL (the missing tick was not relayed)"
     grep 'offline from tick' build/itest-partial.out
+    fail=1
+fi
+
+# Rejoin (P1): bot2 is killed, then started again with the same name. It catches up from the
+# server's command log, comes back on the announced tick and finishes the match with the rest.
+run rejoin -n 4 -t 240
+wait_tick rejoin 40 && pkill -9 -f -- '--name bot2( |$)'
+wait_line rejoin 'offline from tick' && comeback rejoin bot2
+wait "$pid"
+wait "$cpid"
+check rejoin 1 4
+if ! grep -q 'rejoins from tick' build/itest-rejoin.out; then
+    echo "itest rejoin: FAIL (no rejoin announcement)"
+    fail=1
+fi
+
+# ...and dropped again a few seconds after it is back: the second drop works like the first.
+run rejoin-again -n 4 -t 240
+wait_tick rejoin-again 40 && pkill -9 -f -- '--name bot2( |$)'
+wait_line rejoin-again 'offline from tick' && comeback rejoin-again bot2
+wait_line rejoin-again 'rejoins from tick' && sleep 6 && pkill -9 -f -- '--name bot2( |$)'
+wait "$pid"
+wait "$cpid"
+check rejoin-again 2 3
+
+# The returning client freezes as soon as the server starts sending it the log. Before it said
+# it caught up, the seat just goes back to offline; after that, it is dropped like anyone else.
+run rejoin-freeze -n 4 -t 240
+wait_tick rejoin-freeze 40 && pkill -9 -f -- '--name bot2( |$)'
+wait_line rejoin-freeze 'offline from tick' && comeback rejoin-freeze bot2
+wait_line rejoin-freeze 'is rejoining' && pkill -STOP -f -- '--name bot2( |$)'
+i=0
+until grep -q 'RUNNING -> ENDED' build/itest-rejoin-freeze.out || [ $i -gt 900 ]; do i=$((i + 1)); sleep 0.1; done
+pkill -9 -f -- '--name bot2( |$)'
+wait "$cpid" 2>/dev/null # it was killed on purpose; no "Killed" line
+wait "$pid"
+if grep -q 'back to OFFLINE' build/itest-rejoin-freeze.out; then check rejoin-freeze 1 3; else check rejoin-freeze 2 3; fi
+
+# A returning client that hangs up before it has caught up: the seat quietly goes back to
+# offline (nobody waits for it), and the real bot2 can still come back afterwards.
+run rejoin-lost -n 4 -t 240
+wait_tick rejoin-lost 40 && pkill -9 -f -- '--name bot2( |$)'
+wait_line rejoin-lost 'offline from tick' && python3 - "$(port_of rejoin-lost)" \
+    "$(grep -o 'define PROTO_VERSION [0-9]*' common/proto.h | grep -o '[0-9]*$')" <<'EOF'
+import socket, struct, sys
+s = socket.create_connection(("127.0.0.1", int(sys.argv[1])))
+name = b"bot2"  # MSG_JOIN: version u16 | name length u8 | name | listen port u16 (proto.c)
+payload = struct.pack(">HB", int(sys.argv[2]), len(name)) + name + struct.pack(">H", 1)
+s.sendall(struct.pack(">BH", 0x01, len(payload)) + payload)
+s.recv(64)  # the welcome is on its way; leave without ever saying we caught up
+s.close()
+EOF
+wait_line rejoin-lost 'back to OFFLINE' && comeback rejoin-lost bot2
+wait "$pid"
+wait "$cpid"
+check rejoin-lost 1 4
+if ! grep -q 'back to OFFLINE' build/itest-rejoin-lost.out || ! grep -q 'rejoins from tick' build/itest-rejoin-lost.out; then
+    echo "itest rejoin-lost: FAIL (expected the seat back to offline, then a rejoin)"
+    fail=1
+fi
+
+# A mid-match join with the name of a player who is still online is refused; the match goes on.
+run rejoin-refused -n 4 -t 240
+wait_tick rejoin-refused 40 && comeback rejoin-refused bot1
+wait "$pid"
+wait "$cpid"
+check rejoin-refused 0 4
+if ! grep -q 'rejoin refused for bot1' build/itest-rejoin-refused.out; then
+    echo "itest rejoin-refused: FAIL (no refusal logged)"
     fail=1
 fi
 

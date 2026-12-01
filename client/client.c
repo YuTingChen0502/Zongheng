@@ -20,7 +20,12 @@
  * commands are accepted) and report every tick of its commands we hold; the offline
  * announcement then fills our gaps and names the first offline tick, which every
  * client feeds to the engine as TickInput.went_offline (R7.4).
- * Not yet: re-meshing, backup relay (P1), rejoin (P1), cards.
+ *
+ * Rejoin (P1): run the program again with the same name. The server sends a welcome, the
+ * setup and the whole command log; we run it through our own engine (CmdLog) and say when
+ * we have caught up. The server then announces the tick we are back from; peers re-mesh with
+ * us and wait for our commands again from that tick (TickInput.went_online).
+ * Not yet: re-meshing after a failed mesh, backup relay (P1), cards.
  */
 #include <errno.h>
 #include <getopt.h>
@@ -37,6 +42,7 @@
 #include <unistd.h>
 
 #include "buf.h"
+#include "cmdlog.h"
 #include "engine.h"
 #include "frame.h"
 #include "net.h"
@@ -117,8 +123,16 @@ static struct {
 
     /* disconnect handling (5.7) */
     int32_t offline_from[MAX_P]; /* first offline tick per player (R7.4), INT32_MAX while online */
+    int32_t online_from[MAX_P];  /* tick a player came (or comes) back on, INT32_MAX if never */
     bool frozen[MAX_P];          /* under command query or offline: its tick commands are no longer accepted */
     int32_t test_drop_at;        /* test hook: vanish at this tick after a partial send, -1 = off */
+
+    /* rejoin (P1): we are coming back into a running match */
+    bool rejoining;
+    int32_t rejoin_at;           /* ticks before this come from the server's log; INT32_MAX until announced */
+    int32_t catchup_to;          /* say we are caught up once we computed this tick (welcome) */
+    bool ready_sent;
+    CmdLog *hist;                /* the server's command log, for the ticks before rejoin_at */
 
     /* intel cards (R6.6, 5.5) */
     uint8_t hand[8];         /* kinds the server told us, oldest first */
@@ -213,7 +227,8 @@ static void send_server(uint8_t type, const void *p, uint16_t len)
 
 /* ---------- command buffer ---------- */
 
-/* Store one player's commands for a tick. Caller holds G.mx. Returns -1 if out of window or duplicate. */
+/* Store one player's commands for a tick. Caller holds G.mx. Returns 0, 1 for a duplicate (the
+ * sender is the same, so is the content; resent after a rejoin), -1 if out of window. */
 static int store_cmds(int player, uint32_t tick, const Cmd *cmds, uint8_t n)
 {
     if ((int64_t)tick < G.cur_tick || (int64_t)tick >= (int64_t)G.cur_tick + WINDOW)
@@ -224,12 +239,19 @@ static int store_cmds(int player, uint32_t tick, const Cmd *cmds, uint8_t n)
         memset(G.have[slot], 0, sizeof G.have[slot]);
     }
     if (G.have[slot][player])
-        return -1;
+        return 1;
     memcpy(G.cmds[slot][player], cmds, n * sizeof *cmds);
     G.ncmd[slot][player] = n;
     G.have[slot][player] = true;
     pthread_cond_broadcast(&G.cv);
     return 0;
+}
+
+/* Do player p's commands count in tick t, the next tick to compute? Offline from offline_from
+ * (R7.4), back from online_from (rejoin), judged on the world at the start of t. Caller holds G.mx. */
+static bool counts(int p, int32_t t)
+{
+    return G.world.offline[p] ? t == G.online_from[p] : t < G.offline_from[p];
 }
 
 /* Lowest player we are still waiting on for tick t, or -1 if we have everything. Caller holds G.mx. */
@@ -239,7 +261,7 @@ static int missing_for(int32_t t)
         return -1; /* nobody could have sent commands for the first ticks (5.6 step 5) */
     int slot = (int)(t % WINDOW);
     for (int p = 0; p < G.n; p++) {
-        if (G.world.offline[p] || t >= G.offline_from[p])
+        if (!counts(p, t))
             continue;
         if (G.slot_tick[slot] != t || !G.have[slot][p])
             return p;
@@ -888,9 +910,13 @@ static void *tick_main(void *arg)
 
     for (int32_t t = 0; t < end; t++) {
         sleep_ms(G.start_at + (int64_t)t * TICK_MS - now_ms());
+        pthread_mutex_lock(&G.mx);
+        int32_t back = G.rejoin_at; /* 0 unless we are rejoining */
+        pthread_mutex_unlock(&G.mx);
 
-        /* 1. our commands for t + delay: keep, send to every peer, copy to the server */
-        if (t + delay < end) {
+        /* 1. our commands for t + delay: keep, send to every peer, copy to the server
+         *    (a returning player has nothing to say before the tick it is back on) */
+        if (t + delay < end && t + delay >= back) {
             Cmd mine[MAX_CMDS];
             if (G.bot)
                 bot_think();
@@ -915,12 +941,19 @@ static void *tick_main(void *arg)
             send_server(MSG_CMD_COPY, buf, (uint16_t)len);
         }
 
-        /* 2. wait for everyone's tick-t commands */
+        /* 2. wait for everyone's tick-t commands; before our return they come from the server's log */
         pthread_mutex_lock(&G.mx);
+        bool from_log = t < G.rejoin_at;
+        while (from_log && !G.quit && cmdlog_input(G.hist, &G.world, t, &in) >= 0) {
+            struct timeval tv;
+            gettimeofday(&tv, NULL);
+            struct timespec ts = {tv.tv_sec + 1, (long)tv.tv_usec * 1000};
+            pthread_cond_timedwait(&G.cv, &G.mx, &ts);
+        }
         int64_t wait_from = now_ms();
         bool stall_said = false;
         int who;
-        while ((who = missing_for(t)) >= 0 && !G.quit) {
+        while (!from_log && (who = missing_for(t)) >= 0 && !G.quit) {
             G.waiting_on = now_ms() - wait_from > TICK_MS ? who : -1;
             struct timeval tv;
             gettimeofday(&tv, NULL);
@@ -944,28 +977,38 @@ static void *tick_main(void *arg)
         }
 
         /* 3. advance the world */
-        memset(&in, 0, sizeof in);
-        if (t >= delay) {
-            int slot = (int)(t % WINDOW);
+        if (!from_log) { /* from the log, cmdlog_input has built `in` already */
+            memset(&in, 0, sizeof in);
             for (int p = 0; p < G.n; p++) {
-                if (t >= G.offline_from[p])
-                    continue; /* R7.4: empty from the announced tick on */
-                in.ncmd[p] = G.ncmd[slot][p];
-                memcpy(in.cmd[p], G.cmds[slot][p], in.ncmd[p] * sizeof(Cmd));
+                if (t >= delay && counts(p, t)) { /* R7.4: empty while offline */
+                    int slot = (int)(t % WINDOW);
+                    in.ncmd[p] = G.ncmd[slot][p];
+                    memcpy(in.cmd[p], G.cmds[slot][p], in.ncmd[p] * sizeof(Cmd));
+                }
+                in.went_offline[p] = t == G.offline_from[p]; /* the same tick on every client */
+                in.went_online[p] = t == G.online_from[p];
             }
         }
-        for (int p = 0; p < G.n; p++)
-            in.went_offline[p] = t == G.offline_from[p]; /* the same tick on every client */
         G.waiting_on = -1;
         View before, after;
         make_view(&G.world, &G.map, G.me, &before);
         apply_watch(&before, t);
         engine_step(&G.world, &G.map, &G.params, &in, &ev);
+        for (int p = 0; p < G.n; p++)
+            if (in.went_online[p] && G.offline_from[p] < t)
+                G.offline_from[p] = INT32_MAX; /* back now: its old drop is spent; a new one gets a new tick */
         make_view(&G.world, &G.map, G.me, &after);
         apply_watch(&after, t);
-        log_events(&ev, &before, &after);
-        intel_after_step(t, &ev);
+        if (t >= G.catchup_to) /* not the whole history while catching up */
+            log_events(&ev, &before, &after);
+        if (!from_log)
+            intel_after_step(t, &ev);
         G.cur_tick = t + 1;
+        if (G.rejoining && !G.ready_sent && G.cur_tick >= G.catchup_to) {
+            send_server(MSG_REJOIN_READY, NULL, 0);
+            G.ready_sent = true;
+            say("caught up at tick %d; waiting for the server to schedule our return", G.cur_tick);
+        }
         fp = world_fingerprint(&G.world);
         int64_t my_score = G.world.score[G.me];
         int my_units = engine_total_units(&G.world, G.me);
@@ -979,7 +1022,7 @@ static void *tick_main(void *arg)
         G.stat_fights += fights;
         pthread_mutex_unlock(&G.mx);
 
-        if ((t + 1) % G.params.reconcile_ticks == 0) { /* 5.8 */
+        if (!from_log && (t + 1) % G.params.reconcile_ticks == 0) { /* 5.8 */
             int len = proto_encode_tick_fp(buf, sizeof buf, (uint32_t)(t + 1), fp);
             send_server(MSG_FINGERPRINT, buf, (uint16_t)len);
         }
@@ -1019,6 +1062,45 @@ static void check_mesh(void)
     }
 }
 
+/* A peer link came up mid-match (a rejoin): send our stored commands again for every tick the
+ * other side may still need, from max(next tick, the tick the returning player is back on).
+ * Duplicates are harmless; the receiver keeps the first copy. Caller holds G.mx. */
+static void resend_own(int p)
+{
+    int32_t from = G.cur_tick;
+    if (G.online_from[p] != INT32_MAX && G.online_from[p] > from)
+        from = G.online_from[p];
+    if (G.rejoin_at > from)
+        from = G.rejoin_at;
+    uint8_t buf[1024];
+    for (int s = 0; s < WINDOW; s++) {
+        if (G.slot_tick[s] < from || !G.have[s][G.me])
+            continue;
+        int len = proto_encode_tick(buf, sizeof buf, (uint32_t)G.slot_tick[s], G.cmds[s][G.me], G.ncmd[s][G.me]);
+        if (len > 0)
+            send_dest(p, MSG_TICK_CMDS, buf, (uint16_t)len);
+    }
+}
+
+/* 5.6 step 4: the lower id dials the higher id. Caller holds G.mx. */
+static void dial_peer(int j)
+{
+    uint8_t hello = (uint8_t)G.me;
+    int fd = net_connect_ipv4(G.setup.ip[j], G.setup.port[j]);
+    if (fd < 0) {
+        say("cannot connect to player %d: %s", j, strerror(errno));
+        return; /* TODO: report to the server so it can re-mesh */
+    }
+    G.peer_rd[j] = malloc(sizeof(FrameReader));
+    frame_reader_init(G.peer_rd[j]);
+    frame_send(fd, MSG_HELLO, &hello, 1);
+    pthread_mutex_lock(&G.send_mx[j]);
+    G.peer_fd[j] = fd;
+    pthread_mutex_unlock(&G.send_mx[j]);
+    if (G.state == C_RUNNING)
+        resend_own(j);
+}
+
 /* Move pending connections whose HELLO we have (and can now validate) into the peer table. */
 static void promote_pending(void)
 {
@@ -1033,10 +1115,14 @@ static void promote_pending(void)
             close(pd->fd);
             free(pd->rd);
         } else {
+            pthread_mutex_lock(&G.send_mx[pd->id]);
             G.peer_fd[pd->id] = pd->fd;
+            pthread_mutex_unlock(&G.send_mx[pd->id]);
             G.peer_rd[pd->id] = pd->rd;
             if (!G.quiet)
                 say("peer %d connected to us", pd->id);
+            if (G.state == C_RUNNING)
+                resend_own(pd->id); /* a rejoin: it may have missed some of our ticks */
         }
         pd->fd = -1;
         pd->rd = NULL;
@@ -1069,24 +1155,28 @@ static void on_setup(const uint8_t *p, uint16_t len)
     for (int t = 0; t < WINDOW; t++)
         G.slot_tick[t] = -1;
     for (int k = 0; k < MAX_P; k++)
-        G.offline_from[k] = INT32_MAX;
+        G.offline_from[k] = G.online_from[k] = INT32_MAX;
     if (!G.quiet && !G.ui)
         say("I am player %d of %d, seed %016llx", G.me, G.n, (unsigned long long)G.setup.seed);
+    if (G.rejoining) {
+        /* Straight into the match: the tick thread runs the log as fast as it arrives, then keeps
+         * pace. No dialing yet; peers learn our new address from the announcement. */
+        G.hist = cmdlog_new(G.n, G.params.match_ticks, G.params.cmd_delay);
+        if (!G.hist) {
+            say("out of memory for the command log");
+            G.quit = true;
+            return;
+        }
+        G.start_at = now_ms() - (int64_t)G.catchup_to * TICK_MS;
+        set_state(C_RUNNING);
+        if (pthread_create(&G.tick_th, NULL, tick_main, NULL) == 0)
+            G.tick_started = true;
+        return;
+    }
     set_state(C_MESHING);
 
-    /* 5.6 step 4: the lower id dials the higher id */
-    uint8_t hello = (uint8_t)G.me;
-    for (int j = G.me + 1; j < G.n; j++) {
-        int fd = net_connect_ipv4(G.setup.ip[j], G.setup.port[j]);
-        if (fd < 0) {
-            say("cannot connect to player %d: %s", j, strerror(errno));
-            continue; /* TODO: report to the server so it can re-mesh */
-        }
-        G.peer_fd[j] = fd;
-        G.peer_rd[j] = malloc(sizeof(FrameReader));
-        frame_reader_init(G.peer_rd[j]);
-        frame_send(fd, MSG_HELLO, &hello, 1);
-    }
+    for (int j = G.me + 1; j < G.n; j++)
+        dial_peer(j);
     promote_pending();
     check_mesh();
 }
@@ -1154,8 +1244,21 @@ static void on_offline(const uint8_t *p, uint16_t len)
         close_peer(x, "offline");
     if ((int64_t)b.from_tick < G.cur_tick)
         say("BUG: player %d offline from tick %u but we already computed tick %d", x, b.from_tick, G.cur_tick - 1);
-    G.offline_from[x] = b.from_tick > (uint32_t)INT32_MAX ? INT32_MAX : (int32_t)b.from_tick;
-    for (int32_t t = G.cur_tick > G.params.cmd_delay ? G.cur_tick : G.params.cmd_delay; t < G.offline_from[x]; t++) {
+    int32_t from = b.from_tick > (uint32_t)INT32_MAX ? INT32_MAX : (int32_t)b.from_tick;
+    if (G.online_from[x] != INT32_MAX && from <= G.online_from[x]) {
+        /* lost again before the tick it was coming back on: it never returns (the log has both marks) */
+        G.online_from[x] = INT32_MAX;
+        say("%s 回來前又斷線，維持離線", G.setup.name[x]);
+        pthread_cond_broadcast(&G.cv);
+        return;
+    }
+    G.offline_from[x] = from;
+    int32_t check = G.cur_tick > G.params.cmd_delay ? G.cur_tick : G.params.cmd_delay;
+    if (check < G.rejoin_at) /* we rejoined: earlier ticks came from the server's log */
+        check = G.rejoin_at;
+    if (G.online_from[x] != INT32_MAX && check < G.online_from[x]) /* x sends nothing before its return */
+        check = G.online_from[x];
+    for (int32_t t = check; t < G.offline_from[x]; t++) {
         int s = (int)(t % WINDOW);
         if (G.slot_tick[s] != t || !G.have[s][x])
             say("BUG: still missing player %d's commands for tick %d after the announcement", x, t);
@@ -1165,9 +1268,90 @@ static void on_offline(const uint8_t *p, uint16_t len)
     pthread_cond_broadcast(&G.cv);
 }
 
+/* Rejoin (P1): the welcome (from_tick 0, only to us, before the setup) or the announcement
+ * that player x is back from from_tick (x may be us). Caller holds G.mx. */
+static void on_rejoin(const uint8_t *p, uint16_t len)
+{
+    RejoinMsg m;
+    if (proto_decode_rejoin(p, len, &m) < 0) {
+        anomaly("server", MSG_REJOIN);
+        return;
+    }
+    if (m.from_tick == 0) {
+        if (G.state != C_WAIT_SETUP) {
+            anomaly("server", MSG_REJOIN);
+            return;
+        }
+        G.rejoining = true;
+        G.rejoin_at = INT32_MAX;
+        G.catchup_to = m.now_tick > (uint32_t)INT32_MAX ? INT32_MAX : (int32_t)m.now_tick;
+        say("rejoining a running match: catching up to tick %d from the server's log", G.catchup_to);
+        return;
+    }
+    if (G.state != C_RUNNING || m.peer >= G.n || m.from_tick > (uint32_t)INT32_MAX) {
+        anomaly("server", MSG_REJOIN);
+        return;
+    }
+    int x = m.peer;
+    int32_t back = (int32_t)m.from_tick;
+    if (back < G.cur_tick)
+        say("BUG: player %d is back from tick %d but we already computed tick %d", x, back, G.cur_tick - 1);
+    G.setup.ip[x] = m.ip;
+    G.setup.port[x] = m.port;
+    G.online_from[x] = back;
+    if (x == G.me) {
+        G.rejoin_at = back;
+        say("back in the match from tick %d", back);
+        for (int j = G.me + 1; j < G.n; j++) /* the lower id dials; skip seats nobody will answer */
+            if (G.peer_fd[j] < 0 && (!G.world.offline[j] || G.online_from[j] != INT32_MAX))
+                dial_peer(j);
+    } else {
+        G.frozen[x] = false;
+        say("%s 回到對局，從第 %d 拍起重新參與", G.setup.name[x], back);
+        if (G.peer_fd[x] >= 0)
+            resend_own(x);
+        else if (G.me < x && G.rejoin_at != INT32_MAX) /* still catching up: we dial on our own return */
+            dial_peer(x);
+    }
+    pthread_cond_broadcast(&G.cv);
+}
+
+/* MSG_CMD_LOG: records of the server's command log while we catch up. Caller holds G.mx. */
+static void on_cmd_log(const uint8_t *p, uint16_t len)
+{
+    if (G.state != C_RUNNING || !G.hist) {
+        anomaly("server", MSG_CMD_LOG);
+        return;
+    }
+    for (size_t off = 0; off < len;) {
+        uint32_t tick;
+        uint8_t player;
+        const uint8_t *payload;
+        uint16_t plen;
+        int used = proto_decode_log_rec(p + off, len - off, &tick, &player, &payload, &plen);
+        if (used < 0) {
+            say("malformed command log from the server");
+            break;
+        }
+        if (cmdlog_add_record(G.hist, tick, player, payload, plen) < 0) {
+            say("out of memory for the command log");
+            G.quit = true;
+            break;
+        }
+        off += (size_t)used;
+    }
+    pthread_cond_broadcast(&G.cv);
+}
+
 static void on_server_message(uint8_t type, const uint8_t *p, uint16_t len)
 {
     switch (type) {
+    case MSG_REJOIN:
+        on_rejoin(p, len);
+        return;
+    case MSG_CMD_LOG:
+        on_cmd_log(p, len);
+        return;
     case MSG_GAME_SETUP:
         on_setup(p, len);
         return;
@@ -1382,8 +1566,8 @@ static void net_loop(void)
             close(G.server_fd);
             G.server_fd = -1;
             pthread_mutex_unlock(&G.send_mx[SERVER]);
-            if (G.state < C_RUNNING)
-                G.quit = true; /* 5.10: before the match, losing the server ends the program */
+            if (G.state < C_RUNNING || G.rejoin_at == INT32_MAX)
+                G.quit = true; /* 5.10: before the match (or our return), losing the server ends the program */
             pthread_mutex_unlock(&G.mx);
         }
         int64_t now = now_ms();
@@ -1707,5 +1891,6 @@ int main(int argc, char **argv)
         close(G.server_fd);
     free(G.server_rd);
     close(G.listen_fd);
+    cmdlog_free(G.hist);
     return rc;
 }

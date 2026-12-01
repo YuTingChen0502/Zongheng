@@ -85,12 +85,26 @@ someone missed. Everyone feeds that tick to the engine as `went_offline`, so the
 keep identical worlds: the dropped player's commands count as empty, its units stay put, and its
 marches return to where they started (R7.4, R3.5). `make itest` kills, freezes and partially
 drops bots mid-match and checks the survivors still agree. Not yet: backup relay for a single
-broken peer link and rejoining (both P1).
+broken peer link (P1).
+
+### Rejoin (P1)
+
+A player the server has declared offline can come back: run the client again with the **same
+name** (`build/zh-client --name alice`, or the same name in the login). The server hands over the
+setup, the intel cards you held and the whole command log (in frames of at most 64 KB); your
+program runs it through its own engine, says it has caught up, and the server announces the tick
+you are back from, about 3 s ahead so every client hears it first. From that tick the others wait
+for your commands again and you command the units you left behind; they never moved while you were
+gone (R7.4). The log records the comeback (`0x40|p` marker, log version 3), so `zh-replay` still
+reproduces the match. Limits: the name is the only identity, a rejoin is refused in the last ~10 s,
+and if a peer link cannot be opened after the return, the match stalls just as a failed mesh does
+at the start. `make itest` kills a bot and brings it back (also: dropped again after returning,
+frozen while catching up, hanging up before catching up, and a refused name that is still online).
 
 ### Replay (5.12)
 
 The server writes every match to a command log (`game.zhlog` by default, `-o` to change it): seed,
-parameters, map, every player's commands for every tick, and offline markers. `build/zh-replay`
+parameters, map, every player's commands for every tick, and offline / back-online markers. `build/zh-replay`
 feeds those inputs back through the same engine, so the match plays out exactly as it did.
 
 ```sh
@@ -105,7 +119,7 @@ Watching: space pauses, `+`/`-` change speed (0.25x to 16x), `,`/`.` step one ti
 and Tab picks the player. The bottom bar shows the tick and the running fingerprint, so you can
 compare it with what a client printed when chasing a desync.
 
-Coming next: P1 items (backup relay, rejoin, spectators).
+Coming next: P1 items (backup relay, spectators).
 
 ## Extension seams
 

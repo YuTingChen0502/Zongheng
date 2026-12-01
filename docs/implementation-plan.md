@@ -141,6 +141,7 @@ typedef struct { int32_t tick; Region r[MAX_R]; Alliance al[MAX_P]; March m[MAX_
 | 指紋涵蓋聯手、亂數狀態、離線、物件計時、行軍倒戈 | `world_fingerprint` | 分岔在發生的那一拍就被對帳抓到 |
 | 鄰居上限 `MAX_ADJ 8`＋地圖檔 `edge a b` | `map.h`、`map_add_edge` | 非格子地圖、地圖編輯器 |
 | 指令驗證 `engine_cmd_valid` | `engine_step` 開頭先過濾，丟掉的發 `EV_INVALID_CMD` | 亂寫的電腦玩家或改過的程式不會讓大家分岔或當掉 |
+| 重連（P1，已完成）：`TickInput.went_online`、`common/cmdlog`、`MSG_REJOIN`／`MSG_CMD_LOG`（64 KB 分段） | 引擎、server、client | 離線玩家用同名重開程式，追完指令紀錄後從 server 宣告的那拍回到對局 |
 
 協定版本 `PROTO_VERSION` 在 PR #2 的 `JoinMsg` 裡（server 拒絕版本不同的加入）；改了線上格式**或引擎行為**都要加一。之後可再補 build id（git commit），版本相同但程式不同時至少寫進紀錄。
 
