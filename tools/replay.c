@@ -1,7 +1,8 @@
 /* replay.c - play a recorded match back from the server's command log (design doc 5.12)
  *
  * The server stores the seed, the parameters, the map and every player's commands for
- * every tick (plus "offline from tick t" markers, 5.7). Feeding exactly those inputs to
+ * every tick (plus "offline from tick t" markers, 5.7, and "back from tick t" after a
+ * rejoin). Feeding exactly those inputs to
  * the same engine_step() the players ran reproduces the match tick for tick, so the
  * final fingerprint must equal the one the players reported. That makes the log useful
  * for chasing desyncs (5.8) and for showing a recorded conflict at the demo.
@@ -23,6 +24,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "cmdlog.h"
 #include "engine.h"
 #include "frame.h"
 #include "map.h"
@@ -33,11 +35,6 @@
 
 /* ---------- the log ---------- */
 
-typedef struct {
-    uint8_t n;
-    Cmd *cmd;          /* NULL when n == 0 */
-} TickCmds;
-
 static struct {
     uint8_t version, nplayers, preset;
     uint32_t match_ticks_hdr;
@@ -46,9 +43,7 @@ static struct {
     Map map;
     Params params;
     int32_t ticks;                   /* match length in ticks */
-    TickCmds *cmds;                  /* [tick * MAX_P + player] */
-    bool *have;                      /* same index: a record exists */
-    int32_t offline_from[MAX_P];     /* INT32_MAX while online */
+    CmdLog *log;                     /* every record, with offline/online marks */
     long records, dropped;
 } L;
 
@@ -80,7 +75,7 @@ static int load_log(const char *path, char *err, size_t errlen)
         snprintf(err, errlen, "%s: not a 縱橫 command log", path);
         goto out;
     }
-    if (get_u(f, 1, &v) < 0 || (L.version = (uint8_t)v) < 1 || L.version > 2) {
+    if (get_u(f, 1, &v) < 0 || (L.version = (uint8_t)v) < 1 || L.version > 3) {
         snprintf(err, errlen, "log version %u not supported", (unsigned)L.version);
         goto out;
     }
@@ -111,16 +106,13 @@ static int load_log(const char *path, char *err, size_t errlen)
     if (L.match_ticks_hdr)
         L.params.match_ticks = (int)L.match_ticks_hdr;
     L.ticks = L.params.match_ticks;
-    L.cmds = calloc((size_t)L.ticks * MAX_P, sizeof *L.cmds);
-    L.have = calloc((size_t)L.ticks * MAX_P, sizeof *L.have);
-    if (!L.cmds || !L.have) {
+    L.log = cmdlog_new(L.nplayers, L.ticks, L.params.cmd_delay);
+    if (!L.log) {
         snprintf(err, errlen, "out of memory");
         goto out;
     }
-    for (int p = 0; p < MAX_P; p++)
-        L.offline_from[p] = INT32_MAX;
 
-    /* records: tick u32 | player u8 | len u16 | tick-command payload */
+    /* records: tick u32 | player u8 | len u16 | tick-command payload, or a marker (proto.h) */
     for (;;) {
         uint64_t tick, player, len;
         if (get_u(f, 4, &tick) < 0)
@@ -132,33 +124,13 @@ static int load_log(const char *path, char *err, size_t errlen)
             break;
         }
         L.records++;
-        if (player & 0x80) { /* offline marker (5.7) */
-            int p = (int)(player & 0x7f);
-            if (p < L.nplayers && len == 0 && tick < (uint64_t)L.offline_from[p])
-                L.offline_from[p] = (int32_t)tick;
-            continue;
+        /* a duplicate is ignored (X sent it, so the content is the same); garbage is dropped */
+        int r = cmdlog_add_record(L.log, (uint32_t)tick, (uint8_t)player, buf, (uint16_t)len);
+        if (r < 0) {
+            snprintf(err, errlen, "out of memory");
+            goto out;
         }
-        uint32_t t;
-        Cmd cmds[MAX_CMDS];
-        uint8_t n;
-        if (player >= L.nplayers || proto_decode_tick(buf, (size_t)len, &t, cmds, &n, MAX_CMDS) < 0 ||
-            t != tick || t >= (uint32_t)L.ticks) {
-            L.dropped++; /* commands for after the end, or garbage: no client ever ran them */
-            continue;
-        }
-        size_t i = (size_t)t * MAX_P + player;
-        if (L.have[i])
-            continue; /* duplicate; X sent it, so the content is the same */
-        L.have[i] = true;
-        L.cmds[i].n = n;
-        if (n) {
-            L.cmds[i].cmd = malloc(n * sizeof(Cmd));
-            if (!L.cmds[i].cmd) {
-                snprintf(err, errlen, "out of memory");
-                goto out;
-            }
-            memcpy(L.cmds[i].cmd, cmds, n * sizeof(Cmd));
-        }
+        L.dropped += r;
     }
     rc = 0;
     goto out;
@@ -177,22 +149,10 @@ static int32_t first_gap_tick = -1, first_gap_player = -1;
 /* The input of tick t, built exactly the way client.c builds it in tick_main. */
 static void tick_input(int32_t t, TickInput *in)
 {
-    memset(in, 0, sizeof *in);
-    for (int p = 0; p < L.nplayers; p++) {
-        in->went_offline[p] = t == L.offline_from[p];
-        if (t < L.params.cmd_delay || t >= L.offline_from[p] || world.offline[p])
-            continue; /* nobody sends for the first ticks (5.6); offline is empty (R7.4) */
-        size_t i = (size_t)t * MAX_P + (size_t)p;
-        if (!L.have[i]) {
-            if (first_gap_tick < 0) { /* a live client would have waited here forever */
-                first_gap_tick = t;
-                first_gap_player = p;
-            }
-            continue;
-        }
-        in->ncmd[p] = L.cmds[i].n;
-        if (L.cmds[i].n)
-            memcpy(in->cmd[p], L.cmds[i].cmd, L.cmds[i].n * sizeof(Cmd));
+    int p = cmdlog_input(L.log, &world, t, in);
+    if (p >= 0 && first_gap_tick < 0) { /* a live client would have waited here forever */
+        first_gap_tick = t;
+        first_gap_player = p;
     }
 }
 
@@ -213,7 +173,7 @@ static void print_scores(void)
     for (int k = 0; k < L.nplayers; k++)
         printf("  %c score %" PRId64 ".%02" PRId64 " units %d%s\n", 'A' + k, world.score[k] / CENTI,
                world.score[k] % CENTI, engine_total_units(&world, k),
-               L.offline_from[k] != INT32_MAX ? " (offline)" : "");
+               world.offline[k] ? " (offline)" : cmdlog_was_offline(L.log, k) ? " (rejoined)" : "");
 }
 
 static int run_check(int32_t until, const char *expect)
@@ -226,8 +186,12 @@ static int run_check(int32_t until, const char *expect)
     printf("replay: %d players, seed %016" PRIx64 ", %ld records, tick %d/%d, fingerprint %016" PRIx64 "\n",
            L.nplayers, L.seed, L.records, world.tick, L.ticks, fp);
     for (int k = 0; k < L.nplayers; k++)
-        if (L.offline_from[k] != INT32_MAX)
-            printf("  %c offline from tick %d\n", 'A' + k, L.offline_from[k]);
+        for (int32_t t = 0; t < L.ticks; t++) {
+            if (cmdlog_mark(L.log, k, t, false))
+                printf("  %c offline from tick %d\n", 'A' + k, t);
+            if (cmdlog_mark(L.log, k, t, true))
+                printf("  %c back from tick %d\n", 'A' + k, t);
+        }
     print_scores();
     if (first_gap_tick >= 0) {
         printf("replay: INCOMPLETE log: no commands from player %d for tick %d\n", first_gap_player, first_gap_tick);
@@ -285,9 +249,12 @@ static void rname(int r, char out[8])
 static void log_events(const Events *ev, int32_t tick)
 {
     char rn[8];
-    for (int p = 0; p < L.nplayers; p++)
-        if (tick == L.offline_from[p])
+    for (int p = 0; p < L.nplayers; p++) {
+        if (cmdlog_mark(L.log, p, tick, false))
             say(TONE_ALERT, "[%d] %c 斷線，從這拍起離線", tick, 'A' + p);
+        if (cmdlog_mark(L.log, p, tick, true))
+            say(TONE_GOOD, "[%d] %c 回到對局", tick, 'A' + p);
+    }
     for (int i = 0; i < ev->n; i++) {
         const Event *e = &ev->ev[i];
         char a = e->a >= 0 ? (char)('A' + e->a) : '?', b = e->b >= 0 ? (char)('A' + e->b) : '?';
