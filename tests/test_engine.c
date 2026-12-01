@@ -168,6 +168,15 @@ int main(void)
     q.went_offline[1] = false;
     q.went_online[1] = false;
 
+    /* ...and for a player who is online, the same: no change (cmdlog and replay read it so). */
+    engine_init(&a, &m, &p, 42);
+    q.went_offline[2] = true;
+    q.went_online[2] = true;
+    engine_step(&a, &m, &p, &q, &ev);
+    CHECK(!a.offline[2]);
+    q.went_offline[2] = false;
+    q.went_online[2] = false;
+
     /* Extra edges for non-grid links; MAX_ADJ caps them. */
     CHECK(map_parse_grid(&m, "1 . .\n. . 2\nedge 0 5\n", 2, err, sizeof err) == 0);
     CHECK(map_adjacent(&m, 0, 5) && map_adjacent(&m, 5, 0) && m.nadj[0] == 3);
