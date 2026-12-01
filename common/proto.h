@@ -26,6 +26,7 @@ enum MsgType {
     MSG_LINE_COPY = 0x0A,     /* secret line copy */
     MSG_RESULT = 0x0B,        /* result: final scores */
     MSG_CMD_COPY = 0x0C,      /* command copy: same payload as MSG_TICK_CMDS */
+    MSG_REJOIN_READY = 0x0D,  /* rejoin: caught up with the command log (empty) */
 
     /* server -> player */
     MSG_GAME_SETUP = 0x20,    /* game setup: id, map, params, seed, address table */
@@ -41,8 +42,8 @@ enum MsgType {
     MSG_NOISE = 0x2A,         /* line noise */
     MSG_DESYNC = 0x2B,        /* desync: tick, mismatching players */
     MSG_END = 0x2C,           /* end: final ranking */
-    MSG_CMD_LOG = 0x2D,       /* command log (P1: rejoin/spectate; chunk above 64 KB) */
-    MSG_REJOIN = 0x2E,        /* rejoin announce (P1) */
+    MSG_CMD_LOG = 0x2D,       /* command-log records, whole records only (see proto_log_chunk) */
+    MSG_REJOIN = 0x2E,        /* rejoin welcome (from_tick 0) or announcement (RejoinMsg) */
 
     /* player <-> player */
     MSG_HELLO = 0x40,         /* hello: player id */
@@ -149,6 +150,38 @@ int proto_encode_inventory(uint8_t *out, size_t cap, const CmdBatch *b);
 int proto_decode_inventory(const uint8_t *in, size_t len, CmdBatch *b);
 int proto_encode_offline(uint8_t *out, size_t cap, const CmdBatch *b);
 int proto_decode_offline(const uint8_t *in, size_t len, CmdBatch *b);
+
+/* ---- rejoin (P1) ----
+ * MSG_REJOIN (server -> player): peer u8 | from_tick u32 | ip u32 | port u16 | now_tick u32.
+ * from_tick == 0: the welcome, sent only to the returning player before its MSG_GAME_SETUP:
+ *   catch up on the command log to now_tick, then send MSG_REJOIN_READY.
+ * from_tick > 0: the announcement to everyone: peer is back from from_tick, reachable at ip:port. */
+typedef struct {
+    uint8_t peer;
+    uint32_t from_tick;
+    uint32_t ip;             /* IPv4, host byte order */
+    uint16_t port;
+    uint32_t now_tick;
+} RejoinMsg;
+
+int proto_encode_rejoin(uint8_t *out, size_t cap, const RejoinMsg *m);
+int proto_decode_rejoin(const uint8_t *in, size_t len, RejoinMsg *m); /* -1 unless exactly 15 bytes */
+
+/* Command-log records, the .zhlog file's format; MSG_CMD_LOG carries them back to back.
+ * A record is tick u32 | player u8 | len u16 | tick-command payload, or a marker with len 0:
+ * player = LOG_OFFLINE | p (p offline from tick, 5.7) or LOG_ONLINE | p (p back from tick). */
+#define LOG_REC_HDR 7
+#define LOG_OFFLINE 0x80
+#define LOG_ONLINE 0x40
+
+int proto_encode_log_rec(uint8_t *out, size_t cap, uint32_t tick, uint8_t player, const uint8_t *payload,
+                         uint16_t len);
+/* Bytes consumed, or -1 if `in` holds less than one whole record. */
+int proto_decode_log_rec(const uint8_t *in, size_t len, uint32_t *tick, uint8_t *player, const uint8_t **payload,
+                         uint16_t *plen);
+/* End offset of the longest run of whole records starting at `off` that fits in `cap` bytes;
+ * `off` itself when the next record is truncated or larger than `cap`. */
+size_t proto_log_chunk(const uint8_t *recs, size_t len, size_t off, size_t cap);
 
 /* ---- secret line text (MSG_LINE, peer to peer only; R6.4) ---- */
 #define LINE_TEXT_MAX 160 /* bytes of UTF-8 */
