@@ -223,6 +223,11 @@ int main(void)
                 }
                 if (got < NREC && (lt != want_tick[got] || lp != want_player[got] || lplen != want_len[got]))
                     whole = 0;
+                uint8_t again[64]; /* the payload this record was built from (see the loop above) */
+                int k = got % 4 == 3 ? 1 : (got % 3);
+                int al = proto_encode_tick(again, sizeof again, (uint32_t)(got / 4), in + 1, (uint8_t)k);
+                if (got < NREC && (al != lplen || memcmp(again, lpay, (size_t)al) != 0))
+                    whole = 0;
                 got++;
                 pos += (size_t)used;
             }

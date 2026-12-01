@@ -67,9 +67,16 @@ int main(void)
     CHECK(!w.offline[1]);
     cmdlog_free(c);
 
-    /* drop_rejoin_twice: the log gives exactly the inputs a live client would have built */
+    /* drop_rejoin_twice: the log gives exactly the inputs a live client would have built. Player 1
+     * has a command recorded on every tick; while offline it must not reach the input. */
     c = cmdlog_new(2, 100, d);
-    fill(c, 0, 25, 0);
+    Cmd defect;
+    memset(&defect, 0, sizeof defect);
+    defect.op = CMD_DEFECT;
+    for (int32_t t = 0; t < 25; t++) {
+        cmdlog_set_cmds(c, t, 0, NULL, 0);
+        cmdlog_set_cmds(c, t, 1, &defect, 1);
+    }
     cmdlog_set_offline(c, 1, 4);
     cmdlog_set_online(c, 1, 10);
     cmdlog_set_offline(c, 1, 15);
@@ -77,11 +84,17 @@ int main(void)
     engine_init(&w, &m, &p, 1);
     engine_init(&h, &m, &p, 1);
     for (int32_t t = 0; t < 25; t++) {
+        bool off = (t >= 4 && t < 10) || (t >= 15 && t < 20);
         CHECK(cmdlog_input(c, &w, t, &in) == -1);
+        CHECK(in.ncmd[1] == (t >= d && !off ? 1 : 0));
         engine_step(&w, &m, &p, &in, &ev);
         memset(&hand, 0, sizeof hand);
         hand.went_offline[1] = t == 4 || t == 15;
         hand.went_online[1] = t == 10 || t == 20;
+        if (t >= d && !off) {
+            hand.cmd[1][0] = defect;
+            hand.ncmd[1] = 1;
+        }
         engine_step(&h, &m, &p, &hand, &ev);
         CHECK(w.offline[1] == ((t >= 4 && t < 10) || (t >= 15 && t < 20)));
     }

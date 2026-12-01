@@ -218,15 +218,25 @@ if [ -z "$back_hi" ] || [ -z "$catch_lo" ] || [ "$catch_lo" -ge $((back_hi - 4))
     fail=1
 fi
 
-# A mid-match join with the name of a player who is still online is refused; the match goes on.
+# Refused mid-match joins; the match goes on: a name that is still online, a name not in the
+# match, and an offline player coming back with too little of the match left (~10 s).
 run rejoin-refused -n 4 -t 240
 wait_tick rejoin-refused 40 && comeback rejoin-refused bot1
+wait "$cpid"
+comeback rejoin-refused nobody
+wait "$cpid"
+pkill -9 -f -- '--name bot3( |$)'
+sleep 40 # to about tick 200 of 240
+comeback rejoin-refused bot3
 wait "$pid"
 wait "$cpid"
-check rejoin-refused 0 4
-if ! grep -q 'rejoin refused for bot1' build/itest-rejoin-refused.out; then
-    echo "itest rejoin-refused: FAIL (no refusal logged)"
-    fail=1
-fi
+check rejoin-refused 1 3
+for why in 'bot1: that player has not been declared offline' 'nobody: no player of that name' \
+    'bot3: too close to the end'; do
+    if ! grep -q "rejoin refused for $why" build/itest-rejoin-refused.out; then
+        echo "itest rejoin-refused: FAIL (no refusal: $why)"
+        fail=1
+    fi
+done
 
 exit $fail
