@@ -182,6 +182,27 @@ if ! grep -q 'back to OFFLINE' build/itest-rejoin-lost.out || ! grep -q 'rejoins
     fail=1
 fi
 
+# Two rejoins close together: the higher id (bot3) comes back first and bot2 starts the moment
+# bot3's return is announced, so bot2 learns of it only from the log. bot2 must still dial bot3.
+run tworejoin -n 4 -t 320
+wait_tick tworejoin 40 && pkill -9 -f -- '--name bot(2|3)( |$)'
+i=0
+until [ "$(grep -c 'offline from tick' build/itest-tworejoin.out)" -ge 2 ] || [ $i -gt 300 ]; do i=$((i + 1)); sleep 0.1; done
+comeback tworejoin bot3
+wait_line tworejoin 'bot3) rejoins from tick'
+timeout 120 build/zh-client --bot --quiet --server "127.0.0.1:$(port_of tworejoin)" --name bot2 </dev/null \
+    >build/itest-tworejoin.client2 2>&1 &
+c2=$!
+wait "$pid"
+wait "$cpid"
+wait "$c2"
+check tworejoin 2 4
+if grep -q 'BUG\|DESYNC' build/itest-tworejoin.client2; then
+    echo "itest tworejoin: FAIL (bot2)"
+    cat build/itest-tworejoin.client2
+    fail=1
+fi
+
 # A mid-match join with the name of a player who is still online is refused; the match goes on.
 run rejoin-refused -n 4 -t 240
 wait_tick rejoin-refused 40 && comeback rejoin-refused bot1

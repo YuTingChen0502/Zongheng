@@ -1338,6 +1338,16 @@ static void on_cmd_log(const uint8_t *p, uint16_t len)
             G.quit = true;
             break;
         }
+        /* Another player's return announced before we connected reaches us only as this marker:
+         * remember it as the announcement would have, so we dial it on our own return. */
+        int k = player & 0x3f;
+        if (plen == 0 && k < G.n && k != G.me && tick <= (uint32_t)INT32_MAX) {
+            if ((player & (LOG_ONLINE | LOG_OFFLINE)) == LOG_ONLINE)
+                G.online_from[k] = (int32_t)tick;
+            else if ((player & (LOG_ONLINE | LOG_OFFLINE)) == LOG_OFFLINE && G.online_from[k] != INT32_MAX &&
+                     (int32_t)tick <= G.online_from[k])
+                G.online_from[k] = INT32_MAX; /* lost again before it was back */
+        }
         off += (size_t)used;
     }
     pthread_cond_broadcast(&G.cv);
