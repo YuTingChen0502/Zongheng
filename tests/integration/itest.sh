@@ -8,6 +8,7 @@
 # The disconnect cases (5.7) drop players mid-match; the rest must carry on and still agree.
 set -u
 fail=0
+cpid=
 
 # ITEST_ONLY="kill1 freeze" runs only those cases (the macOS CI job runs a few; see ci.yml).
 want() {
@@ -26,6 +27,7 @@ run() {
     shift
     out="build/itest-$name.out"
     : >"$out"
+    rm -f "build/itest-$name".pid-*
     (tlimit 120 build/zh-server -p 0 --autostart -o "build/itest-$name.zhlog" "$@" </dev/null >"$out" 2>&1
      echo "server exit $?" >>"$out") &
     pid=$!
@@ -58,11 +60,27 @@ port_of() {
     wait_line "$1" 'listening on port' && grep -o 'listening on port [0-9]*' "build/itest-$1.out" | grep -o '[0-9]*$'
 }
 
+# kill_bot NAME SIG BOT...: send SIG to those bots of that match: the ones the server spawned (it logs
+# their pids) and any we started again by hand (comeback). Not pkill -f: it did not match on macOS.
+kill_bot() {
+    kname=$1
+    ksig=$2
+    shift 2
+    for kb in "$@"; do
+        for kp in $(grep -o "spawned $kb (pid [0-9]*)" "build/itest-$kname.out" | grep -o '[0-9]*)' | tr -d ')') \
+            $(cat "build/itest-$kname.pid-$kb" 2>/dev/null); do
+            kill -"$ksig" "$kp" 2>/dev/null
+        done
+    done
+    return 0
+}
+
 # comeback NAME BOT: start bot BOT again by hand, as a returning player would; output in build/itest-NAME.client
 comeback() {
     tlimit 120 build/zh-client --bot --quiet --server "127.0.0.1:$(port_of "$1")" --name "$2" </dev/null \
         >"build/itest-$1.client" 2>&1 &
     cpid=$!
+    echo "$cpid" >"build/itest-$1.pid-$2"
 }
 
 # check NAME OFFLINE_COUNT [FINISHED]: the match ended with AGREE, no desync, that many offline
@@ -102,7 +120,7 @@ done
 if want kill1; then
 # 5.7: one bot is killed outright (SIGKILL, no goodbye) in the middle of the match
 run kill1 -n 4 -t 160
-wait_tick kill1 60 && pkill -9 -f -- '--name bot2( |$)'
+wait_tick kill1 60 && kill_bot kill1 KILL bot2
 wait "$pid"
 check kill1 1
 fi
@@ -110,7 +128,7 @@ fi
 if want kill2; then
 # 5.7: two bots die at once; the server handles the drops one after the other
 run kill2 -n 6 -t 160
-wait_tick kill2 60 && pkill -9 -f -- '--name bot(3|5)( |$)'
+wait_tick kill2 60 && kill_bot kill2 KILL bot3 bot5
 wait "$pid"
 check kill2 2
 fi
@@ -119,10 +137,10 @@ if want freeze; then
 # 5.7 via heartbeat: a frozen bot keeps its sockets open but goes silent. Its peers report
 # the stall, the server waits out 〔斷線判定〕 and then drops it like any other.
 run freeze -n 4 -t 160
-wait_tick freeze 60 && pkill -STOP -f -- '--name bot1( |$)'
+wait_tick freeze 60 && kill_bot freeze STOP bot1
 i=0 # the server reaps its bots on exit, so the frozen one must go once the match is over
 until grep -q 'RUNNING -> ENDED' build/itest-freeze.out || [ $i -gt 900 ]; do i=$((i + 1)); sleep 0.1; done
-pkill -9 -f -- '--name bot1( |$)'
+kill_bot freeze KILL bot1
 wait "$pid"
 check freeze 1
 if ! grep -q 'stuck at tick' build/itest-freeze.out || ! grep -q 'heartbeat timeout' build/itest-freeze.out; then
@@ -148,7 +166,7 @@ if want rejoin; then
 # Rejoin (P1): bot2 is killed, then started again with the same name. It catches up from the
 # server's command log, comes back on the announced tick and finishes the match with the rest.
 run rejoin -n 4 -t 240
-wait_tick rejoin 40 && pkill -9 -f -- '--name bot2( |$)'
+wait_tick rejoin 40 && kill_bot rejoin KILL bot2
 wait_line rejoin 'offline from tick' && comeback rejoin bot2
 wait "$pid"
 wait "$cpid"
@@ -162,9 +180,9 @@ fi
 if want rejoin-again; then
 # ...and dropped again a few seconds after it is back: the second drop works like the first.
 run rejoin-again -n 4 -t 240
-wait_tick rejoin-again 40 && pkill -9 -f -- '--name bot2( |$)'
+wait_tick rejoin-again 40 && kill_bot rejoin-again KILL bot2
 wait_line rejoin-again 'offline from tick' && comeback rejoin-again bot2
-wait_line rejoin-again 'rejoins from tick' && sleep 6 && pkill -9 -f -- '--name bot2( |$)'
+wait_line rejoin-again 'rejoins from tick' && sleep 6 && kill_bot rejoin-again KILL bot2
 wait "$pid"
 wait "$cpid"
 check rejoin-again 2 3
@@ -174,12 +192,12 @@ if want rejoin-freeze; then
 # The returning client freezes as soon as the server starts sending it the log. Before it said
 # it caught up, the seat just goes back to offline; after that, it is dropped like anyone else.
 run rejoin-freeze -n 4 -t 240
-wait_tick rejoin-freeze 40 && pkill -9 -f -- '--name bot2( |$)'
+wait_tick rejoin-freeze 40 && kill_bot rejoin-freeze KILL bot2
 wait_line rejoin-freeze 'offline from tick' && comeback rejoin-freeze bot2
-wait_line rejoin-freeze 'is rejoining' && pkill -STOP -f -- '--name bot2( |$)'
+wait_line rejoin-freeze 'is rejoining' && kill_bot rejoin-freeze STOP bot2
 i=0
 until grep -q 'RUNNING -> ENDED' build/itest-rejoin-freeze.out || [ $i -gt 900 ]; do i=$((i + 1)); sleep 0.1; done
-pkill -9 -f -- '--name bot2( |$)'
+kill_bot rejoin-freeze KILL bot2
 wait "$cpid" 2>/dev/null # it was killed on purpose; no "Killed" line
 wait "$pid"
 if grep -q 'back to OFFLINE' build/itest-rejoin-freeze.out; then check rejoin-freeze 1 3; else check rejoin-freeze 2 3; fi
@@ -189,7 +207,7 @@ if want rejoin-lost; then
 # A returning client that hangs up before it has caught up: the seat quietly goes back to
 # offline (nobody waits for it), and the real bot2 can still come back afterwards.
 run rejoin-lost -n 4 -t 240
-wait_tick rejoin-lost 40 && pkill -9 -f -- '--name bot2( |$)'
+wait_tick rejoin-lost 40 && kill_bot rejoin-lost KILL bot2
 wait_line rejoin-lost 'offline from tick' && python3 - "$(port_of rejoin-lost)" \
     "$(grep -o 'define PROTO_VERSION [0-9]*' src/net/proto.h | grep -o '[0-9]*$')" <<'EOF'
 import socket, struct, sys
@@ -220,8 +238,8 @@ lo=$(grep -o 'player 1 (bot[0-9]*) meshed' build/itest-tworejoin.out | grep -o '
 hi=$(grep -o 'player 2 (bot[0-9]*) meshed' build/itest-tworejoin.out | grep -o 'bot[0-9]*')
 # Player 2 drops early, player 1 later: when player 1 is caught up, player 2 is offline in its
 # world and its return lies ahead, known only from the log.
-wait_tick tworejoin 20 && pkill -9 -f -- "--name $hi( |\$)"
-wait_line tworejoin 'offline from tick' && sleep 5 && pkill -9 -f -- "--name $lo( |\$)"
+wait_tick tworejoin 20 && kill_bot tworejoin KILL $hi
+wait_line tworejoin 'offline from tick' && sleep 5 && kill_bot tworejoin KILL $lo
 i=0
 until [ "$(grep -c 'offline from tick' build/itest-tworejoin.out)" -ge 2 ] || [ $i -gt 300 ]; do i=$((i + 1)); sleep 0.1; done
 comeback tworejoin "$hi"
@@ -256,7 +274,7 @@ wait_tick rejoin-refused 40 && comeback rejoin-refused bot1
 wait "$cpid"
 comeback rejoin-refused nobody
 wait "$cpid"
-pkill -9 -f -- '--name bot3( |$)'
+kill_bot rejoin-refused KILL bot3
 sleep 40 # to about tick 200 of 240
 comeback rejoin-refused bot3
 wait "$pid"
