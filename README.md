@@ -211,6 +211,13 @@ for it; it runs each tick once every player's input is in, like the players do. 
 Space pauses (and catches up again), `v` toggles the fog of one player, Tab picks the player.
 At the end it shows everyone's secret mission.
 
+## Acceptance demo
+
+See [docs/acceptance.md](docs/acceptance.md) for the 10-minute run sheet. Pre-recorded matches are in
+`demo/replays/` (`tools/demo_record.sh` re-records them); `build/zh-replay --highlights FILE.zhlog`
+lists fights, joins, defections and drops by tick. `tools/stress8.sh [TICKS]` runs an 8-player match
+with a spectator, a kill+rejoin, a freeze and a kill, and checks that everyone agrees.
+
 ## Extension seams
 
 See [docs/implementation-plan.md §3.8](docs/implementation-plan.md): full-state fingerprint, `engine_cmd_valid`, `MAX_ADJ` + `edge` lines in map files, and the shapes server/client code should follow (one send exit, one command queue, UI reads a published `World` copy on the main thread, `struct Room`).

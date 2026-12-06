@@ -1,0 +1,31 @@
+[server] listening on port 42937, waiting for 2 players
+[server] spawned bot1 (pid 22487)
+[server] spawned bot2 (pid 22488)
+[server] bot1 joined (1/2)
+[server] bot2 joined (2/2)
+[server] game set up: 2 players, map maps/grid7.txt, seed c9fcabb3c93a5638, log build/itest-resync2.zhlog
+[server] state WAIT_PLAYERS -> MESHING
+[server] player 0 (bot1) meshed
+[server] player 1 (bot2) meshed
+[server] everyone meshed; match starts in 3000 ms
+[server] state MESHING -> RUNNING
+[server] DESYNC at tick 60: p0=8aac024d83d8a972 p1=771394cb6e1ce003
+[bot2] server reports DESYNC at tick 60
+[bot1] server reports DESYNC at tick 60
+[server] no majority at tick 60; replaying the command log says 8aac024d83d8a972
+[server] resync: asking player 0 for its world at tick 60
+[server] resync: sent player 0's world at tick 60 to player 1
+[bot2] 對帳不一致：已從 server 取得第 60 拍的正確世界，重算到第 60 拍
+[bot1] finished at tick 160, fingerprint 2a14f65f7bea0255, score 140.00, fights 0 joins 0 defects 0 lines 1 cards 0 intel 0 voice 0/0
+[server] player 0 finished at tick 160, fingerprint 2a14f65f7bea0255
+[bot2] finished at tick 160, fingerprint 2a14f65f7bea0255, score 112.00, fights 0 joins 0 defects 0 lines 1 cards 0 intel 0 voice 0/0
+[server] player 1 finished at tick 160, fingerprint 2a14f65f7bea0255
+[server] all 2 online players finished; final fingerprints AGREE (2a14f65f7bea0255)
+[server] mission A: 結束時身在聯手之中 -> not done
+[server] mission B: 結束時擁有 7 塊以上地盤 -> not done
+[bot1] missions revealed at tick 160; mine not done
+[server] state RUNNING -> ENDED
+[bot1] match over; server says fingerprints agree
+[bot2] missions revealed at tick 160; mine not done
+[bot2] match over; server says fingerprints agree
+server exit 0

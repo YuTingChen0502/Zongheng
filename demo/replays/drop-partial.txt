@@ -1,0 +1,14 @@
+highlights:
+  tick    61  fight in c1, winner A
+  tick   103  D offline from here (5.7)
+  tick   108  fight in c4, winner D
+replay: 4 players, seed bb0e06e6ffdb29d9, 580 records, tick 160/160, fingerprint 4eaafd41e03a2e29
+  D offline from tick 103
+  A score 162.00 units 3
+  B score 124.00 units 5
+  C score 168.00 units 3
+  D score 146.00 units 4 (offline)
+  A mission: 結束時身在聯手之中 -> not done
+  B mission: 結束時身在聯手之中 -> not done
+  C mission: 結束時積分贏過 B -> DONE
+  D mission: 結束時身在聯手之中 -> not done

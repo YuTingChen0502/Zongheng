@@ -10,6 +10,7 @@
  *   zh-replay --check game.zhlog            run it headless, print fingerprint and scores
  *   zh-replay --check --expect HEX file     ... and exit 2 unless the fingerprint is HEX
  *   zh-replay --check --until T file        stop after tick T (bisecting a desync)
+ *   zh-replay --highlights file             list the moments worth showing (fights, defects, drops...) by tick
  *   zh-replay --watch HOST[:PORT]           watch a match live as a spectator (5.12, P1): no fog,
  *                                           nothing sent but heartbeats, nobody waits for us
  *   zh-replay --watch HOST --check          ... headless: follow it to the end, then print as above
@@ -28,6 +29,7 @@
 #include <sys/select.h>
 #include <unistd.h>
 
+#include "bot_brain.h"
 #include "engine.h"
 #include "mission.h"
 #include "frame.h"
@@ -168,13 +170,50 @@ static void print_scores(void)
                w->offline[k] ? " (offline)" : pb_was_offline(PB, k) ? " (rejoined)" : "");
 }
 
+static bool highlights; /* --highlights: list the moments worth showing, with their ticks */
+
+/* One line per notable event, so a demo can jump straight to it (`]` in the viewer, or --until). */
+static void print_highlights(const Events *ev, int32_t t)
+{
+    char rn[8];
+    for (int k = 0; k < pb_players(PB); k++) {
+        if (pb_mark(PB, k, t, false))
+            printf("  tick %5d  %c offline from here (5.7)\n", t, 'A' + k);
+        if (pb_mark(PB, k, t, true))
+            printf("  tick %5d  %c back in the match (rejoin)\n", t, 'A' + k);
+    }
+    for (int i = 0; i < ev->n; i++) {
+        const Event *e = &ev->ev[i];
+        char a = e->a >= 0 ? (char)('A' + e->a) : '?', b = e->b >= 0 ? (char)('A' + e->b) : '?';
+        if (e->region >= 0)
+            bot_region_name(pb_map(PB), e->region, rn);
+        else
+            snprintf(rn, sizeof rn, "-");
+        switch (e->type) {
+        case EV_FIGHT: printf("  tick %5d  fight in %s, winner %c\n", t, rn, e->a >= 0 ? a : '-'); break;
+        case EV_STANDOFF: printf("  tick %5d  standoff in %s\n", t, rn); break;
+        case EV_DEFECT: printf("  tick %5d  %c defects in %s\n", t, a, rn); break;
+        case EV_JOIN: printf("  tick %5d  %c %s %c in %s\n", t, a, e->value ? "joins" : "is refused by", b, rn); break;
+        case EV_REVEAL_FAIL: printf("  tick %5d  %c failed a reveal, back to %s\n", t, a, rn); break;
+        case EV_ENDGAME: printf("  tick %5d  endgame: points doubled\n", t); break;
+        default: break;
+        }
+    }
+}
+
 static int run_check(int32_t until, const char *expect)
 {
     Events ev;
     pb_restart(PB);
     const World *w = pb_world(PB);
-    while (w->tick < pb_ticks(PB) && w->tick < until)
+    if (highlights)
+        printf("highlights:\n");
+    while (w->tick < pb_ticks(PB) && w->tick < until) {
+        int32_t t = w->tick;
         pb_step(PB, &ev);
+        if (highlights)
+            print_highlights(&ev, t);
+    }
     uint64_t fp = world_fingerprint(w);
     printf("replay: %d players, seed %016" PRIx64 ", %ld records, tick %d/%d, fingerprint %016" PRIx64 "\n",
            pb_players(PB), log_seed, records, w->tick, pb_ticks(PB), fp);
@@ -398,6 +437,7 @@ static void usage(const char *argv0)
             "  --check      run headless; print the final fingerprint and scores\n"
             "  --expect HEX with --check: exit 2 unless the final fingerprint is HEX\n"
             "  --until TICK with --check: stop after TICK ticks\n"
+            "  --highlights with --check: list fights, standoffs, joins, defects, drops and rejoins by tick\n"
             "  --watch HOST watch a match live as a spectator (no fog; the players never wait for us)\n"
             "  --font FILE  font for the graphical interface (zh-replay-gui)\n",
             argv0, argv0);
@@ -411,6 +451,7 @@ int main(int argc, char **argv)
         {"until", required_argument, NULL, 'u'},
         {"font", required_argument, NULL, 'F'},
         {"watch", required_argument, NULL, 'w'},
+        {"highlights", no_argument, NULL, 'H'},
         {"help", no_argument, NULL, 'h'},
         {0, 0, 0, 0},
     };
@@ -426,6 +467,7 @@ int main(int argc, char **argv)
         case 'u': until = (int32_t)atol(optarg); break;
         case 'F': ui_font = optarg; break;
         case 'w': watch = optarg; break;
+        case 'H': highlights = check = true; break;
         default: usage(argv[0]); return ch == 'h' ? 0 : 1;
         }
     }
