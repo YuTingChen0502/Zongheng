@@ -1,10 +1,10 @@
 #!/bin/sh
-# Regenerate client/gui/glyphs.h: every non-ASCII character in the interface's strings, so the
+# Regenerate src/ui/gui/glyphs.h: every non-ASCII character in the interface's strings, so the
 # font atlas has them from the first frame (others are added when first drawn). Run after
 # changing interface text: sh tools/gen_glyphs.sh
 set -e
 cd "$(dirname "$0")/.."
-python3 - client/gui/*.c client/client.c client/playback.c > client/gui/glyphs.h <<'PY'
+python3 - src/ui/gui/*.c src/client/*.c src/ui/playback.c > src/ui/gui/glyphs.h <<'PY'
 import sys
 chars = set()
 for path in sys.argv[1:]:

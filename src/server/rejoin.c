@@ -1,0 +1,92 @@
+/* rejoin.c - rejoin a running match after a disconnect (P1, 5.7) */
+#include "server.h"
+
+/* ---------- rejoin (P1) ----------
+ * A JOIN mid-match with the name of an offline player takes that seat back: the player gets
+ * the setup, its cards and the whole command log (in chunks of whole records), then every
+ * new record while it catches up. When it says it is caught up we pick the tick it returns
+ * on, a little ahead so the announcement reaches everyone before they compute that tick. */
+
+void rejoin(int i, const JoinMsg *j)
+{
+    Conn *c = &S.conn[i];
+    int k = -1;
+    for (int p = 0; p < S.nplayers && k < 0; p++)
+        if (strncmp(S.conn[S.by_player[p]].name, j->name, sizeof c->name) == 0)
+            k = p;
+    const char *why = NULL;
+    if (k < 0)
+        why = "no player of that name in this match";
+    else if (S.pstate[k] != P_OFFLINE)
+        why = "that player has not been declared offline";
+    else if (S.hist_broken)
+        why = "the command history is incomplete";
+    else if (S.hist_hi + 1 + REJOIN_MARGIN + REJOIN_MIN_LEFT >= S.params.match_ticks)
+        why = "too close to the end of the match";
+    if (why) {
+        printf("[server] rejoin refused for %s: %s\n", j->name, why);
+        conn_close(i, "rejoin refused");
+        return;
+    }
+
+    S.conn[S.by_player[k]].player = -1; /* the old slot's socket is long closed; free it */
+    c->joined = true;
+    c->player = k;
+    memcpy(c->name, j->name, sizeof c->name);
+    c->port = j->listen_port;
+    c->ip = net_peer_ipv4(c->fd);
+    c->mesh_done = true;
+    S.by_player[k] = i;
+    S.setup.ip[k] = c->ip;
+    S.setup.port[k] = c->port;
+    S.pstate[k] = P_REJOINING;
+    memset(&S.copies[k], 0, sizeof S.copies[k]);
+    S.fwd_below[k] = UINT32_MAX;
+
+    static uint8_t buf[FRAME_MAX_PAYLOAD];
+    RejoinMsg w = {(uint8_t)k, 0, c->ip, c->port, server_tick()};
+    int len = proto_encode_rejoin(buf, sizeof buf, &w);
+    send_to(i, MSG_REJOIN, buf, (uint16_t)len);
+    S.setup.you = (uint8_t)k;
+    len = proto_encode_setup(buf, sizeof buf, &S.setup);
+    send_to(i, MSG_GAME_SETUP, buf, (uint16_t)len);
+    for (int h = 0; h < S.nhand[k]; h++) { /* the kinds it held are private: only we know them (5.4) */
+        IntelMsg m;
+        memset(&m, 0, sizeof m);
+        m.kind = S.hand[k][h];
+        send_intel(k, MSG_CARD_KIND, &m);
+    }
+    int chunks = 0;
+    for (size_t off = 0; off < S.hist_len && c->fd >= 0; chunks++) {
+        size_t end = proto_log_chunk(S.hist, S.hist_len, off, FRAME_MAX_PAYLOAD);
+        if (end == off)
+            break;
+        send_to(i, MSG_CMD_LOG, S.hist + off, (uint16_t)(end - off));
+        off = end;
+    }
+    printf("[server] player %d (%s) is rejoining: %zu bytes of command log in %d chunk(s), catch up to tick %u\n",
+           k, c->name, S.hist_len, chunks, w.now_tick);
+}
+
+void rejoin_ready(int i)
+{
+    Conn *c = &S.conn[i];
+    int k = c->player;
+    uint32_t back = (uint32_t)(S.hist_hi + 1 + REJOIN_MARGIN);
+    if (back >= (uint32_t)S.params.match_ticks) {
+        printf("[server] rejoin refused for %s: the match ends before it could return\n", c->name);
+        conn_close(i, "rejoin refused");
+        return;
+    }
+    S.pstate[k] = P_ONLINE;
+    S.fwd_below[k] = back;   /* ticks before `back` still come from the log */
+    S.rejoin_from[k] = back; /* a later drop is never before this (finish_drop) */
+    record(back, LOG_ONLINE | k, NULL, 0);
+    uint8_t buf[32];
+    RejoinMsg m = {(uint8_t)k, back, c->ip, c->port, server_tick()};
+    int len = proto_encode_rejoin(buf, sizeof buf, &m);
+    for (int p = 0; p < S.nplayers; p++) /* also to anyone else still catching up: it must know */
+        if (S.by_player[p] >= 0 && S.conn[S.by_player[p]].fd >= 0)
+            send_to(S.by_player[p], MSG_REJOIN, buf, (uint16_t)len);
+    printf("[server] player %d (%s) rejoins from tick %u\n", k, c->name, back);
+}
