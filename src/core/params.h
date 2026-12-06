@@ -37,6 +37,7 @@ typedef struct {
     int watch_ticks;        /* R6.6 */
     int tap_ticks;          /* R6.6 */
     int noise_pct;          /* R6.6 */
+    int mission_centi;      /* R1.6: secret-mission bonus, x100 */
 
     /* network (5.x) */
     int cmd_delay;          /* R7.1, ticks */

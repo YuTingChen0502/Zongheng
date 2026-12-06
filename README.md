@@ -25,13 +25,15 @@ make gui      # build/zh-gui and build/zh-replay-gui (raylib; `make` builds them
 ```
 src/
   core/      rules engine and its pure helpers: no sockets, no clock, no threads
-             engine (R1-R7), map, params (seconds -> ticks), rng (splitmix64), sha256, cmdlog
+             engine (R1-R7), map, params (seconds -> ticks), rng (splitmix64), sha256, cmdlog,
+             bot_brain (bot decisions), worldio (resync), mission (R1.6)
   net/       frame (1-byte type + 2-byte length, reassembles partial reads), proto (5.3, 5.9), net (sockets), buf
   server/    zh-server: main (connection thread, 5.10 dispatch), lobby, drop (5.7), rejoin, intel,
-             log_writer (log thread), timer (timer thread); shared server.h
-  client/    zh-client / zh-gui: main, net_thread, tick_thread, bot, intel, rejoin, ui_bridge; shared client.h
+             log_writer (log thread), timer (timer thread), spectate (missions, spectators); shared server.h
+  client/    zh-client / zh-gui: main, net_thread, tick_thread, bot, intel, rejoin, resync, extras (missions, voice),
+             ui_bridge; shared client.h
   ui/        ui.h (the interface seam), playback (replay core), curses/ (terminal), gui/ (raylib)
-tools/       replay.c (zh-replay), gen_glyphs.sh
+tools/       replay.c (zh-replay, also the spectator), sim.c (zh-sim), gen_glyphs.sh
 tests/
   unit/      one test_*.c per module; the 5.13 conflict scenarios live here
   integration/itest.sh   real server + bots over TCP: drops, rejoins, every log replayed to the same fingerprint
@@ -73,9 +75,21 @@ Alliances and secret lines (R4, R6.4):
 | `d` | defect: leave every alliance you are in (your units stay; a standoff starts) |
 | `c` then a letter | open a secret line to that player, or hang up if you are already on one with them |
 | `m` | type a line message (`Tab` cycles quick phrases using the cursor cell, `Enter` sends, `Esc` cancels) |
+| `v` | voice line (experimental): turn your microphone on or off while on a line |
 
 Allies show in a cell as `A3+B2`. Line text goes straight to the other player over the peer link,
 never through the server; an idle line hangs up by itself.
+
+Voice (R6.4, P1, experimental) needs sox (`brew install sox` / `apt install sox`): the client runs
+`rec` and `play` (8 kHz 8-bit mu-law, 8 KB/s) and sends 0.1 s frames straight to the other end of
+the line. Voice is never copied to a tap. `ZH_VOICE_REC` / `ZH_VOICE_PLAY` replace the two commands
+(run by `/bin/sh`; the integration test uses stand-ins).
+
+Secret missions (R1.6, P1): at the start the server tells you, and only you, one mission (side
+panel 任務：…): hold a given territory, finish ahead of a given player, own enough territories, or
+finish inside an alliance. Done at the end = +150 points (short) / +450 (standard) in the final
+ranking only; the in-match score, the spotlight and the fingerprints never include it. At the end
+everyone's mission is revealed and checked against the same final world.
 
 Intel cards (R6.6): hold a stack on a 檔 for a few seconds to draw a card (hand limit 2). The
 server rolls the kind and tells only you; the side panel lists your hand.
@@ -167,7 +181,19 @@ Watching: space pauses, `+`/`-` change speed (0.25x to 16x), `,`/`.` step one ti
 and Tab picks the player. The bottom bar shows the tick and the running fingerprint, so you can
 compare it with what a client printed when chasing a desync.
 
-Not done yet: mesh timeout (5.6 step 7), per-player latency in the status bar, and the P1 backup relay and spectator (see [docs/design.md §11](docs/design.md)).
+### Spectator (5.12, P1)
+
+```sh
+build/zh-replay --watch 192.168.x.y:7700          # follow a match live in the terminal, no fog
+build/zh-replay-gui --watch 192.168.x.y:7700      # ... in a window (for the projector)
+build/zh-replay --watch 127.0.0.1:7700 --check    # headless: follow it to the end, print the fingerprint
+```
+
+A spectator connects to the server, not to the players: the server sends the setup (no addresses),
+the command log so far, then every record as it logs it. It never sends commands, so nobody waits
+for it; it runs each tick once every player's input is in, like the players do. Join at any time.
+Space pauses (and catches up again), `v` toggles the fog of one player, Tab picks the player.
+At the end it shows everyone's secret mission.
 
 ## Extension seams
 

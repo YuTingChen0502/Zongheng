@@ -14,11 +14,10 @@ static void fmt_score(int64_t s, char *out, size_t n)
 
 static void ranking(int *order)
 {
-    const World *w = &g.s.world;
     for (int k = 0; k < g.s.n; k++)
         order[k] = k;
-    for (int i = 1; i < g.s.n; i++)
-        for (int j = i; j > 0 && w->score[order[j]] > w->score[order[j - 1]]; j--) {
+    for (int i = 1; i < g.s.n; i++) /* final points: missions included (R1.6) */
+        for (int j = i; j > 0 && ui_final_score(&g.s, order[j]) > ui_final_score(&g.s, order[j - 1]); j--) {
             int t = order[j];
             order[j] = order[j - 1];
             order[j - 1] = t;
@@ -44,7 +43,7 @@ static void podium(Rectangle r, const int *order, float grow)
         snprintf(num, sizeof num, "%d", rank + 1);
         text_center(num, (Rectangle){col.x, col.y + FS(6), col.width, FS(40)}, FS(34), (Color){15, 18, 26, 220});
         char sc[24];
-        fmt_score(g.s.world.score[k], sc, sizeof sc);
+        fmt_score(ui_final_score(&g.s, k), sc, sizeof sc);
         float ty = col.y - FS(46);
         char who[40];
         snprintf(who, sizeof who, "%c %s", pletter(k), g.s.name[k]);
@@ -74,8 +73,9 @@ static void table(Rectangle r, const int *order)
             DrawRectangleRounded((Rectangle){r.x, y - FS(3), r.width, row}, 0.4f, 6, Fade(player_color(k), 0.15f));
         char cell[13][48];
         snprintf(cell[0], 48, "%d", i + 1);
-        snprintf(cell[1], 48, "%c %s%s", pletter(k), g.s.name[k], g.s.world.offline[k] ? "（離線）" : "");
-        fmt_score(g.s.world.score[k], cell[2], 48);
+        snprintf(cell[1], 48, "%c %s%s%s", pletter(k), g.s.name[k], g.s.world.offline[k] ? "（離線）" : "",
+                 g.s.missions_known && g.s.mission_done[k] ? " +任務" : "");
+        fmt_score(ui_final_score(&g.s, k), cell[2], 48);
         snprintf(cell[3], 48, "%d", st->peak_units[k]);
         snprintf(cell[4], 48, "%d", st->won[k]);
         fmt_score(st->merit[k], cell[5], 48);

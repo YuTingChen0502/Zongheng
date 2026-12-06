@@ -34,7 +34,8 @@
 
 Client G = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .log_mx = PTHREAD_MUTEX_INITIALIZER,
        .waiting_on = -1, .line_seen = -1, .test_drop_at = -1, .mesh_sent = -1, .server_rtt = -1,
-         .test_cut_at = -1, .test_cut_peer = -1, .test_corrupt_at = -1};
+         .test_cut_at = -1, .test_cut_peer = -1, .test_corrupt_at = -1,
+         .voice_rec_pid = -1, .voice_play_pid = -1, .voice_rec_fd = -1, .voice_play_fd = -1};
 
 const char *const cstate_name[] = {"CONNECTING", "WAIT_SETUP", "MESHING", "READY", "RUNNING", "ENDED"};
 
@@ -301,7 +302,7 @@ static void usage(const char *argv0)
     fprintf(stderr,
             "usage: %s [--server host:port] [--name NAME] [--bot] [--quiet] [--no-ui] [--font FILE] [--autoplay]\n"
             "          [--test-drop-at TICK] [--test-no-mesh] [--test-cut-at TICK]\n"
-            "          [--test-corrupt-at TICK]\n"
+            "          [--test-corrupt-at TICK] [--test-voice]\n"
             "  --font FILE  font for the graphical interface (zh-gui); without --name it shows a login form\n"
             "  --autoplay   the bot plays for you while the interface shows the match\n",
             argv0);
@@ -324,6 +325,7 @@ int main(int argc, char **argv)
         {"test-no-mesh", no_argument, NULL, 'N'},
         {"test-cut-at", required_argument, NULL, 'X'},
         {"test-corrupt-at", required_argument, NULL, 'D'},
+        {"test-voice", no_argument, NULL, 'V'},
         {"font", required_argument, NULL, 'F'},
         {"autoplay", no_argument, NULL, 'P'},
         {"help", no_argument, NULL, 'h'},
@@ -352,6 +354,7 @@ int main(int argc, char **argv)
         case 'N': G.test_no_mesh = true; break;
         case 'X': G.test_cut_at = atoi(optarg); break;
         case 'D': G.test_corrupt_at = atoi(optarg); break;
+        case 'V': G.test_voice = true; break;
         default: usage(argv[0]); return ch == 'h' ? 0 : 1;
         }
     }
@@ -414,6 +417,7 @@ int main(int argc, char **argv)
     pthread_mutex_unlock(&G.mx);
     if (G.tick_started)
         pthread_join(G.tick_th, NULL);
+    voice_stop_all();
 
     int rc = G.tick_done ? 0 : 1;
     if (G.refused && (G.ui || G.quiet)) /* the interface is gone (or never said it): say why we left */

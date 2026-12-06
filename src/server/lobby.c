@@ -16,7 +16,7 @@ static void spawn_bot(void)
     snprintf(corrupt_at, sizeof corrupt_at, "%u", S.test_corrupt_tick);
     snprintf(drop_at, sizeof drop_at, "%u", S.test_drop_tick);
     snprintf(cut_at, sizeof cut_at, "%u", S.test_cut_tick);
-    const char *argv[16];
+    const char *argv[20];
     int a = 0;
     argv[a++] = S.client_path;
     argv[a++] = "--bot";
@@ -31,6 +31,8 @@ static void spawn_bot(void)
     }
     if (S.test_no_mesh_bot == S.bots_spawned)
         argv[a++] = "--test-no-mesh";
+    if (S.test_voice_bots)
+        argv[a++] = "--test-voice";
     if (S.test_corrupt_bot == S.bots_spawned) {
         argv[a++] = "--test-corrupt-at";
         argv[a++] = corrupt_at;
@@ -58,7 +60,7 @@ void fill_with_bots(void)
 {
     int pending = 0; /* bots already spawned but not yet joined still count */
     for (int i = 0; i < MAX_CONN; i++)
-        pending += S.conn[i].fd >= 0 && !S.conn[i].joined;
+        pending += S.conn[i].fd >= 0 && !S.conn[i].joined && !S.conn[i].spectator;
     for (int k = joined_count() + pending; k < S.nplayers; k++)
         spawn_bot();
 }
@@ -104,6 +106,7 @@ void begin_game(void)
     }
     s->seed = seed;
     rng_seed(&S.card_rng, seed ^ ((uint64_t)now_ms() << 17) ^ 0xC2B2AE3D27D4EB4FULL); /* not derivable by clients */
+    deal_missions();
 
     int k = 0; /* player ids follow join order, which is the order of the conn table */
     for (int i = 0; i < MAX_CONN && k < S.nplayers; i++) {
@@ -119,6 +122,7 @@ void begin_game(void)
     }
     for (int p = 0; p < S.nplayers; p++)
         send_setup(p);
+    spectators_setup();
     if (log_open(S.log_path, s) < 0)
         fprintf(stderr, "[server] warning: cannot write log %s\n", S.log_path);
     printf("[server] game set up: %d players, map %s, seed %016llx, log %s\n", S.nplayers, S.map_path,
@@ -254,6 +258,7 @@ bool reseat_join(int i)
         S.conn[S.by_player[p]].mesh_done = false;
         send_setup(p);
     }
+    spectators_setup(); /* new names in the reseated seats */
     S.mesh_deadline = now_ms() + MESH_TIMEOUT_MS;
     printf("[server] every seat taken; meshing again (epoch %u)\n", (unsigned)S.setup.epoch);
     return true;
@@ -268,8 +273,43 @@ void maybe_start(void)
             return;
     uint8_t b[2] = {COUNTDOWN_MS >> 8, COUNTDOWN_MS & 0xff};
     broadcast(MSG_START, b, sizeof b);
+    to_spectators(MSG_START, b, sizeof b);
+    for (int p = 0; p < S.nplayers; p++)
+        send_mission(p);
     printf("[server] everyone meshed; match starts in %d ms\n", COUNTDOWN_MS);
     set_state(S_RUNNING);
+}
+
+/* Run the command log through the rules up to `tick` (whole records only), as zh-replay would.
+ * False when the history is broken or a tick before `tick` lacks someone's commands. */
+bool replay_log(int32_t tick, World *w)
+{
+    CmdLog *log = cmdlog_new(S.nplayers, S.params.match_ticks, S.params.cmd_delay);
+    if (!log || S.hist_broken) {
+        cmdlog_free(log);
+        return false;
+    }
+    for (size_t off = 0; off < S.hist_len;) {
+        uint32_t t;
+        uint8_t pl;
+        const uint8_t *pay;
+        uint16_t plen;
+        int used = proto_decode_log_rec(S.hist + off, S.hist_len - off, &t, &pl, &pay, &plen);
+        if (used < 0)
+            break;
+        cmdlog_add_record(log, t, pl, pay, plen);
+        off += (size_t)used;
+    }
+    static TickInput in;
+    Events ev;
+    engine_init(w, &S.map, &S.params, S.setup.seed);
+    bool ok = true;
+    for (int32_t t = 0; t < tick && ok; t++) {
+        ok = cmdlog_input(log, w, t, &in) < 0;
+        engine_step(w, &S.map, &S.params, &in, &ev);
+    }
+    cmdlog_free(log);
+    return ok;
 }
 
 /* ---------- resync (5.8, P1) ----------
@@ -296,36 +336,9 @@ static uint64_t judge(uint32_t tick, int slot)
     }
     if (votes > 0 && !ties)
         return best;
-    /* no majority: replay the log (whole records only; S.hist is the same data as the .zhlog) */
-    CmdLog *log = cmdlog_new(S.nplayers, S.params.match_ticks, S.params.cmd_delay);
-    if (!log || S.hist_broken) {
-        cmdlog_free(log);
-        return 0;
-    }
-    for (size_t off = 0; off < S.hist_len;) {
-        uint32_t t;
-        uint8_t pl;
-        const uint8_t *pay;
-        uint16_t plen;
-        int used = proto_decode_log_rec(S.hist + off, S.hist_len - off, &t, &pl, &pay, &plen);
-        if (used < 0)
-            break;
-        cmdlog_add_record(log, t, pl, pay, plen);
-        off += (size_t)used;
-    }
+    /* no majority: replay the log (S.hist is the same data as the .zhlog) */
     static World w;
-    static TickInput in;
-    Events ev;
-    engine_init(&w, &S.map, &S.params, S.setup.seed);
-    uint64_t fp = 0;
-    bool ok = true;
-    for (int32_t t = 0; t < (int32_t)tick && ok; t++) {
-        ok = cmdlog_input(log, &w, t, &in) < 0;
-        engine_step(&w, &S.map, &S.params, &in, &ev);
-    }
-    if (ok)
-        fp = world_fingerprint(&w);
-    cmdlog_free(log);
+    uint64_t fp = replay_log((int32_t)tick, &w) ? world_fingerprint(&w) : 0;
     printf("[server] no majority at tick %u; replaying the command log says %016llx\n", tick, (unsigned long long)fp);
     return fp;
 }
@@ -434,8 +447,10 @@ void maybe_end(void)
     }
     printf("[server] all %d online players finished; final fingerprints %s (%016llx)\n", reported,
            agree ? "AGREE" : "DISAGREE", (unsigned long long)ref);
+    end_missions();
     uint8_t ok = agree ? 1 : 0;
     broadcast(MSG_END, &ok, 1);
+    to_spectators(MSG_END, &ok, 1);
     S.exit_code = agree ? 0 : 2;
     set_state(S_ENDED);
     S.quit = true;

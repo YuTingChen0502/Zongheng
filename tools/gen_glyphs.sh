@@ -4,7 +4,7 @@
 # changing interface text: sh tools/gen_glyphs.sh
 set -e
 cd "$(dirname "$0")/.."
-python3 - src/ui/gui/*.c src/client/*.c src/ui/playback.c > src/ui/gui/glyphs.h <<'PY'
+python3 - src/ui/gui/*.c src/client/*.c src/ui/playback.c src/core/mission.c tools/replay.c > src/ui/gui/glyphs.h <<'PY'
 import sys
 chars = set()
 for path in sys.argv[1:]:

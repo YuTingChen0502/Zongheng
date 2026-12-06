@@ -72,7 +72,7 @@ void conn_close(int i, const char *why)
     if (c->fd < 0)
         return;
     printf("[server] %s (%s) disconnected: %s\n", c->name[0] ? c->name : "?",
-           c->player >= 0 ? "player" : "lobby", why);
+           c->player >= 0 ? "player" : c->spectator ? "spectator" : "lobby", why);
     close(c->fd);
     free(c->rd);
     c->fd = -1;
@@ -132,6 +132,7 @@ void record(uint32_t tick, int player, const uint8_t *data, uint16_t len)
         if (i >= 0 && S.conn[i].fd >= 0 && tick < S.fwd_below[k])
             send_to(i, MSG_CMD_LOG, one, (uint16_t)n);
     }
+    to_spectators(MSG_CMD_LOG, one, (uint16_t)n);
 }
 
 
@@ -180,8 +181,16 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
         on_inventory(c, p, len);
         return;
 
+    case MSG_SPECTATE:
+        on_spectate(i, p, len);
+        return;
+
     case MSG_JOIN: {
         JoinMsg j;
+        if (c->spectator) {
+            anomaly(c, type);
+            return;
+        }
         bool reseat = S.state == S_MESHING && S.reseating;
         if ((S.state != S_WAIT_PLAYERS && S.state != S_RUNNING && !reseat) || c->joined) {
             fprintf(stderr, "[server] join refused in state %s\n", state_name[S.state]);
@@ -421,7 +430,7 @@ static void usage(const char *argv0)
     fprintf(stderr,
             "usage: %s [-p port] [-n players] [-m map] [-o log] [-t match_ticks] [--standard]\n"
             "          [--autostart] [--client path] [--test-drop-bot N:TICK] [--test-no-mesh-bot N]\n"
-            "          [--test-cut-bot N:TICK] [--test-corrupt-bot N:TICK]\n"
+            "          [--test-cut-bot N:TICK] [--test-corrupt-bot N:TICK] [--test-voice-bots]\n"
             "  -n          seats in the match (default 4)\n"
             "  -m          map file (default maps/short<n>.txt, or maps/std<n>.txt with --standard)\n"
             "  -t          end the match after this many ticks (default: preset length)\n"
@@ -430,6 +439,7 @@ static void usage(const char *argv0)
             "  --test-no-mesh-bot N    bot N never links with its peers (mesh timeout test)\n"
             "  --test-cut-bot N:TICK   bot N cuts its link to one peer at TICK, for good (backup relay test)\n"
             "  --test-corrupt-bot N:TICK  bot N's world goes wrong at TICK (resync test)\n"
+            "  --test-voice-bots       every bot turns its microphone on on its first secret line (voice test)\n"
             "  stdin: 'start' fills the remaining seats with bots\n",
             argv0);
 }
@@ -454,6 +464,7 @@ int main(int argc, char **argv)
         {"test-no-mesh-bot", required_argument, NULL, 'M'},
         {"test-cut-bot", required_argument, NULL, 'X'},
         {"test-corrupt-bot", required_argument, NULL, 'K'},
+        {"test-voice-bots", no_argument, NULL, 'V'},
         {"help", no_argument, NULL, 'h'},
         {0, 0, 0, 0},
     };
@@ -469,6 +480,7 @@ int main(int argc, char **argv)
         case 'A': S.autostart = true; break;
         case 'C': S.client_path = optarg; break;
         case 'M': S.test_no_mesh_bot = atoi(optarg); break;
+        case 'V': S.test_voice_bots = true; break;
         case 'K':
             if (sscanf(optarg, "%d:%u", &S.test_corrupt_bot, &S.test_corrupt_tick) != 2) {
                 usage(argv[0]);

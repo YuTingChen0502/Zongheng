@@ -357,9 +357,10 @@ void *tick_main(void *arg)
     int len = proto_encode_tick_fp(buf, sizeof buf, (uint32_t)G.cur_tick, fp);
     send_server(MSG_RESULT, buf, (uint16_t)len);
     pthread_mutex_lock(&G.mx);
-    say("finished at tick %d, fingerprint %016llx, score %lld.%02lld, fights %d joins %d defects %d lines %d cards %d intel %d", G.cur_tick,
-        (unsigned long long)fp, (long long)(G.world.score[G.me] / CENTI), (long long)(G.world.score[G.me] % CENTI),
-        G.stat_fights, G.stat_joins, G.stat_defects, G.stat_lines, G.stat_cards, G.stat_intel);
+    say("finished at tick %d, fingerprint %016llx, score %lld.%02lld, fights %d joins %d defects %d lines %d cards %d intel %d voice %d/%d",
+        G.cur_tick, (unsigned long long)fp, (long long)(G.world.score[G.me] / CENTI),
+        (long long)(G.world.score[G.me] % CENTI), G.stat_fights, G.stat_joins, G.stat_defects, G.stat_lines,
+        G.stat_cards, G.stat_intel, G.voice_sent, G.voice_heard);
     set_state(C_ENDED);
     G.tick_done = true;
     G.done_at = now_ms();

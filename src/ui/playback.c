@@ -36,6 +36,9 @@ struct Playback {
     UiEvent ring[UI_EV_RING];
     uint32_t ev_seq, ev_epoch;
     UiStats stats;
+    bool live;                       /* zh-replay --watch: the log is still growing */
+    bool missions_known;
+    Mission missions[MAX_P];
 };
 
 Playback *pb_new(const Map *m, const Params *p, uint64_t seed, int nplayers)
@@ -103,7 +106,23 @@ int pb_record(Playback *pb, int32_t t, const TickInput *in)
     return 0;
 }
 
+void pb_set_missions(Playback *pb, const Mission *ms, int n)
+{
+    for (int k = 0; k < MAX_P; k++)
+        pb->missions[k] = k < n ? ms[k] : (Mission){0, 0};
+    pb->missions_known = true;
+}
+
+void pb_set_live(Playback *pb, bool live) { pb->live = live; }
+
 /* ---------- running it ---------- */
+
+/* Live: is every input of the next tick in? */
+static bool input_ready(Playback *pb)
+{
+    static TickInput in;
+    return cmdlog_input(pb->hist, &pb->world, pb->world.tick, &in) < 0;
+}
 
 /* The input of tick t, built exactly the way client.c builds it in tick_main (common/cmdlog). */
 static void tick_input(Playback *pb, int32_t t, TickInput *in)
@@ -229,10 +248,13 @@ static void seek_now(Playback *pb, int32_t to)
     }
     while (pb->world.tick < to) {
         int32_t t = pb->world.tick;
+        if (pb->live && !input_ready(pb))
+            break; /* a spectator is as far as the server's log: wait for more */
         pb_step(pb, &ev);
-        if (to - t <= UI_LOG_LINES)
+        /* live, every tick is news; a jump shows only its last ticks */
+        if (pb->live || to - t <= UI_LOG_LINES)
             log_events(pb, &ev, t);
-        if (to - t <= RING_NEAR)
+        if (pb->live || to - t <= RING_NEAR)
             ui_ring_push(pb->ring, &pb->ev_seq, &ev, t);
     }
 }
@@ -265,6 +287,9 @@ void pb_snapshot(Playback *pb, UiSnapshot *s)
         seek_now(pb, pb->seek_to);
         pb->seek_to = -1;
         pb->carry_ms = 0;
+    } else if (pb->live && !pb->paused) {
+        seek_now(pb, pb->ticks); /* as far as the log goes: the players' pace */
+        pb->carry_ms = 0;
     } else if (!pb->paused && pb->world.tick < pb->ticks) {
         pb->carry_ms += dt * speeds_x4[pb->speed] / 4;
         int32_t n = (int32_t)(pb->carry_ms / TICK_MS);
@@ -292,9 +317,13 @@ void pb_snapshot(Playback *pb, UiSnapshot *s)
         snprintf(speed, sizeof speed, "%dx", x4 / 4);
     char who[24];
     snprintf(who, sizeof who, pb->fog ? "%c 的視角" : "全知（焦點 %c）", 'A' + pb->focus);
-    snprintf(s->replay_status, sizeof s->replay_status, " 重播 第 %d/%d 拍 | %s %s | %s | 指紋 %016" PRIx64 " ",
-             pb->world.tick, pb->ticks, pb->paused ? "暫停" : "播放", speed, who, world_fingerprint(&pb->world));
-    memcpy(s->log, pb->hist, sizeof s->log);
+    if (pb->live)
+        snprintf(s->replay_status, sizeof s->replay_status, " 觀戰 第 %d/%d 拍 | %s | %s | 指紋 %016" PRIx64 " ",
+                 pb->world.tick, pb->ticks, pb->paused ? "暫停（空白繼續）" : "即時", who, world_fingerprint(&pb->world));
+    else
+        snprintf(s->replay_status, sizeof s->replay_status, " 重播 第 %d/%d 拍 | %s %s | %s | 指紋 %016" PRIx64 " ",
+                 pb->world.tick, pb->ticks, pb->paused ? "暫停" : "播放", speed, who, world_fingerprint(&pb->world));
+    memcpy(s->log, pb->log, sizeof s->log); /* was pb->hist: the log panel showed garbage */
     memcpy(s->tone, pb->tone, sizeof s->tone);
     s->nlog = pb->nlog;
     memcpy(s->ev, pb->ring, sizeof s->ev);
@@ -308,6 +337,12 @@ void pb_snapshot(Playback *pb, UiSnapshot *s)
     s->replay_ticks = pb->ticks;
     s->replay_paused = pb->paused;
     s->replay_speed_x4 = x4;
+    s->spectator = pb->live;
+    s->missions_known = pb->missions_known && pb->world.tick >= pb->ticks;
+    for (int k = 0; k < pb->nplayers; k++) {
+        s->missions[k] = pb->missions[k];
+        s->mission_done[k] = s->missions_known && mission_done(&pb->world, &pb->map, pb->nplayers, k, &pb->missions[k]);
+    }
 }
 
 /* ---------- event ring and statistics ---------- */

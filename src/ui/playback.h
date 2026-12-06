@@ -40,6 +40,12 @@ int pb_add_record(Playback *pb, uint32_t tick, uint8_t player, const uint8_t *pa
 /* Keep the exact input a client fed to engine_step() for tick t. Returns 0 or -1 when out of memory. */
 int pb_record(Playback *pb, int32_t t, const TickInput *in);
 
+/* Everyone's secret missions (R1.6), shown on the final screen once the playback reaches the end. */
+void pb_set_missions(Playback *pb, const Mission *ms, int n);
+/* Live (zh-replay --watch): records keep arriving. Play runs only as far as every input is in,
+ * and the status bar says so. */
+void pb_set_live(Playback *pb, bool live);
+
 /* Headless use */
 void pb_restart(Playback *pb);
 void pb_step(Playback *pb, Events *ev);

@@ -26,6 +26,7 @@
 #include "buf.h"
 #include "engine.h" /* engine_commit only: the server never steps the game */
 #include "frame.h"
+#include "mission.h"
 #include "net.h"
 #include "params.h"
 #include "proto.h"
@@ -64,6 +65,7 @@ typedef struct {
     bool reported;
     uint32_t result_tick;
     uint64_t result_fp;
+    bool spectator;         /* MSG_SPECTATE: watches only, never a player (5.12) */
 } Conn;
 
 /* A depart as seen in a player's command copy: enough to check a later destination delivery (5.5). */
@@ -147,6 +149,8 @@ typedef struct {
     uint32_t test_cut_tick;
     int test_corrupt_bot;   /* test hook: bot number whose world goes wrong at test_corrupt_tick, 0 = none */
     uint32_t test_corrupt_tick;
+    bool test_voice_bots;   /* test hook: every bot passes --test-voice */
+    Mission mission[MAX_P]; /* secret missions (R1.6): dealt by us, told to each player alone */
 } Server;
 
 extern Server S; /* the match state: only the connection thread (main.c) changes it */
@@ -177,6 +181,15 @@ void refuse(int i, const char *why);
 void check_fingerprints(uint32_t tick);
 void maybe_end(void);
 void on_world_dump(int k, const uint8_t *p, uint16_t len);
+bool replay_log(int32_t tick, World *w);
+
+/* spectate.c */
+void deal_missions(void);
+void send_mission(int p);
+void end_missions(void);
+void to_spectators(uint8_t type, const void *p, uint16_t len);
+void spectators_setup(void);
+void on_spectate(int i, const uint8_t *p, uint16_t len);
 
 /* intel.c */
 uint32_t server_tick(void); /* roughly the tick the match is at */

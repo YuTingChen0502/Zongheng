@@ -24,6 +24,7 @@
 #include "cmdlog.h"
 #include "engine.h"
 #include "frame.h"
+#include "mission.h"
 #include "net.h"
 #include "params.h"
 #include "playback.h"
@@ -36,6 +37,8 @@
 #define END_WAIT_MS 3000
 #define REDIAL_MS 2000       /* while meshing, try the peers we still miss again this often */
 #define PING_MS 1000         /* latency probes to every peer and the server (5.12 status bar) */
+#define VOICE_CHUNK 800       /* bytes of audio per MSG_VOICE: 0.1 s at 8 kHz mu-law */
+#define VOICE_IDLE_MS 2000    /* stop the player after this long without voice */
 #define SERVER MAX_P         /* index of the server in send_mx[] */
 
 typedef enum { C_CONNECTING, C_WAIT_SETUP, C_MESHING, C_READY, C_RUNNING, C_ENDED } CState;
@@ -152,6 +155,20 @@ typedef struct {
     int32_t copy_until[MAX_P]; /* our line with this player is tapped: copy it to the server until then */
     int stat_cards, stat_intel; /* cards used; watch results and tapped lines received */
 
+    /* secret missions (R1.6, P1) */
+    Mission mission;             /* ours, MISSION_NONE until the server tells us */
+    Mission missions[MAX_P];     /* everyone's, revealed at the end */
+    bool missions_known;
+
+    /* voice line (R6.4, P1, experimental; extras.c) */
+    pid_t voice_rec_pid, voice_play_pid; /* -1 when not running */
+    int voice_rec_fd, voice_play_fd;
+    int voice_to;                /* who our microphone goes to */
+    uint16_t voice_seq;
+    int64_t voice_last;          /* last voice frame played */
+    int voice_sent, voice_heard; /* bytes, for the itest summary */
+    bool test_voice, voice_tried; /* test hook: start the microphone on the first line */
+
     /* interface */
     bool ui;
     int waiting_on;
@@ -221,6 +238,15 @@ void *net_main(void *arg);
 /* rejoin.c */
 void on_rejoin(const uint8_t *p, uint16_t len);
 void on_cmd_log(const uint8_t *p, uint16_t len);
+
+/* extras.c */
+void on_mission(const uint8_t *p, uint16_t len);
+void on_missions(const uint8_t *p, uint16_t len);
+bool voice_toggle(void);
+void voice_read(void);
+void on_voice(int from, const uint8_t *p, uint16_t len);
+void voice_tick(void);
+void voice_stop_all(void);
 
 /* resync.c */
 void resync_keep(int32_t tick);
