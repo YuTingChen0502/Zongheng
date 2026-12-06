@@ -143,6 +143,15 @@ void on_intel(uint8_t type, const uint8_t *p, uint16_t len)
         log_line(TONE_GOOD, line);
         break;
     case MSG_WATCH_NOTICE: {
+        if (m.role == 1) { /* our own watch, from before we dropped (rejoin): show it again */
+            int w = 0;
+            for (int i = 0; i < 4; i++)
+                if (G.mywatch[i].until < G.mywatch[w].until)
+                    w = i;
+            G.mywatch[w].regions = m.regions;
+            G.mywatch[w].until = (int32_t)m.until;
+            break;
+        }
         int slot = 0;
         for (int i = 0; i < 16; i++)
             if (G.notice[i].until < G.notice[slot].until)

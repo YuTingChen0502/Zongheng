@@ -372,6 +372,8 @@ static void draw_netbar(void)
             continue;
         if (snap.rtt[k] >= 0)
             at += snprintf(lat + at, sizeof lat - (size_t)at, " %c%d", pletter(k), snap.rtt[k]);
+        else if ((snap.relayed >> k) & 1) /* no direct link: the server relays (5.7) */
+            at += snprintf(lat + at, sizeof lat - (size_t)at, " %c轉", pletter(k));
         else
             at += snprintf(lat + at, sizeof lat - (size_t)at, " %c-", pletter(k));
     }

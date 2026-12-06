@@ -55,6 +55,7 @@ typedef struct {
     int peers_up;              /* direct peer connections currently open */
     int rtt[MAX_P];            /* round trip to each peer in ms, -1 if unknown (5.12 status bar) */
     int server_rtt;            /* round trip to the server in ms, -1 if unknown */
+    uint32_t relayed;          /* bit k: player k's commands reach us through the server (backup relay, 5.7) */
     int64_t countdown_ms;      /* until tick 0, while the match is about to start */
     char log[UI_LOG_LINES][UI_LOG_LEN];
     int tone[UI_LOG_LINES];

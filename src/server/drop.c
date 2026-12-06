@@ -13,6 +13,49 @@ bool ring_put(CmdRing *r, uint32_t tick, const Cmd *cmds, uint8_t n)
     return true;
 }
 
+/* ---------- backup relay (5.7, P1) ----------
+ * Only one link is down: a waits for x, but x still talks to us. The server has every tick of x's
+ * commands (the copies), so it forwards them to a until the match ends. This is the only time
+ * tick commands go through the server, and only for that pair. */
+
+static void relay_one(int a, int x, uint32_t tick, const Cmd *cmds, uint8_t n)
+{
+    uint8_t buf[1100];
+    buf[0] = (uint8_t)x;
+    int len = proto_encode_tick(buf + 1, sizeof buf - 1, tick, cmds, n);
+    if (len > 0 && S.by_player[a] >= 0)
+        send_to(S.by_player[a], MSG_RELAY, buf, (uint16_t)(len + 1));
+}
+
+void relay_start(int a, int x, uint32_t from_tick)
+{
+    bool fresh = !((S.relay[a] >> x) & 1);
+    S.relay[a] |= 1u << x;
+    int sent = 0;
+    for (int s = 0; s < RING; s++) /* what a is missing already: everything we hold from its stuck tick on */
+        if (S.copies[x].have[s] && S.copies[x].tick[s] >= from_tick) {
+            relay_one(a, x, S.copies[x].tick[s], S.copies[x].cmd[s], S.copies[x].ncmd[s]);
+            sent++;
+        }
+    if (fresh)
+        printf("[server] backup relay: player %d lost its link to player %d, who is still here; relaying "
+               "player %d's commands to player %d (%d tick(s) at once)\n", a, x, x, a, sent);
+}
+
+/* A new command copy from x: on to everyone who relies on the relay for x. */
+void relay_copy(int x, const uint8_t *payload, uint16_t len)
+{
+    for (int a = 0; a < S.nplayers; a++)
+        if ((S.relay[a] >> x) & 1 && S.by_player[a] >= 0 && S.conn[S.by_player[a]].fd >= 0 && counted(a)) {
+            uint8_t buf[1100];
+            if (len + 1u > sizeof buf)
+                return;
+            buf[0] = (uint8_t)x;
+            memcpy(buf + 1, payload, len);
+            send_to(S.by_player[a], MSG_RELAY, buf, (uint16_t)(len + 1));
+        }
+}
+
 /* ---------- disconnect handling (5.7) ---------- */
 
 static void start_next_drop(void);
