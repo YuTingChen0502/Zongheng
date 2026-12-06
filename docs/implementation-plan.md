@@ -1,6 +1,6 @@
 # 縱橫｜實作準備盤點與實作層架構（草案）
 
-2026-11-13（同日改為 C）· 依據《縱橫｜內部設計文件》Oct 19 版。本文件不改規則；文中提議的規則或參數補充，列在第 6 節，確認後依修改原則寫進設計文件的參數表與改動紀錄。
+2026-11-13（同日改為 C）· 依據《縱橫｜內部設計文件》Oct 19 版（2026-12-06 起改為 [design.md](design.md)；D17 已定案同步推進，本文提到「兩版共用」的部分只是當時的理由）。本文件不改規則；文中提議的規則或參數補充，列在第 6 節，確認後依修改原則寫進設計文件的參數表與改動紀錄。
 
 ---
 
@@ -44,6 +44,8 @@
 ## 3. 實作層架構
 
 ### 3.1 目錄與模組
+
+> 2026-12-06 起改成 `src/core`、`src/net`、`src/server`、`src/client`、`src/ui`、`tests/unit`、`tests/integration`，目前的目錄見 README 的 Layout。下面是 11/13 的原始草案。
 
 ```
 common/
@@ -134,14 +136,14 @@ typedef struct { int32_t tick; Region r[MAX_R]; Alliance al[MAX_P]; March m[MAX_
 
 這幾條是為了之後的功能（重連、觀戰、多房間、raylib、LLM 玩家、server 轉送）不用重寫而留的接縫。依據是[架構模組化與擴充性評估](https://claude.ai/artifact/CJfwCxu6t7mzkDRvmATYwq)。
 
-已經寫進 `common/`：
+已經寫進 `common/`（2026-12-06 起是 `src/core/`、`src/net/`）：
 
 | 接縫 | 在哪裡 | 用途 |
 |---|---|---|
 | 指紋涵蓋聯手、亂數狀態、離線、物件計時、行軍倒戈 | `world_fingerprint` | 分岔在發生的那一拍就被對帳抓到 |
 | 鄰居上限 `MAX_ADJ 8`＋地圖檔 `edge a b` | `map.h`、`map_add_edge` | 非格子地圖、地圖編輯器 |
 | 指令驗證 `engine_cmd_valid` | `engine_step` 開頭先過濾，丟掉的發 `EV_INVALID_CMD` | 亂寫的電腦玩家或改過的程式不會讓大家分岔或當掉 |
-| 重連（P1，已完成）：`TickInput.went_online`、`common/cmdlog`、`MSG_REJOIN`／`MSG_CMD_LOG`（64 KB 分段） | 引擎、server、client | 離線玩家用同名重開程式，追完指令紀錄後從 server 宣告的那拍回到對局 |
+| 重連（P1，已完成）：`TickInput.went_online`、`src/core/cmdlog`、`MSG_REJOIN`／`MSG_CMD_LOG`（64 KB 分段） | 引擎、server、client | 離線玩家用同名重開程式，追完指令紀錄後從 server 宣告的那拍回到對局 |
 
 協定版本 `PROTO_VERSION` 在 PR #2 的 `JoinMsg` 裡（server 拒絕版本不同的加入）；改了線上格式**或引擎行為**都要加一。之後可再補 build id（git commit），版本相同但程式不同時至少寫進紀錄。
 
@@ -154,6 +156,8 @@ typedef struct { int32_t tick; Region r[MAX_R]; Alliance al[MAX_P]; March m[MAX_
 5. **每台保留自己最近 64 拍送出的指令**（環狀緩衝），5.7 的指令詢問和 P1 備援轉送都用它。
 
 紀錄檔開頭（3.6）也要存 `PROTO_VERSION`、完整參數與**地圖內容**（不是檔名），舊紀錄才重播得出來。
+
+**圖形介面（raylib，`make gui`）** 用的是同一條 `ui.h` 接縫：`src/ui/gui/` 實作 `ui_run()`，只讀快照、只呼叫 `ui_*`。為它在 `UiSnapshot` 加了幾個欄位（ncurses 不用，引擎與線上格式都沒變）：最近事件的環狀緩衝（動畫和音效）、整局統計與分數取樣（結算畫面）、自己行軍的目的地、登入與連線狀態。重播的核心從 `tools/replay.c` 抽成 `src/ui/playback.c`，紀錄檔重播和玩家程式「觀看本局重播」（用自己跑過的每拍 `TickInput`，不需要 server 的紀錄檔）共用。
 
 ---
 

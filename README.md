@@ -1,37 +1,45 @@
 # 縱橫 Zongheng
 
-網路程式設計期末專題第 12 組：即時外交策略遊戲，4–8 人、一局 15 分鐘。
+網路程式設計期末專題第 12 組：即時外交策略遊戲，4–8 人；驗收用 5 分鐘縮短版（`zh-server --standard` 是 15 分鐘標準版）。
 
-設計依據是組內的《縱橫｜內部設計文件》；實作層的約定與 11/19 前的計畫在 [docs/implementation-plan.md](docs/implementation-plan.md)。
+- 設計依據（規則、架構、決策、改動紀錄）：[docs/design.md](docs/design.md)。架構是 P2P lockstep：玩家之間 mesh 傳指令和密線，server 負責配對、對帳、斷線仲裁、指令紀錄、情報卡與重連。
+- 實作層的約定（資料結構、指令編碼、擴充接縫）：[docs/implementation-plan.md](docs/implementation-plan.md)。
 
 ## Build
 
-Needs a C11 compiler and make (Linux or macOS). ncurses will be needed once the client lands.
+Needs a C11 compiler and make (Linux or macOS), and ncurses for the terminal client. The graphical
+client needs raylib as well (see below).
 
 ```sh
-make          # build/libzh.a + tests
+make          # build/libzh.a, server, clients, tests, and the raylib GUI if raylib is installed
 make test     # run unit tests (AddressSanitizer + UBSan on by default)
 make itest    # server + 2/4/8 bot clients play short lockstep matches over TCP, plus disconnect cases,
-              # and every match is replayed from its log to the same fingerprint (~5 min)
+              # rejoin cases, and every match is replayed from its log to the same fingerprint (~13 min)
 make SAN=     # build without sanitizers
+make gui      # build/zh-gui and build/zh-replay-gui (raylib; `make` builds them too when raylib is found)
 ```
 
 ## Layout
 
-| Path | What |
-|---|---|
-| `common/frame.*` | message framing: 1-byte type + 2-byte length; reassembles partial reads (5.1) |
-| `common/proto.*` | message type ids (5.9) and tick-command encoding (5.3) |
-| `common/engine.*` | rules engine R1–R7, pure and deterministic; the contract between network and rules |
-| `common/map.*` | grid maps and adjacency; maps live in `maps/` |
-| `common/params.*` | parameter table, converted from seconds to ticks |
-| `common/rng.*` | shared-seed PRNG (splitmix64) |
-| `tests/` | unit tests; every conflict scenario in design doc 5.13 should end up here |
+```
+src/
+  core/      rules engine and its pure helpers: no sockets, no clock, no threads
+             engine (R1-R7), map, params (seconds -> ticks), rng (splitmix64), sha256, cmdlog
+  net/       frame (1-byte type + 2-byte length, reassembles partial reads), proto (5.3, 5.9), net (sockets), buf
+  server/    zh-server: main (connection thread, 5.10 dispatch), lobby, drop (5.7), rejoin, intel,
+             log_writer (log thread), timer (timer thread); shared server.h
+  client/    zh-client / zh-gui: main, net_thread, tick_thread, bot, intel, rejoin, ui_bridge; shared client.h
+  ui/        ui.h (the interface seam), playback (replay core), curses/ (terminal), gui/ (raylib)
+tools/       replay.c (zh-replay), gen_glyphs.sh
+tests/
+  unit/      one test_*.c per module; the 5.13 conflict scenarios live here
+  integration/itest.sh   real server + bots over TCP: drops, rejoins, every log replayed to the same fingerprint
+maps/        map files
+docs/        design.md (the design doc), implementation-plan.md, plans/
+```
 
-| `server/server.c` | lobby → meshing → running → ended; heartbeats, fingerprint check, command log thread, bots via fork+exec |
-| `client/client.c` | network thread (select) + tick thread; peer mesh (lower id dials higher), lockstep |
-| `tools/replay.c` | replay a command log through the engine, in the ncurses interface or headless (5.12) |
-| `tests/itest.sh` | integration test: server fills every seat with bots, all must end on the same fingerprint |
+`src/core` and `src/net` build into `build/libzh.a`; every program links it. Only `src/core` decides
+what happens in the game, and it must stay deterministic (see the ground rules at the end).
 
 ### Try it by hand
 
@@ -74,7 +82,39 @@ and tapped lines go through the server (the only thing it relays); the World nev
 them, so lockstep and replay are unaffected. The server checks each use against the kinds it
 dealt and each watched destination against the march's own commitment.
 
-| `client/ui.h`, `client/ui_curses.c` | the interface seam (snapshot in, commands out) and the ncurses screen |
+
+### Graphical client (raylib)
+
+```sh
+brew install raylib            # macOS; needs raylib 5.5 or newer (on Linux build it from source if the distro is older)
+make gui
+build/zh-server -n 4           # then type `start`
+build/zh-gui                   # login form: name and server address
+build/zh-gui --name alice --server 127.0.0.1:7700   # or connect straight away
+build/zh-replay-gui game.zhlog # watch a recorded match in a window
+```
+
+Everything the terminal keys do works the same (arrows/`hjkl`, `Enter`, `1`-`9`, `Esc`, `f a d p c m w e`, `q`),
+plus the mouse:
+
+| Mouse | What |
+|---|---|
+| left-click your stack, then a neighbour | send it; the `−`/`+`/全部 chooser under the stack or the wheel sets how many |
+| right-click a region | its actions: send, 交火, 聯手, 監視 |
+| side panel buttons | 聯手 / 倒戈 / 允許 / 密線 / 傳話 / 交火 / 監視 / 監聽; player pickers for 允許, 密線, 監聽 |
+| hand cards | click 監視 to watch the cursor region, 監聽 to choose two players |
+| hover | region details, march destination and arrival time, full log lines |
+
+`S` toggles sound (all effects are synthesized at start-up; no audio files). When the match ends the
+results screen shows the podium, a score-over-time chart and per-player statistics; **觀看本局重播**
+plays the match again inside the window from the client's own record (no server log needed), with
+pause, speed, stepping, a draggable timeline and the spectator/player view toggle.
+
+Fonts: the window looks for a CJK system font (PingFang, STHeiti, Arial Unicode on macOS; Noto Sans CJK,
+WenQuanYi on Linux). Use `--font FILE` (or `ZH_FONT`) for another one. Typing Chinese in the 傳話 box
+depends on the input method: raylib (GLFW) has no IME composition, so use the quick-phrase chips or paste
+(⌘V / Ctrl+V). `--autoplay` lets the built-in bot play while the window shows the match (demos).
+After changing interface text, `sh tools/gen_glyphs.sh` refreshes the font's preloaded characters.
 
 ### Disconnects (5.7)
 
@@ -119,7 +159,7 @@ Watching: space pauses, `+`/`-` change speed (0.25x to 16x), `,`/`.` step one ti
 and Tab picks the player. The bottom bar shows the tick and the running fingerprint, so you can
 compare it with what a client printed when chasing a desync.
 
-Coming next: P1 items (backup relay, spectators).
+Not done yet: mesh timeout (5.6 step 7), per-player latency in the status bar, and the P1 backup relay and spectator (see [docs/design.md §11](docs/design.md)).
 
 ## Extension seams
 

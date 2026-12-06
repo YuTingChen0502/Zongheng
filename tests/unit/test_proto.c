@@ -126,24 +126,24 @@ int main(void)
             im.nonce[i] = (uint8_t)(i * 7);
         uint8_t ib[64];
         for (size_t t = 0; t < sizeof types; t++) {
-            int n = proto_encode_intel(ib, sizeof ib, types[t], &im);
-            CHECK(n > 0 && proto_decode_intel(ib, (size_t)n, types[t], &back) == 0);
-            for (int cut = 0; cut < n; cut++)
+            int ilen = proto_encode_intel(ib, sizeof ib, types[t], &im);
+            CHECK(ilen > 0 && proto_decode_intel(ib, (size_t)ilen, types[t], &back) == 0);
+            for (int cut = 0; cut < ilen; cut++)
                 CHECK(proto_decode_intel(ib, (size_t)cut, types[t], &back) == -1);
         }
-        int n = proto_encode_intel(ib, sizeof ib, MSG_WATCH_NOTICE, &im);
-        CHECK(proto_decode_intel(ib, (size_t)n, MSG_WATCH_NOTICE, &back) == 0 && back.regions == im.regions &&
+        int wn = proto_encode_intel(ib, sizeof ib, MSG_WATCH_NOTICE, &im);
+        CHECK(proto_decode_intel(ib, (size_t)wn, MSG_WATCH_NOTICE, &back) == 0 && back.regions == im.regions &&
               back.until == 99999);
-        n = proto_encode_intel(ib, sizeof ib, MSG_DEST_DELIVER, &im);
-        CHECK(proto_decode_intel(ib, (size_t)n, MSG_DEST_DELIVER, &back) == 0 && back.id == 777 && back.dest == 42 &&
+        wn = proto_encode_intel(ib, sizeof ib, MSG_DEST_DELIVER, &im);
+        CHECK(proto_decode_intel(ib, (size_t)wn, MSG_DEST_DELIVER, &back) == 0 && back.id == 777 && back.dest == 42 &&
               memcmp(back.nonce, im.nonce, NONCE_LEN) == 0);
         im.kind = 9; /* unknown card kind */
-        n = proto_encode_intel(ib, sizeof ib, MSG_CARD_KIND, &im);
-        CHECK(proto_decode_intel(ib, (size_t)n, MSG_CARD_KIND, &back) == -1);
+        wn = proto_encode_intel(ib, sizeof ib, MSG_CARD_KIND, &im);
+        CHECK(proto_decode_intel(ib, (size_t)wn, MSG_CARD_KIND, &back) == -1);
         char tt[LINE_TEXT_MAX + 1];
         uint8_t ta, tb;
-        n = proto_encode_tap_text(ib, sizeof ib, 1, 2, "一起打 c4");
-        CHECK(n > 0 && proto_decode_tap_text(ib, (size_t)n, &ta, &tb, tt, sizeof tt) == 0 && ta == 1 && tb == 2 &&
+        wn = proto_encode_tap_text(ib, sizeof ib, 1, 2, "一起打 c4");
+        CHECK(wn > 0 && proto_decode_tap_text(ib, (size_t)wn, &ta, &tb, tt, sizeof tt) == 0 && ta == 1 && tb == 2 &&
               strcmp(tt, "一起打 c4") == 0);
     }
 

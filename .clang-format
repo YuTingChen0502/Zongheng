@@ -1,0 +1,15 @@
+# Matches the existing code: 4-space indent, braces on the same line except for functions,
+# 120 columns, pointers bound to the name. `make format` applies it.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 120
+BreakBeforeBraces: Linux
+PointerAlignment: Right
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: true
+IndentCaseLabels: false
+SortIncludes: true
+AlignConsecutiveMacros: true
+AlignTrailingComments: true
+SpaceBeforeParens: ControlStatements

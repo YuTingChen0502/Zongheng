@@ -1,0 +1,246 @@
+/* ui_bridge.c - the ui.h side of the client: snapshots out, commands in */
+#include "client.h"
+
+/* ---------- ui.h ---------- */
+
+void ui_snapshot(UiSnapshot *s)
+{
+    pthread_mutex_lock(&G.mx);
+    bool replaying = G.replay_mode;
+    pthread_mutex_unlock(&G.mx);
+    if (replaying) { /* the tick thread is done: the recording belongs to this thread now */
+        pb_snapshot(G.rec, s);
+        s->local_replay = true;
+        return;
+    }
+    memset(s, 0, sizeof *s);
+    pthread_mutex_lock(&G.mx);
+    s->phase = (int)G.state;
+    s->world = G.world;
+    s->map = G.map;
+    s->params = G.params;
+    s->me = G.me;
+    s->n = G.n;
+    for (int k = 0; k < G.n; k++)
+        memcpy(s->name[k], G.setup.name[k], sizeof s->name[k]);
+    s->waiting_on = G.waiting_on;
+    s->desync = G.desync;
+    s->server_alive = G.server_alive;
+    s->peers_up = 0;
+    for (int k = 0; k < G.n; k++)
+        s->peers_up += k != G.me && G.peer_fd[k] >= 0;
+    s->countdown_ms = G.state == C_RUNNING && G.cur_tick == 0 ? G.start_at - now_ms() : 0;
+    s->nhand = G.nhand;
+    memcpy(s->hand, G.hand, sizeof s->hand);
+    uint64_t wr = watched_at(G.cur_tick);
+    s->watch_until = 0;
+    for (int i = 0; i < 4; i++)
+        if (G.mywatch[i].until > G.cur_tick && G.mywatch[i].until > s->watch_until)
+            s->watch_until = G.mywatch[i].until;
+    for (int r = 0; r < MAX_R; r++)
+        s->watched[r] = r < G.map.n && (wr >> r & 1);
+    s->ntap = 0;
+    for (int i = 0; i < 4; i++)
+        if (G.mytap[i].until > G.cur_tick) {
+            s->tap[s->ntap].a = G.mytap[i].a;
+            s->tap[s->ntap].b = G.mytap[i].b;
+            s->tap[s->ntap].until = G.mytap[i].until;
+            s->ntap++;
+        }
+    s->replay = false;
+    s->no_fog = false;
+    memcpy(s->ev, G.ring, sizeof s->ev);
+    s->ev_seq = G.ev_seq;
+    s->ev_epoch = 0;
+    s->stats = G.stats;
+    memset(s->march_dest, -1, sizeof s->march_dest);
+    for (int i = 0; i < MAX_MARCH; i++) {
+        const March *mv = &G.world.march[i];
+        if (!mv->used)
+            continue;
+        if (mv->dest >= 0) {
+            s->march_dest[i] = mv->dest;
+            continue;
+        }
+        /* our own march, or one following our march: we hold its destination (R3.5) */
+        const March *lead = mv->follow >= 0 && mv->follow < MAX_MARCH ? &G.world.march[mv->follow] : mv;
+        if (lead->player != G.me)
+            continue;
+        for (int j = 0; j < MAX_MARCH; j++)
+            if (G.reveal[j].used && G.reveal[j].id == lead->depart_id && G.reveal[j].from == lead->from) {
+                s->march_dest[i] = (int8_t)G.reveal[j].dest;
+                break;
+            }
+    }
+    s->need_login = G.login && !G.net_started;
+    s->connecting = G.connecting;
+    snprintf(s->conn_error, sizeof s->conn_error, "%s", G.conn_error);
+    snprintf(s->def_name, sizeof s->def_name, "%s", G.name);
+    snprintf(s->def_server, sizeof s->def_server, "%s:%u", G.server_host, (unsigned)G.server_port);
+    s->can_replay = G.tick_done && G.rec && !G.rec_failed;
+    s->local_replay = false;
+    s->replay_ticks = G.params.match_ticks;
+    pthread_mutex_unlock(&G.mx);
+
+    pthread_mutex_lock(&G.log_mx);
+    s->nlog = G.nlog;
+    memcpy(s->log, G.log, sizeof s->log);
+    memcpy(s->tone, G.tone, sizeof s->tone);
+    pthread_mutex_unlock(&G.log_mx);
+}
+
+bool ui_queue_move(int from, int count, int dest)
+{
+    pthread_mutex_lock(&G.mx);
+    bool ok = G.state == C_RUNNING && queue_move(from, count, dest);
+    pthread_mutex_unlock(&G.mx);
+    return ok;
+}
+
+void ui_queue_fire(int region)
+{
+    pthread_mutex_lock(&G.mx);
+    if (G.state == C_RUNNING && G.nqueue < MAX_CMDS - 4) {
+        Cmd *c = &G.queue[G.nqueue++];
+        memset(c, 0, sizeof *c);
+        c->op = CMD_FIRE;
+        c->u.fire.region = (uint8_t)region;
+    }
+    pthread_mutex_unlock(&G.mx);
+}
+
+bool ui_queue_join(int region)
+{
+    pthread_mutex_lock(&G.mx);
+    int size, leader = G.state == C_RUNNING ? strongest_other(region, G.me, &size) : NO_PLAYER;
+    if (leader >= 0)
+        queue_join(leader, region);
+    pthread_mutex_unlock(&G.mx);
+    return leader >= 0;
+}
+
+void ui_queue_defect(void)
+{
+    pthread_mutex_lock(&G.mx);
+    if (G.state == C_RUNNING) {
+        Cmd c;
+        memset(&c, 0, sizeof c);
+        c.op = CMD_DEFECT;
+        queue_cmd(&c);
+    }
+    pthread_mutex_unlock(&G.mx);
+}
+
+void ui_toggle_allow(int player)
+{
+    pthread_mutex_lock(&G.mx);
+    if (G.state == C_RUNNING && player >= 0 && player < G.n && player != G.me) {
+        Cmd c;
+        memset(&c, 0, sizeof c);
+        c.op = CMD_ALLOW;
+        c.u.allow.add = (G.world.allow[G.me] >> player) & 1 ? 0 : 1;
+        c.u.allow.player = (uint8_t)player;
+        queue_cmd(&c);
+    }
+    pthread_mutex_unlock(&G.mx);
+}
+
+void ui_call(int player)
+{
+    pthread_mutex_lock(&G.mx);
+    if (G.state == C_RUNNING && player >= 0 && player < G.n && player != G.me) {
+        Cmd c;
+        memset(&c, 0, sizeof c);
+        c.op = CMD_LINE;
+        c.u.line.open = G.world.line[G.me] == player ? 0 : 1;
+        c.u.line.peer = (uint8_t)player;
+        queue_cmd(&c);
+    }
+    pthread_mutex_unlock(&G.mx);
+}
+
+bool ui_send_line(const char *text)
+{
+    uint8_t buf[LINE_TEXT_MAX + 4];
+    char shown[UI_LOG_LEN];
+    pthread_mutex_lock(&G.mx);
+    int peer = G.state == C_RUNNING ? G.world.line[G.me] : -1;
+    int len = peer >= 0 ? proto_encode_line(buf, sizeof buf, text) : -1;
+    if (len > 0) {
+        send_dest(peer, MSG_LINE, buf, (uint16_t)len); /* straight to the other end, never via the server */
+        G.line_last = now_ms();
+        if (G.copy_until[peer] > G.cur_tick) { /* tapped (R6.6): the server forwards a copy to the listener */
+            uint8_t copy[LINE_TEXT_MAX + 4];
+            copy[0] = (uint8_t)peer;
+            int n = proto_encode_line(copy + 1, sizeof copy - 1, text);
+            if (n > 0)
+                send_server(MSG_LINE_COPY, copy, (uint16_t)(n + 1));
+        }
+    }
+    pthread_mutex_unlock(&G.mx);
+    if (len <= 0)
+        return false;
+    snprintf(shown, sizeof shown, "[密線] 你 → %c：%s", 'A' + peer, text);
+    log_line(TONE_LINE, shown);
+    return true;
+}
+
+bool ui_use_watch(int region)
+{
+    pthread_mutex_lock(&G.mx);
+    bool ok = region >= 0 && region < G.map.n && queue_card(CARD_WATCH, region, 0);
+    pthread_mutex_unlock(&G.mx);
+    return ok;
+}
+
+bool ui_use_tap(int a, int b)
+{
+    pthread_mutex_lock(&G.mx);
+    bool ok = a >= 0 && b >= 0 && a < G.n && b < G.n && a != b && queue_card(CARD_TAP, a, b);
+    pthread_mutex_unlock(&G.mx);
+    return ok;
+}
+
+void ui_quit(void)
+{
+    pthread_mutex_lock(&G.mx);
+    G.quit = true;
+    pthread_cond_broadcast(&G.cv);
+    pthread_mutex_unlock(&G.mx);
+}
+
+bool ui_should_exit(void)
+{
+    pthread_mutex_lock(&G.mx);
+    bool q = G.quit;
+    pthread_mutex_unlock(&G.mx);
+    return q;
+}
+
+
+static bool replay_key(int ch) { return pb_key(G.rec, ch); }
+static void replay_seek(int32_t tick) { pb_seek(G.rec, tick); }
+
+bool ui_replay_start(void)
+{
+    pthread_mutex_lock(&G.mx);
+    bool ok = G.tick_done && G.rec && !G.rec_failed;
+    if (ok && !G.replay_mode) {
+        G.replay_mode = true;
+        pb_restart(G.rec);
+        pb_say(G.rec, TONE_NET, "重播剛才這一局：空白暫停，+/- 調速度，v 切換視角");
+        ui_extra_key = replay_key;
+        ui_seek = replay_seek;
+    }
+    pthread_mutex_unlock(&G.mx);
+    return ok;
+}
+
+void ui_replay_stop(void)
+{
+    pthread_mutex_lock(&G.mx);
+    G.replay_mode = false;
+    ui_extra_key = NULL;
+    ui_seek = NULL;
+    pthread_mutex_unlock(&G.mx);
+}
