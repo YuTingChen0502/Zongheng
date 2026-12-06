@@ -77,8 +77,11 @@ kill_bot() {
 
 # comeback NAME BOT: start bot BOT again by hand, as a returning player would; output in build/itest-NAME.client
 comeback() {
-    tlimit 120 build/zh-client --bot --quiet --server "127.0.0.1:$(port_of "$1")" --name "$2" </dev/null \
-        >"build/itest-$1.client" 2>&1 &
+    cport=$(port_of "$1")
+    # perl itself goes in the background (not the tlimit function, which would put a subshell
+    # there): it execs the client, so $! is the client's pid and kill_bot can reach it
+    perl -e 'alarm shift; exec @ARGV or die "exec: $!"' 120 build/zh-client --bot --quiet \
+        --server "127.0.0.1:$cport" --name "$2" </dev/null >"build/itest-$1.client" 2>&1 &
     cpid=$!
     echo "$cpid" >"build/itest-$1.pid-$2"
 }
