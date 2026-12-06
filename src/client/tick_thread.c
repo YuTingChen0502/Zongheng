@@ -254,6 +254,7 @@ void *tick_main(void *arg)
 
         /* 2. wait for everyone's tick-t commands; before our return they come from the server's log */
         pthread_mutex_lock(&G.mx);
+        resync_apply(); /* a correct world arrived after a desync (5.8): take it before tick t */
         bool from_log = t < G.rejoin_at;
         while (from_log && !G.quit && cmdlog_input(G.hist, &G.world, t, &in) >= 0) {
             struct timeval tv;
@@ -262,7 +263,7 @@ void *tick_main(void *arg)
             pthread_cond_timedwait(&G.cv, &G.mx, &ts);
         }
         int64_t wait_from = now_ms();
-        bool stall_said = false;
+        uint32_t stall_said = 0; /* players reported for this tick: each one once (a relay may fill one gap) */
         int who;
         while (!from_log && (who = missing_for(t)) >= 0 && !G.quit) {
             G.waiting_on = now_ms() - wait_from > TICK_MS ? who : -1;
@@ -274,12 +275,12 @@ void *tick_main(void *arg)
                 ts.tv_nsec -= 1000000000L;
             }
             pthread_cond_timedwait(&G.cv, &G.mx, &ts);
-            if (!stall_said && now_ms() - wait_from > G.params.stall_report_ms) {
+            if (!((stall_said >> who) & 1) && now_ms() - wait_from > G.params.stall_report_ms) {
                 say("tick %d: waiting for player %d (%s), reporting a stall", t, who, G.setup.name[who]);
                 uint8_t sb[8];
                 int sl = proto_encode_stall(sb, sizeof sb, (uint8_t)who, (uint32_t)t);
                 send_server(MSG_STALL_REPORT, sb, (uint16_t)sl); /* 5.7 step 1 */
-                stall_said = true;
+                stall_said |= 1u << who;
             }
         }
         if (G.quit) {
@@ -306,7 +307,11 @@ void *tick_main(void *arg)
         apply_watch(&before, t);
         if (G.rec && !G.rec_failed && pb_record(G.rec, t, &in) < 0)
             G.rec_failed = true;
+        G.in_hist[t % WINDOW] = in; /* for a resync (5.8): the ticks since a bad fingerprint are run again */
+        G.in_tick[t % WINDOW] = t;
         engine_step(&G.world, &G.map, &G.params, &in, &ev);
+        if (t == G.test_corrupt_at)
+            G.world.score[G.me] += 1; /* test hook: our world goes wrong by 0.01 point */
         for (int p = 0; p < G.n; p++)
             if (in.went_online[p] && G.offline_from[p] < t)
                 G.offline_from[p] = INT32_MAX; /* back now: its old drop is spent; a new one gets a new tick */
@@ -338,6 +343,9 @@ void *tick_main(void *arg)
         pthread_mutex_unlock(&G.mx);
 
         if (!from_log && (t + 1) % G.params.reconcile_ticks == 0) { /* 5.8 */
+            pthread_mutex_lock(&G.mx);
+            resync_keep(t + 1);
+            pthread_mutex_unlock(&G.mx);
             int len = proto_encode_tick_fp(buf, sizeof buf, (uint32_t)(t + 1), fp);
             send_server(MSG_FINGERPRINT, buf, (uint16_t)len);
         }

@@ -27,7 +27,8 @@
  * Drops are handled one at a time, in player order.
  * Rejoin (P1): a JOIN mid-match with an offline player's name takes the seat back (see rejoin()).
  * Mesh timeout (5.6 step 7): whoever cannot link up in time is reseated with a bot (lobby.c).
- * Not yet: backup relay for a single broken peer link (P1).
+ * Backup relay (P1): a stall report about a player whose heartbeat is fine means only that link
+ * is down; the server forwards that player's command copies to the one stuck (drop.c).
  *
  * Files: main.c (connection thread, message dispatch, main), lobby.c, drop.c, rejoin.c,
  * intel.c, log_writer.c, timer.c; shared declarations in server.h.
@@ -162,7 +163,11 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
         printf("[server] player %d is stuck at tick %u waiting for player %d\n", c->player, tick, who);
         /* 5.7 step 1: only a suspicion. The drop starts when the heartbeat stays silent for
          * 〔斷線判定〕 (check_timers) or the connection is gone. */
-        if (S.pstate[who] == P_ONLINE)
+        int xi = S.by_player[who];
+        bool alive = xi >= 0 && S.conn[xi].fd >= 0 && now_ms() - S.conn[xi].last_heard < HEARTBEAT_TIMEOUT_MS / 2;
+        if (alive && S.pstate[who] == P_ONLINE && who != c->player)
+            relay_start(c->player, who, tick); /* x is fine; only the a-x link is down: backup relay */
+        else if (S.pstate[who] == P_ONLINE)
             S.pstate[who] = P_SUSPECT;
         return;
     }
@@ -263,6 +268,7 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
             S.pstate[c->player] == P_REJOINING)
             return; /* frozen at the query (the merge decides what counts), or not back yet */
         record(tick, c->player, p, len); /* store only; never compute, never block (5.2) */
+        relay_copy(c->player, p, len);
         ring_put(&S.copies[c->player], tick, cmds, n);
         remember_departs(c->player, tick, cmds, n);
         if ((int64_t)tick > S.copy_hi[c->player])
@@ -287,6 +293,14 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
         check_fingerprints(tick);
         return;
     }
+
+    case MSG_WORLD_DUMP:
+        if (S.state != S_RUNNING || c->player < 0) {
+            anomaly(c, type);
+            return;
+        }
+        on_world_dump(c->player, p, len);
+        return;
 
     case MSG_FILE_TAKEN:
     case MSG_CARD_USE:
@@ -407,12 +421,15 @@ static void usage(const char *argv0)
     fprintf(stderr,
             "usage: %s [-p port] [-n players] [-m map] [-o log] [-t match_ticks] [--standard]\n"
             "          [--autostart] [--client path] [--test-drop-bot N:TICK] [--test-no-mesh-bot N]\n"
+            "          [--test-cut-bot N:TICK] [--test-corrupt-bot N:TICK]\n"
             "  -n          seats in the match (default 4)\n"
             "  -m          map file (default maps/short<n>.txt, or maps/std<n>.txt with --standard)\n"
             "  -t          end the match after this many ticks (default: preset length)\n"
             "  --autostart fill every seat with bots right away (tests)\n"
             "  --test-drop-bot N:TICK  bot N vanishes at TICK after a partial send (5.7 test)\n"
             "  --test-no-mesh-bot N    bot N never links with its peers (mesh timeout test)\n"
+            "  --test-cut-bot N:TICK   bot N cuts its link to one peer at TICK, for good (backup relay test)\n"
+            "  --test-corrupt-bot N:TICK  bot N's world goes wrong at TICK (resync test)\n"
             "  stdin: 'start' fills the remaining seats with bots\n",
             argv0);
 }
@@ -435,6 +452,8 @@ int main(int argc, char **argv)
         {"client", required_argument, NULL, 'C'},
         {"test-drop-bot", required_argument, NULL, 'D'},
         {"test-no-mesh-bot", required_argument, NULL, 'M'},
+        {"test-cut-bot", required_argument, NULL, 'X'},
+        {"test-corrupt-bot", required_argument, NULL, 'K'},
         {"help", no_argument, NULL, 'h'},
         {0, 0, 0, 0},
     };
@@ -450,6 +469,18 @@ int main(int argc, char **argv)
         case 'A': S.autostart = true; break;
         case 'C': S.client_path = optarg; break;
         case 'M': S.test_no_mesh_bot = atoi(optarg); break;
+        case 'K':
+            if (sscanf(optarg, "%d:%u", &S.test_corrupt_bot, &S.test_corrupt_tick) != 2) {
+                usage(argv[0]);
+                return 1;
+            }
+            break;
+        case 'X':
+            if (sscanf(optarg, "%d:%u", &S.test_cut_bot, &S.test_cut_tick) != 2) {
+                usage(argv[0]);
+                return 1;
+            }
+            break;
         case 'D':
             if (sscanf(optarg, "%d:%u", &S.test_drop_bot, &S.test_drop_tick) != 2) {
                 usage(argv[0]);

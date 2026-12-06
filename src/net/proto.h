@@ -27,7 +27,8 @@ enum MsgType {
     MSG_RESULT = 0x0B,        /* result: final scores */
     MSG_CMD_COPY = 0x0C,      /* command copy: same payload as MSG_TICK_CMDS */
     MSG_REJOIN_READY = 0x0D,  /* rejoin: caught up with the command log (empty) */
-    MSG_MESH_STATUS = 0x0E,   /* mesh progress: epoch u8 | bitmask u8 of peers we are linked with (5.6) */
+    MSG_MESH_STATUS = 0x0E,
+    MSG_WORLD_DUMP = 0x0F,    /* resync (5.8, P1): tick u32 | the world at that tick (worldio.h) */   /* mesh progress: epoch u8 | bitmask u8 of peers we are linked with (5.6) */
 
     /* server -> player */
     MSG_GAME_SETUP = 0x20,    /* game setup: id, map, params, seed, address table */
@@ -45,6 +46,9 @@ enum MsgType {
     MSG_END = 0x2C,           /* end: final ranking */
     MSG_CMD_LOG = 0x2D,       /* command-log records, whole records only (see proto_log_chunk) */
     MSG_REJOIN = 0x2E,        /* rejoin welcome (from_tick 0) or announcement (RejoinMsg) */
+    MSG_WORLD_REQ = 0x31,     /* resync: send us your world at this tick (tick u32) */
+    MSG_RESYNC = 0x32,        /* resync: tick u32 | a correct world at that tick; take it and recompute */
+    MSG_RELAY = 0x30,         /* backup relay (5.7): player u8 | that player's tick-command payload */
     MSG_REFUSED = 0x2F,       /* why the server turns us away (UTF-8 text); the connection closes next */
 
     /* player <-> player */
@@ -93,7 +97,7 @@ int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, 
 
 /* ---- control messages (player <-> server, peer hello) ---- */
 
-#define PROTO_VERSION 7  /* bump on any wire-format change; the server refuses mismatched clients */
+#define PROTO_VERSION 8  /* bump on any wire-format change; the server refuses mismatched clients */
 #define NAME_LEN 16       /* max player name bytes, not counting the terminator */
 #define MAP_TEXT_MAX 4096
 
@@ -198,7 +202,8 @@ int proto_decode_line(const uint8_t *in, size_t len, char *text, size_t cap); /*
  *   MSG_FILE_TAKEN   (p->s) tick, a = region            we picked up a file at that tick
  *   MSG_CARD_KIND    (s->p) kind                         the kind of the card we just got
  *   MSG_CARD_USE     (p->s) kind, tick, a, b             watch: a = region; tap: players a and b
- *   MSG_WATCH_NOTICE (s->p) tick (from), until, regions  marches leaving these regions get delivered
+ *   MSG_WATCH_NOTICE (s->p) tick (from), until, regions, role  role 0: marches leaving these regions get
+ *                                                        delivered; role 1: this is your own watch (a rejoin)
  *   MSG_DEST_DELIVER (p->s) id, dest, nonce              one of our marches in a watched window
  *   MSG_WATCH_RESULT (s->p) a = player, b = from, count, id, dest
  *   MSG_TAP_BEGIN    (s->p) a, b, until, role            role 0: copy your lines with the other to the

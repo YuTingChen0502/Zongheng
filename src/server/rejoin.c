@@ -66,6 +66,28 @@ void rejoin(int i, const JoinMsg *j)
         m.kind = S.hand[k][h];
         send_intel(k, MSG_CARD_KIND, &m);
     }
+    /* Watches and taps still running: the notices went out while it was gone (PR #11 left this gap).
+     * Its own watch and tap come back too, so its screen shows them again. */
+    uint32_t now = server_tick();
+    for (int s = 0; s < 16; s++) {
+        IntelMsg m;
+        memset(&m, 0, sizeof m);
+        if (S.watch[s].used && S.watch[s].until > now) {
+            m.tick = S.watch[s].from;
+            m.until = S.watch[s].until;
+            m.regions = S.watch[s].regions;
+            m.role = S.watch[s].watcher == k;
+            send_intel(k, MSG_WATCH_NOTICE, &m);
+        }
+        if (S.tap[s].used && S.tap[s].until > now &&
+            (S.tap[s].listener == k || S.tap[s].a == k || S.tap[s].b == k)) {
+            m.a = S.tap[s].a;
+            m.b = S.tap[s].b;
+            m.until = S.tap[s].until;
+            m.role = S.tap[s].listener == k;
+            send_intel(k, MSG_TAP_BEGIN, &m);
+        }
+    }
     int chunks = 0;
     for (size_t off = 0; off < S.hist_len && c->fd >= 0; chunks++) {
         size_t end = proto_log_chunk(S.hist, S.hist_len, off, FRAME_MAX_PAYLOAD);

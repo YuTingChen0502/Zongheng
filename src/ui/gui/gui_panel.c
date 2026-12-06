@@ -391,6 +391,8 @@ void bar_draw(void)
             continue;
         if (g.s.rtt[k] >= 0)
             snprintf(t, sizeof t, "%c%d", pletter(k), g.s.rtt[k]);
+        else if ((g.s.relayed >> k) & 1) /* no direct link: the server relays (5.7) */
+            snprintf(t, sizeof t, "%c轉", pletter(k));
         else
             snprintf(t, sizeof t, "%c-", pletter(k));
         text(t, x, y, FS(14), g.s.rtt[k] < 0 ? C_FAINT : g.s.rtt[k] > 150 ? C_GOLD : C_DIM);

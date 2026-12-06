@@ -312,4 +312,44 @@ if ! grep -q '互連逾時' build/itest-mesh.out; then
 fi
 fi
 
+if want relay; then
+# 5.7 backup relay (P1): bot3 cuts its link to one peer for good at tick 60, but both keep talking to
+# the server. Each reports the other stuck; the server sees both alive and relays their commands.
+# Nobody is dropped and the match ends in agreement.
+run relay -n 4 -t 160 --test-cut-bot 3:60
+wait "$pid"
+check relay 0 4
+if [ "$(grep -c 'backup relay: player' build/itest-relay.out)" -ne 2 ]; then
+    echo "itest relay: FAIL (expected the relay to start both ways)"
+    grep -v '\] tick [0-9]*/' build/itest-relay.out
+    fail=1
+fi
+fi
+
+# 5.8 resync (P1): bot2's world goes wrong at tick 50 (its own score, off by 0.01). The next
+# fingerprint check finds it; the server takes a correct world from a player in the majority and
+# sends it to bot2, which recomputes and finishes in agreement. With 2 players there is no
+# majority, so the server replays its command log to decide who is right.
+for n in 4 2; do
+    if want "resync$n"; then
+        run "resync$n" -n "$n" -t 160 --test-corrupt-bot 2:50
+        wait "$pid"
+        out="build/itest-resync$n.out"
+        fp=$(grep -o 'fingerprints AGREE ([0-9a-f]*)' "$out" | grep -o '[0-9a-f]\{16\}')
+        if grep -q 'server exit 0' "$out" && [ -n "$fp" ] && grep -q 'DESYNC at tick' "$out" &&
+            grep -q 'resync: sent player' "$out" && grep -q '已從 server 取得' "$out" &&
+            build/zh-replay --check --expect "$fp" "build/itest-resync$n.zhlog" >"build/itest-resync$n.replay" 2>&1; then
+            echo "itest resync$n: ok (desync found, world handed over, fingerprints AGREE ($fp), replay agrees)"
+        else
+            echo "itest resync$n: FAIL"
+            grep -v '\] tick [0-9]*/' "$out"
+            fail=1
+        fi
+        if [ "$n" = 2 ] && ! grep -q 'no majority' "$out"; then
+            echo "itest resync2: FAIL (expected the server to replay its log)"
+            fail=1
+        fi
+    fi
+done
+
 exit $fail

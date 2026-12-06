@@ -139,6 +139,14 @@ typedef struct {
     int64_t hist_hi;        /* newest tick in the log, -1 if none */
     uint32_t fwd_below[MAX_P]; /* forward new records with a tick below this to that player (catch-up) */
     uint32_t rejoin_from[MAX_P]; /* tick the player last came back on, 0 if never */
+    /* backup relay (5.7, P1): relay[a] bit x = a lost its link to x while x is alive; forward x's copies to a */
+    uint32_t relay[MAX_P];
+    /* resync (5.8, P1): after a desync the minority gets a correct world from the majority */
+    struct { bool active; uint32_t tick; uint64_t fp; uint32_t minority; int donor; } resync;
+    int test_cut_bot;       /* test hook: bot number that cuts one peer link at test_cut_tick, 0 = none */
+    uint32_t test_cut_tick;
+    int test_corrupt_bot;   /* test hook: bot number whose world goes wrong at test_corrupt_tick, 0 = none */
+    uint32_t test_corrupt_tick;
 } Server;
 
 extern Server S; /* the match state: only the connection thread (main.c) changes it */
@@ -154,6 +162,8 @@ bool ring_put(CmdRing *r, uint32_t tick, const Cmd *cmds, uint8_t n);
 void finish_drop(void);
 void request_drop(int p, const char *why);
 void on_inventory(Conn *c, const uint8_t *p, uint16_t len);
+void relay_start(int a, int x, uint32_t from_tick);
+void relay_copy(int x, const uint8_t *payload, uint16_t len);
 
 /* lobby.c */
 void fill_with_bots(void);
@@ -166,6 +176,7 @@ bool reseat_join(int i);
 void refuse(int i, const char *why);
 void check_fingerprints(uint32_t tick);
 void maybe_end(void);
+void on_world_dump(int k, const uint8_t *p, uint16_t len);
 
 /* intel.c */
 uint32_t server_tick(void); /* roughly the tick the match is at */

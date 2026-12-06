@@ -79,7 +79,7 @@ void resend_own(int p)
 void dial_peer(int j)
 {
     uint8_t hello[2] = {(uint8_t)G.me, G.setup.epoch};
-    if (G.test_no_mesh)
+    if (G.test_no_mesh || j == G.test_cut_peer)
         return;
     int fd = net_connect_ipv4(G.setup.ip[j], G.setup.port[j], PEER_CONNECT_MS);
     heartbeat(); /* a dead address takes PEER_CONNECT_MS: keep the server from thinking we are gone */
@@ -106,7 +106,8 @@ static void promote_pending(void)
         Pending *pd = &G.pending[i];
         if (pd->fd < 0 || pd->id < 0 || pd->epoch > G.setup.epoch)
             continue; /* from a mesh round we have not been told about yet: hold it */
-        if (pd->epoch < G.setup.epoch || pd->id >= G.n || pd->id >= G.me || G.peer_fd[pd->id] >= 0) {
+        if (pd->epoch < G.setup.epoch || pd->id >= G.n || pd->id >= G.me || G.peer_fd[pd->id] >= 0 ||
+            pd->id == G.test_cut_peer) {
             say("bad hello id %d, closing", pd->id);
             close(pd->fd);
             released = pd->rd; /* pump() may still be reading from it: it frees it */
@@ -189,7 +190,7 @@ static void on_setup(const uint8_t *p, uint16_t len)
             pb_set_name(G.rec, k, G.setup.name[k]);
     }
     for (int t = 0; t < WINDOW; t++)
-        G.slot_tick[t] = -1;
+        G.slot_tick[t] = G.in_tick[t] = -1;
     for (int k = 0; k < MAX_P; k++)
         G.offline_from[k] = G.online_from[k] = INT32_MAX;
     if (!G.quiet && !G.ui)
@@ -344,6 +345,33 @@ static void on_server_message(uint8_t type, const uint8_t *p, uint16_t len)
         return;
     case MSG_OFFLINE:
         on_offline(p, len);
+        return;
+    case MSG_RELAY: { /* 5.7 backup relay: a peer's tick commands, via the server, because our link is down */
+        uint32_t tick;
+        Cmd cmds[MAX_CMDS];
+        uint8_t n;
+        int x = len > 0 ? p[0] : -1;
+        if (G.state != C_RUNNING || x < 0 || x >= G.n || x == G.me) {
+            if (G.state != C_ENDED)
+                anomaly("server", type);
+            return;
+        }
+        if (G.frozen[x])
+            return; /* under a drop only the announcement counts, as for a direct link */
+        if (!((G.relayed >> x) & 1)) {
+            G.relayed |= 1u << x;
+            say("與 %s 的直連斷了，改由 server 備援轉送他的指令", G.setup.name[x]);
+        }
+        if (proto_decode_tick(p + 1, len - 1u, &tick, cmds, &n, MAX_CMDS) < 0 || store_cmds(x, tick, cmds, n) < 0)
+            return; /* a tick we no longer need (relays overlap with the direct link) */
+        pthread_cond_broadcast(&G.cv);
+        return;
+    }
+    case MSG_WORLD_REQ:
+        on_world_req(p, len);
+        return;
+    case MSG_RESYNC:
+        on_resync(p, len);
         return;
     case MSG_HEARTBEAT:
         if (len == 4)
@@ -580,6 +608,12 @@ void net_loop(void)
             last_hb = now;
         }
         pthread_mutex_lock(&G.mx);
+        if (G.state == C_RUNNING && G.test_cut_at >= 0 && G.cur_tick >= G.test_cut_at && G.test_cut_peer < 0) {
+            /* test hook for the backup relay: this one link goes down for good, both of us stay */
+            G.test_cut_peer = G.me == 0 ? 1 : 0;
+            if (G.peer_fd[G.test_cut_peer] >= 0)
+                close_peer(G.test_cut_peer, "test: link cut");
+        }
         if (G.state == C_MESHING && now - G.last_dial >= REDIAL_MS) {
             for (int j = G.me + 1; j < G.n; j++)
                 if (G.peer_fd[j] < 0)

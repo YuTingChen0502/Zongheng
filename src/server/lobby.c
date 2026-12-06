@@ -1,6 +1,9 @@
 /* lobby.c - lobby, bots, start, reconciliation and the end of the match (5.6, 5.8, 5.10) */
 #include "server.h"
 
+#include "cmdlog.h"
+#include "worldio.h"
+
 /* ---------- bots (5.6: empty seats are filled by fork + exec) ---------- */
 
 static void spawn_bot(void)
@@ -9,8 +12,10 @@ static void spawn_bot(void)
     snprintf(portstr, sizeof portstr, "%u", (unsigned)S.port);
     snprintf(server, sizeof server, "127.0.0.1:%s", portstr); /* bots run here; send_setup fixes the address */
     snprintf(name, sizeof name, "bot%d", ++S.bots_spawned);
-    char drop_at[16];
+    char drop_at[16], cut_at[16], corrupt_at[16];
+    snprintf(corrupt_at, sizeof corrupt_at, "%u", S.test_corrupt_tick);
     snprintf(drop_at, sizeof drop_at, "%u", S.test_drop_tick);
+    snprintf(cut_at, sizeof cut_at, "%u", S.test_cut_tick);
     const char *argv[16];
     int a = 0;
     argv[a++] = S.client_path;
@@ -26,6 +31,14 @@ static void spawn_bot(void)
     }
     if (S.test_no_mesh_bot == S.bots_spawned)
         argv[a++] = "--test-no-mesh";
+    if (S.test_corrupt_bot == S.bots_spawned) {
+        argv[a++] = "--test-corrupt-at";
+        argv[a++] = corrupt_at;
+    }
+    if (S.test_cut_bot == S.bots_spawned) {
+        argv[a++] = "--test-cut-at";
+        argv[a++] = cut_at;
+    }
     argv[a] = NULL;
     pid_t pid = fork();
     if (pid < 0) {
@@ -259,6 +272,115 @@ void maybe_start(void)
     set_state(S_RUNNING);
 }
 
+/* ---------- resync (5.8, P1) ----------
+ * The fingerprint everyone should have at `tick`: the one most players report, if exactly one
+ * fingerprint has the most votes. Otherwise (say 2 players, 1:1) the server replays its command log
+ * to that tick with the same rules code and takes the fingerprint it computes. 0 if neither works. */
+static uint64_t judge(uint32_t tick, int slot)
+{
+    uint64_t best = 0;
+    int votes = 0, ties = 0;
+    for (int p = 0; p < S.nplayers; p++) {
+        if (!counted(p))
+            continue;
+        int c = 0;
+        for (int q = 0; q < S.nplayers; q++)
+            c += counted(q) && S.fp[slot][q] == S.fp[slot][p];
+        if (c > votes) {
+            votes = c;
+            best = S.fp[slot][p];
+            ties = 0;
+        } else if (c == votes && S.fp[slot][p] != best) {
+            ties++;
+        }
+    }
+    if (votes > 0 && !ties)
+        return best;
+    /* no majority: replay the log (whole records only; S.hist is the same data as the .zhlog) */
+    CmdLog *log = cmdlog_new(S.nplayers, S.params.match_ticks, S.params.cmd_delay);
+    if (!log || S.hist_broken) {
+        cmdlog_free(log);
+        return 0;
+    }
+    for (size_t off = 0; off < S.hist_len;) {
+        uint32_t t;
+        uint8_t pl;
+        const uint8_t *pay;
+        uint16_t plen;
+        int used = proto_decode_log_rec(S.hist + off, S.hist_len - off, &t, &pl, &pay, &plen);
+        if (used < 0)
+            break;
+        cmdlog_add_record(log, t, pl, pay, plen);
+        off += (size_t)used;
+    }
+    static World w;
+    static TickInput in;
+    Events ev;
+    engine_init(&w, &S.map, &S.params, S.setup.seed);
+    uint64_t fp = 0;
+    bool ok = true;
+    for (int32_t t = 0; t < (int32_t)tick && ok; t++) {
+        ok = cmdlog_input(log, &w, t, &in) < 0;
+        engine_step(&w, &S.map, &S.params, &in, &ev);
+    }
+    if (ok)
+        fp = world_fingerprint(&w);
+    cmdlog_free(log);
+    printf("[server] no majority at tick %u; replaying the command log says %016llx\n", tick, (unsigned long long)fp);
+    return fp;
+}
+
+static void start_resync(uint32_t tick, int slot)
+{
+    if (S.resync.active)
+        return; /* one at a time; a later check catches anyone still wrong */
+    uint64_t truth = judge(tick, slot);
+    int donor = -1;
+    uint32_t minority = 0;
+    for (int p = 0; p < S.nplayers; p++) {
+        if (!counted(p))
+            continue;
+        if (S.fp[slot][p] == truth && truth) {
+            if (donor < 0)
+                donor = p;
+        } else {
+            minority |= 1u << p;
+        }
+    }
+    if (donor < 0 || !minority) {
+        printf("[server] resync: nobody holds a world we can trust at tick %u; only reporting\n", tick);
+        return;
+    }
+    S.resync.active = true;
+    S.resync.tick = tick;
+    S.resync.fp = truth;
+    S.resync.minority = minority;
+    S.resync.donor = donor;
+    uint8_t b[4] = {(uint8_t)(tick >> 24), (uint8_t)(tick >> 16), (uint8_t)(tick >> 8), (uint8_t)tick};
+    send_to(S.by_player[donor], MSG_WORLD_REQ, b, sizeof b);
+    printf("[server] resync: asking player %d for its world at tick %u\n", donor, tick);
+}
+
+/* The donor's world: check it really is the one we trust, then hand it to every player that was off. */
+void on_world_dump(int k, const uint8_t *p, uint16_t len)
+{
+    static World w;
+    if (!S.resync.active || k != S.resync.donor || len < 4)
+        return;
+    uint32_t tick = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+    S.resync.active = false;
+    if (tick != S.resync.tick || world_unpack(p + 4, len - 4u, &w) < 0 || world_fingerprint(&w) != S.resync.fp ||
+        w.tick != (int32_t)tick) {
+        printf("[server] resync: player %d sent a world that does not check out; giving up\n", k);
+        return;
+    }
+    for (int q = 0; q < S.nplayers; q++)
+        if ((S.resync.minority >> q) & 1 && counted(q) && S.by_player[q] >= 0) {
+            send_to(S.by_player[q], MSG_RESYNC, p, len);
+            printf("[server] resync: sent player %d's world at tick %u to player %d\n", k, tick, q);
+        }
+}
+
 void check_fingerprints(uint32_t tick)
 {
     int slot = (int)(tick % FP_WINDOW);
@@ -284,6 +406,7 @@ void check_fingerprints(uint32_t tick)
         printf("\n");
         uint8_t b[4] = {(uint8_t)(tick >> 24), (uint8_t)(tick >> 16), (uint8_t)(tick >> 8), (uint8_t)tick};
         broadcast(MSG_DESYNC, b, sizeof b);
+        start_resync(tick, slot);
     }
     memset(S.fp_have[slot], 0, sizeof S.fp_have[slot]);
 }

@@ -113,6 +113,18 @@ typedef struct {
     bool frozen[MAX_P];          /* under command query or offline: its tick commands are no longer accepted */
     int32_t test_drop_at;        /* test hook: vanish at this tick after a partial send, -1 = off */
     bool test_no_mesh;           /* test hook: never link with peers (a player behind a firewall) */
+    int32_t test_cut_at;         /* test hook: at this tick cut the link to one peer for good, -1 = off */
+    int test_cut_peer;           /* the peer cut off (-1 until then); its link is never accepted again */
+    uint32_t relayed;            /* peers whose commands reach us through the server (backup relay) */
+    int32_t test_corrupt_at;     /* test hook: spoil our own world at this tick (a desync), -1 = off */
+
+    /* resync (5.8, P1): our worlds at the last fingerprint ticks, and every input we ran lately */
+    struct { int32_t tick; World w; } snap[4];
+    int32_t in_tick[WINDOW];
+    TickInput in_hist[WINDOW];
+    uint8_t *resync_buf;         /* a correct world from the server, applied by the tick thread */
+    uint16_t resync_len;
+    int resyncs;
 
     /* meshing (5.6) and latency (5.12) */
     int mesh_sent;               /* links bitmask last reported with MSG_MESH_STATUS, -1 = none yet */
@@ -209,5 +221,11 @@ void *net_main(void *arg);
 /* rejoin.c */
 void on_rejoin(const uint8_t *p, uint16_t len);
 void on_cmd_log(const uint8_t *p, uint16_t len);
+
+/* resync.c */
+void resync_keep(int32_t tick);
+void on_world_req(const uint8_t *p, uint16_t len);
+void on_resync(const uint8_t *p, uint16_t len);
+void resync_apply(void);
 
 #endif
