@@ -1,8 +1,9 @@
 # 縱橫 Zongheng
 
-網路程式設計期末專題第 12 組：即時外交策略遊戲，4–8 人、一局 15 分鐘。
+網路程式設計期末專題第 12 組：即時外交策略遊戲，4–8 人；驗收用 5 分鐘縮短版（`zh-server --standard` 是 15 分鐘標準版）。
 
-設計依據是組內的《縱橫｜內部設計文件》；實作層的約定與 11/19 前的計畫在 [docs/implementation-plan.md](docs/implementation-plan.md)。
+- 設計依據（規則、架構、決策、改動紀錄）：[docs/design.md](docs/design.md)。架構是 P2P lockstep：玩家之間 mesh 傳指令和密線，server 負責配對、對帳、斷線仲裁、指令紀錄、情報卡與重連。
+- 實作層的約定（資料結構、指令編碼、擴充接縫）：[docs/implementation-plan.md](docs/implementation-plan.md)。
 
 ## Build
 
@@ -10,12 +11,12 @@ Needs a C11 compiler and make (Linux or macOS), and ncurses for the terminal cli
 client needs raylib as well (see below).
 
 ```sh
-make          # build/libzh.a, server, clients, tests and the raylib GUI
+make          # build/libzh.a, server, clients, tests, and the raylib GUI if raylib is installed
 make test     # run unit tests (AddressSanitizer + UBSan on by default)
 make itest    # server + 2/4/8 bot clients play short lockstep matches over TCP, plus disconnect cases,
-              # and every match is replayed from its log to the same fingerprint (~5 min)
+              # rejoin cases, and every match is replayed from its log to the same fingerprint (~13 min)
 make SAN=     # build without sanitizers
-make gui      # build/zh-gui and build/zh-replay-gui (raylib; also built by `make`)
+make gui      # build/zh-gui and build/zh-replay-gui (raylib; `make` builds them too when raylib is found)
 ```
 
 ## Layout
@@ -156,7 +157,7 @@ Watching: space pauses, `+`/`-` change speed (0.25x to 16x), `,`/`.` step one ti
 and Tab picks the player. The bottom bar shows the tick and the running fingerprint, so you can
 compare it with what a client printed when chasing a desync.
 
-Coming next: P1 items (backup relay, spectators).
+Not done yet: mesh timeout (5.6 step 7), per-player latency in the status bar, and the P1 backup relay and spectator (see [docs/design.md §11](docs/design.md)).
 
 ## Extension seams
 
