@@ -30,10 +30,10 @@ src/
   net/       frame (1-byte type + 2-byte length, reassembles partial reads), proto (5.3, 5.9), net (sockets), buf
   server/    zh-server: main (connection thread, 5.10 dispatch), lobby, drop (5.7), rejoin, intel,
              log_writer (log thread), timer (timer thread), spectate (missions, spectators); shared server.h
-  client/    zh-client / zh-gui: main, net_thread, tick_thread, bot, intel, rejoin, resync, extras (missions, voice),
+  client/    zh-client / zh-gui: main, net_thread, tick_thread, bot, llm (P2), intel, rejoin, resync, extras (missions, voice),
              ui_bridge; shared client.h
   ui/        ui.h (the interface seam), playback (replay core), curses/ (terminal), gui/ (raylib)
-tools/       replay.c (zh-replay, also the spectator), sim.c (zh-sim), gen_glyphs.sh
+tools/       replay.c (zh-replay, also the spectator), sim.c (zh-sim), llm_call.sh (LLM player), gen_glyphs.sh
 tests/
   unit/      one test_*.c per module; the 5.13 conflict scenarios live here
   integration/itest.sh   real server + bots over TCP: drops, rejoins, every log replayed to the same fingerprint
@@ -180,6 +180,22 @@ Watching: space pauses, `+`/`-` change speed (0.25x to 16x), `,`/`.` step one ti
 10 seconds back or forward, `v` switches between the spectator view (no fog) and one player's view,
 and Tab picks the player. The bottom bar shows the tick and the running fingerprint, so you can
 compare it with what a client printed when chasing a desync.
+
+### LLM player (P2)
+
+```sh
+ant auth login                              # or: export ANTHROPIC_API_KEY=...
+build/zh-server -n 6 --llm-bots 2           # the first 2 bots are played by Claude; type `start`
+build/zh-client --bot --llm --name claude   # or one LLM player joining by itself
+```
+
+Every 8 s the player describes what it can see (its own fog-of-war view, scores, its secret
+mission, alliances, recent secret-line messages) and `tools/llm_call.sh` asks Claude (curl + jq,
+structured output; `ZH_LLM_MODEL` defaults to `claude-opus-5-5`, `ZH_LLM_EFFORT` to `low`) for this
+round's actions: moves, allow/revoke, call/hang up, a line message, join, defect, fire. They go
+through the same command queue as a human's keys, so it cannot desync anything. If a call fails
+(no credentials, timeout, refusal) the built-in bot plays until the next call works. Each call is
+billed to your Claude account (about 40 calls per player in a 5-minute match).
 
 ### Spectator (5.12, P1)
 

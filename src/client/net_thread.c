@@ -440,6 +440,7 @@ static void on_peer_message(int from, uint8_t type, const uint8_t *p, uint16_t l
             return;
         snprintf(shown, sizeof shown, "[密線] %c %s：%s", 'A' + from, G.setup.name[from], text);
         log_line(TONE_LINE, shown);
+        llm_heard(from, text);
         G.line_last = now_ms();
         return;
     }

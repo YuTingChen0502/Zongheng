@@ -390,4 +390,21 @@ fi
 echo "itest spectate: missions $done_s/$dealt done (bots agree), $lines line(s), $heard voice bytes heard"
 fi
 
+if want llm; then
+# P2 LLM player: two seats are played through the LLM player's thread and helper-command pipe.
+# CI has no API key, so a stand-in (fake_llm.sh) answers in the helper's line format with a legal
+# move, an allow, a call and a message. Its actions go through the same command queue as a human's.
+ZH_LLM_CMD="sh tests/integration/fake_llm.sh" run llm -n 4 -t 240 --llm-bots 2
+wait "$pid"
+check llm 0
+calls=$(grep -c 'llm decision [0-9]*:' build/itest-llm.out)
+acts=$(grep -o 'llm decision [0-9]*: [0-9]* action' build/itest-llm.out | awk '{s += $4} END {print s + 0}')
+if [ "$calls" -lt 4 ] || [ "$acts" -eq 0 ] || grep -q 'llm decision .*FAILED' build/itest-llm.out; then
+    echo "itest llm: FAIL ($calls decisions, $acts actions)"
+    grep 'llm decision' build/itest-llm.out
+    fail=1
+fi
+echo "itest llm: $calls decisions, $acts actions carried out"
+fi
+
 exit $fail

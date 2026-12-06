@@ -169,6 +169,11 @@ typedef struct {
     int voice_sent, voice_heard; /* bytes, for the itest summary */
     bool test_voice, voice_tried; /* test hook: start the microphone on the first line */
 
+    /* LLM player (P2; llm.c) */
+    bool llm;                    /* --llm: Claude decides, the built-in bot covers while calls fail */
+    bool llm_ok;                 /* the last call worked */
+    int llm_calls, llm_fails, llm_actions;
+
     /* interface */
     bool ui;
     int waiting_on;
@@ -247,6 +252,11 @@ void voice_read(void);
 void on_voice(int from, const uint8_t *p, uint16_t len);
 void voice_tick(void);
 void voice_stop_all(void);
+
+/* llm.c */
+void llm_heard(int from, const char *text);
+bool llm_in_charge(void);
+void llm_start(void);
 
 /* resync.c */
 void resync_keep(int32_t tick);

@@ -149,6 +149,7 @@ typedef struct {
     uint32_t test_cut_tick;
     int test_corrupt_bot;   /* test hook: bot number whose world goes wrong at test_corrupt_tick, 0 = none */
     uint32_t test_corrupt_tick;
+    int llm_bots;           /* the first this many bots run with --llm (P2) */
     bool test_voice_bots;   /* test hook: every bot passes --test-voice */
     Mission mission[MAX_P]; /* secret missions (R1.6): dealt by us, told to each player alone */
 } Server;

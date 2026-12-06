@@ -229,7 +229,10 @@ void *tick_main(void *arg)
          *    (a returning player has nothing to say before the tick it is back on) */
         if (t + delay < end && t + delay >= back) {
             Cmd mine[MAX_CMDS];
-            if (G.bot || G.autoplay)
+            pthread_mutex_lock(&G.mx);
+            bool builtin = (G.bot || G.autoplay) && !llm_in_charge();
+            pthread_mutex_unlock(&G.mx);
+            if (builtin)
                 bot_think();
             line_idle_check();
             uint8_t nm = drain_commands(t + delay, mine);

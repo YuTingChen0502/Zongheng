@@ -302,7 +302,8 @@ static void usage(const char *argv0)
     fprintf(stderr,
             "usage: %s [--server host:port] [--name NAME] [--bot] [--quiet] [--no-ui] [--font FILE] [--autoplay]\n"
             "          [--test-drop-at TICK] [--test-no-mesh] [--test-cut-at TICK]\n"
-            "          [--test-corrupt-at TICK] [--test-voice]\n"
+            "          [--test-corrupt-at TICK] [--test-voice] [--llm]\n"
+            "  --llm        let Claude play (with --bot, or --autoplay to watch it); see src/client/llm.c\n"
             "  --font FILE  font for the graphical interface (zh-gui); without --name it shows a login form\n"
             "  --autoplay   the bot plays for you while the interface shows the match\n",
             argv0);
@@ -326,6 +327,7 @@ int main(int argc, char **argv)
         {"test-cut-at", required_argument, NULL, 'X'},
         {"test-corrupt-at", required_argument, NULL, 'D'},
         {"test-voice", no_argument, NULL, 'V'},
+        {"llm", no_argument, NULL, 'L'},
         {"font", required_argument, NULL, 'F'},
         {"autoplay", no_argument, NULL, 'P'},
         {"help", no_argument, NULL, 'h'},
@@ -355,6 +357,7 @@ int main(int argc, char **argv)
         case 'X': G.test_cut_at = atoi(optarg); break;
         case 'D': G.test_corrupt_at = atoi(optarg); break;
         case 'V': G.test_voice = true; break;
+        case 'L': G.llm = true; break;
         default: usage(argv[0]); return ch == 'h' ? 0 : 1;
         }
     }
@@ -382,6 +385,8 @@ int main(int argc, char **argv)
         perror("listen");
         return 1;
     }
+
+    llm_start(); /* --llm: its thread waits for the match by itself */
 
     /* A human gets the interface on the main thread (macOS only lets the main thread own a window);
      * the network loop then runs on its own thread. Bots and --no-ui run it right here. */

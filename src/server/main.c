@@ -431,6 +431,7 @@ static void usage(const char *argv0)
             "usage: %s [-p port] [-n players] [-m map] [-o log] [-t match_ticks] [--standard]\n"
             "          [--autostart] [--client path] [--test-drop-bot N:TICK] [--test-no-mesh-bot N]\n"
             "          [--test-cut-bot N:TICK] [--test-corrupt-bot N:TICK] [--test-voice-bots]\n"
+            "          [--llm-bots N]\n"
             "  -n          seats in the match (default 4)\n"
             "  -m          map file (default maps/short<n>.txt, or maps/std<n>.txt with --standard)\n"
             "  -t          end the match after this many ticks (default: preset length)\n"
@@ -439,6 +440,7 @@ static void usage(const char *argv0)
             "  --test-no-mesh-bot N    bot N never links with its peers (mesh timeout test)\n"
             "  --test-cut-bot N:TICK   bot N cuts its link to one peer at TICK, for good (backup relay test)\n"
             "  --test-corrupt-bot N:TICK  bot N's world goes wrong at TICK (resync test)\n"
+            "  --llm-bots N            the first N bots are LLM players (zh-client --llm; needs Claude credentials)\n"
             "  --test-voice-bots       every bot turns its microphone on on its first secret line (voice test)\n"
             "  stdin: 'start' fills the remaining seats with bots\n",
             argv0);
@@ -465,6 +467,7 @@ int main(int argc, char **argv)
         {"test-cut-bot", required_argument, NULL, 'X'},
         {"test-corrupt-bot", required_argument, NULL, 'K'},
         {"test-voice-bots", no_argument, NULL, 'V'},
+        {"llm-bots", required_argument, NULL, 'L'},
         {"help", no_argument, NULL, 'h'},
         {0, 0, 0, 0},
     };
@@ -481,6 +484,7 @@ int main(int argc, char **argv)
         case 'C': S.client_path = optarg; break;
         case 'M': S.test_no_mesh_bot = atoi(optarg); break;
         case 'V': S.test_voice_bots = true; break;
+        case 'L': S.llm_bots = atoi(optarg); break;
         case 'K':
             if (sscanf(optarg, "%d:%u", &S.test_corrupt_bot, &S.test_corrupt_tick) != 2) {
                 usage(argv[0]);

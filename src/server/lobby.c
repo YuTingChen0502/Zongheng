@@ -33,6 +33,8 @@ static void spawn_bot(void)
         argv[a++] = "--test-no-mesh";
     if (S.test_voice_bots)
         argv[a++] = "--test-voice";
+    if (S.bots_spawned <= S.llm_bots)
+        argv[a++] = "--llm";
     if (S.test_corrupt_bot == S.bots_spawned) {
         argv[a++] = "--test-corrupt-at";
         argv[a++] = corrupt_at;
