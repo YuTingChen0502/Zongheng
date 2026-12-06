@@ -34,6 +34,8 @@
 #define HEARTBEAT_MS 1000
 #define PEER_CONNECT_MS 1000 /* give up on a peer address well inside the server's 3 s heartbeat timeout */
 #define END_WAIT_MS 3000
+#define REDIAL_MS 2000       /* while meshing, try the peers we still miss again this often */
+#define PING_MS 1000         /* latency probes to every peer and the server (5.12 status bar) */
 #define SERVER MAX_P         /* index of the server in send_mx[] */
 
 typedef enum { C_CONNECTING, C_WAIT_SETUP, C_MESHING, C_READY, C_RUNNING, C_ENDED } CState;
@@ -42,6 +44,8 @@ extern const char *const cstate_name[];
 typedef struct {
     int fd;
     int id;                  /* -1 until HELLO arrives */
+    uint8_t epoch;           /* the mesh round it dialed us in (HELLO) */
+    int promoted_to;         /* after promotion: the peer id, for frames read along with the HELLO */
     FrameReader *rd;
 } Pending;
 
@@ -108,6 +112,15 @@ typedef struct {
     int32_t online_from[MAX_P];  /* tick a player came (or comes) back on, INT32_MAX if never */
     bool frozen[MAX_P];          /* under command query or offline: its tick commands are no longer accepted */
     int32_t test_drop_at;        /* test hook: vanish at this tick after a partial send, -1 = off */
+    bool test_no_mesh;           /* test hook: never link with peers (a player behind a firewall) */
+
+    /* meshing (5.6) and latency (5.12) */
+    int mesh_sent;               /* links bitmask last reported with MSG_MESH_STATUS, -1 = none yet */
+    int64_t last_dial;
+    int rtt[MAX_P];              /* round trip to each peer in ms, smoothed; -1 = not measured */
+    int server_rtt;
+    int64_t last_ping;
+    bool refused;                /* the server turned us away; the reason is in conn_error */
 
     /* rejoin (P1): we are coming back into a running match */
     bool rejoining;
@@ -189,6 +202,7 @@ void on_intel(uint8_t type, const uint8_t *p, uint16_t len);
 /* net_thread.c */
 void resend_own(int p);
 void dial_peer(int j);
+void heartbeat(void);
 void net_loop(void);
 void *net_main(void *arg);
 

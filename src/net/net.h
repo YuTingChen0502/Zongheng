@@ -13,6 +13,9 @@ int net_connect(const char *host, uint16_t port);
 int net_connect_ipv4(uint32_t ip_host_order, uint16_t port, int timeout_ms);
 /* IPv4 address of the remote end, host byte order (0 if not IPv4). */
 uint32_t net_peer_ipv4(int fd);
+/* IPv4 address of our own end of a connected socket, host byte order (0 if not IPv4): the address
+ * the other side reached us on. */
+uint32_t net_local_ipv4(int fd);
 
 int64_t now_ms(void);     /* monotonic clock */
 void sleep_ms(int64_t ms);

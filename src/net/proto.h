@@ -27,6 +27,7 @@ enum MsgType {
     MSG_RESULT = 0x0B,        /* result: final scores */
     MSG_CMD_COPY = 0x0C,      /* command copy: same payload as MSG_TICK_CMDS */
     MSG_REJOIN_READY = 0x0D,  /* rejoin: caught up with the command log (empty) */
+    MSG_MESH_STATUS = 0x0E,   /* mesh progress: epoch u8 | bitmask u8 of peers we are linked with (5.6) */
 
     /* server -> player */
     MSG_GAME_SETUP = 0x20,    /* game setup: id, map, params, seed, address table */
@@ -44,11 +45,14 @@ enum MsgType {
     MSG_END = 0x2C,           /* end: final ranking */
     MSG_CMD_LOG = 0x2D,       /* command-log records, whole records only (see proto_log_chunk) */
     MSG_REJOIN = 0x2E,        /* rejoin welcome (from_tick 0) or announcement (RejoinMsg) */
+    MSG_REFUSED = 0x2F,       /* why the server turns us away (UTF-8 text); the connection closes next */
 
     /* player <-> player */
-    MSG_HELLO = 0x40,         /* hello: player id */
+    MSG_HELLO = 0x40,         /* hello: player id u8 | mesh epoch u8 (SetupMsg.epoch) */
     MSG_TICK_CMDS = 0x41,     /* tick commands: tick, command list */
     MSG_LINE = 0x42,          /* secret line: text or quick phrase */
+    MSG_PING = 0x43,          /* latency probe: sender's clock u32 (ms); echoed back as MSG_PONG */
+    MSG_PONG = 0x44,          /* the MSG_PING payload, unchanged */
 };
 
 /* the 8 in-tick commands (5.3) */
@@ -89,7 +93,7 @@ int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, 
 
 /* ---- control messages (player <-> server, peer hello) ---- */
 
-#define PROTO_VERSION 5  /* bump on any wire-format change; the server refuses mismatched clients */
+#define PROTO_VERSION 6  /* bump on any wire-format change; the server refuses mismatched clients */
 #define NAME_LEN 16       /* max player name bytes, not counting the terminator */
 #define MAP_TEXT_MAX 4096
 
@@ -107,6 +111,7 @@ typedef struct {
     uint8_t preset;         /* enum ParamPreset */
     uint32_t match_ticks;   /* 0 = preset default; tests use short matches */
     uint64_t seed;          /* shared seed (5.4) */
+    uint8_t epoch;          /* mesh round: 0, then +1 every time a mesh timeout reseats someone (5.6) */
     uint32_t ip[MAX_P];     /* IPv4, host byte order */
     uint16_t port[MAX_P];
     char name[MAX_P][NAME_LEN + 1];

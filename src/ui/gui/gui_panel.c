@@ -372,12 +372,33 @@ void bar_draw(void)
     snprintf(t, sizeof t, "直連 %d/%d", g.s.peers_up, g.s.n > 0 ? g.s.n - 1 : 0);
     text(t, x, y, FS(14), g.s.n > 0 && g.s.peers_up < g.s.n - 1 ? C_GOLD : C_DIM);
     x += text_size(t, FS(14)).x + FS(18);
-    snprintf(t, sizeof t, "server %s", g.s.server_alive ? "正常" : "離線");
+    if (!g.s.server_alive)
+        snprintf(t, sizeof t, "server 離線");
+    else if (g.s.server_rtt >= 0)
+        snprintf(t, sizeof t, "server %dms", g.s.server_rtt);
+    else
+        snprintf(t, sizeof t, "server 正常");
     text(t, x, y, FS(14), g.s.server_alive ? C_DIM : C_RED);
     x += text_size(t, FS(14)).x + FS(18);
     snprintf(t, sizeof t, "對帳 %s", g.s.desync ? "不一致!" : "一致");
     text(t, x, y, FS(14), g.s.desync ? C_RED : C_DIM);
-    text_right("Enter 選取/出發  數字 人數  右鍵 選單  Esc 取消  Q 離開", b.width - FS(14), y, FS(13), C_FAINT);
+    x += text_size(t, FS(14)).x + FS(18);
+    /* 5.12: every player's round trip; slow links (over 150 ms) in gold */
+    text("延遲", x, y, FS(14), C_DIM);
+    x += text_size("延遲", FS(14)).x + FS(6);
+    for (int k = 0; k < g.s.n; k++) {
+        if (k == g.s.me)
+            continue;
+        if (g.s.rtt[k] >= 0)
+            snprintf(t, sizeof t, "%c%d", pletter(k), g.s.rtt[k]);
+        else
+            snprintf(t, sizeof t, "%c-", pletter(k));
+        text(t, x, y, FS(14), g.s.rtt[k] < 0 ? C_FAINT : g.s.rtt[k] > 150 ? C_GOLD : C_DIM);
+        x += text_size(t, FS(14)).x + FS(8);
+    }
+    const char *help = "Enter 選取/出發  數字 人數  右鍵 選單  Esc 取消  Q 離開";
+    if (x + FS(24) + text_size(help, FS(13)).x < b.width)
+        text_right(help, b.width - FS(14), y, FS(13), C_FAINT);
 }
 
 /* ---------- replay transport ---------- */

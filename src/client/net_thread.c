@@ -2,6 +2,7 @@
 #include "client.h"
 
 static void close_peer(int p, const char *why);
+static FrameReader *released; /* a reader closed from inside its own pump(); pump frees it */
 
 /* ---------- network thread: message handling (5.10, player table) ---------- */
 
@@ -13,12 +14,45 @@ static bool mesh_complete(void)
     return true;
 }
 
+/* While meshing, tell the server who we are linked with whenever that changes (it decides whom
+ * to reseat on a mesh timeout, 5.6 step 7), and say so once we have everyone. */
 static void check_mesh(void)
 {
-    if (G.state == C_MESHING && mesh_complete()) {
-        send_server(MSG_MESH_DONE, NULL, 0);
+    if (G.state != C_MESHING)
+        return;
+    int links = 0;
+    for (int p = 0; p < G.n; p++)
+        if (p != G.me && G.peer_fd[p] >= 0)
+            links |= 1 << p;
+    if (links != G.mesh_sent) {
+        uint8_t b[2] = {G.setup.epoch, (uint8_t)links};
+        send_server(MSG_MESH_STATUS, b, 2);
+        G.mesh_sent = links;
+    }
+    if (mesh_complete()) {
+        uint8_t e = G.setup.epoch;
+        send_server(MSG_MESH_DONE, &e, 1);
         set_state(C_READY);
     }
+}
+
+/* Heartbeat with our clock in it; the server echoes it, which gives us our delay to the server. */
+void heartbeat(void)
+{
+    uint32_t t = (uint32_t)now_ms();
+    uint8_t b[4] = {(uint8_t)(t >> 24), (uint8_t)(t >> 16), (uint8_t)(t >> 8), (uint8_t)t};
+    send_server(MSG_HEARTBEAT, b, 4);
+}
+
+static uint32_t get_u32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+
+/* Fold a new round-trip sample into the shown value (a little smoothing so the bar does not flicker). */
+static void rtt_sample(int *v, uint32_t sent)
+{
+    int ms = (int)((uint32_t)now_ms() - sent);
+    if (ms < 0 || ms > 60000)
+        return;
+    *v = *v < 0 ? ms : (*v * 3 + ms + 2) / 4;
 }
 
 /* A peer link came up mid-match (a rejoin): send our stored commands again for every tick the
@@ -44,15 +78,18 @@ void resend_own(int p)
 /* 5.6 step 4: the lower id dials the higher id. Caller holds G.mx. */
 void dial_peer(int j)
 {
-    uint8_t hello = (uint8_t)G.me;
+    uint8_t hello[2] = {(uint8_t)G.me, G.setup.epoch};
+    if (G.test_no_mesh)
+        return;
     int fd = net_connect_ipv4(G.setup.ip[j], G.setup.port[j], PEER_CONNECT_MS);
+    heartbeat(); /* a dead address takes PEER_CONNECT_MS: keep the server from thinking we are gone */
     if (fd < 0) {
         say("cannot connect to player %d: %s", j, strerror(errno));
-        return; /* TODO: report to the server so it can re-mesh */
+        return; /* we try again every REDIAL_MS; the server reseats whoever stays unreachable */
     }
     G.peer_rd[j] = malloc(sizeof(FrameReader));
     frame_reader_init(G.peer_rd[j]);
-    frame_send(fd, MSG_HELLO, &hello, 1);
+    frame_send(fd, MSG_HELLO, hello, 2);
     pthread_mutex_lock(&G.send_mx[j]);
     G.peer_fd[j] = fd;
     pthread_mutex_unlock(&G.send_mx[j]);
@@ -67,12 +104,12 @@ static void promote_pending(void)
         return; /* 5.10: HELLO before setup is held until we know our own id */
     for (int i = 0; i < MAX_P; i++) {
         Pending *pd = &G.pending[i];
-        if (pd->fd < 0 || pd->id < 0)
-            continue;
-        if (pd->id >= G.n || pd->id >= G.me || G.peer_fd[pd->id] >= 0) {
+        if (pd->fd < 0 || pd->id < 0 || pd->epoch > G.setup.epoch)
+            continue; /* from a mesh round we have not been told about yet: hold it */
+        if (pd->epoch < G.setup.epoch || pd->id >= G.n || pd->id >= G.me || G.peer_fd[pd->id] >= 0) {
             say("bad hello id %d, closing", pd->id);
             close(pd->fd);
-            free(pd->rd);
+            released = pd->rd; /* pump() may still be reading from it: it frees it */
         } else {
             pthread_mutex_lock(&G.send_mx[pd->id]);
             G.peer_fd[pd->id] = pd->fd;
@@ -82,6 +119,7 @@ static void promote_pending(void)
                 say("peer %d connected to us", pd->id);
             if (G.state == C_RUNNING)
                 resend_own(pd->id); /* a rejoin: it may have missed some of our ticks */
+            pd->promoted_to = pd->id; /* frames read with the HELLO belong to this peer now */
         }
         pd->fd = -1;
         pd->rd = NULL;
@@ -89,11 +127,43 @@ static void promote_pending(void)
     check_mesh();
 }
 
+/* 5.6 step 7: a new setup while meshing means someone was reseated. Links to players who kept
+ * their seat stay up; the rest are closed and dialed again under the new epoch. */
+static void on_remesh(const uint8_t *p, uint16_t len)
+{
+    static SetupMsg m;
+    if (proto_decode_setup(p, len, &m) < 0 || m.nplayers != G.n || m.you != G.me || m.epoch <= G.setup.epoch) {
+        anomaly("server", MSG_GAME_SETUP);
+        return;
+    }
+    for (int k = 0; k < G.n; k++) {
+        bool same = m.ip[k] == G.setup.ip[k] && m.port[k] == G.setup.port[k] && strcmp(m.name[k], G.setup.name[k]) == 0;
+        if (k != G.me && !same && G.peer_fd[k] >= 0)
+            close_peer(k, "seat changed");
+    }
+    G.setup = m;
+    if (!G.quiet && !G.ui)
+        say("mesh timeout: someone was reseated; meshing again (epoch %u)", (unsigned)m.epoch);
+    say("有人連不上其他玩家，座位改由電腦玩家補上，重新互連");
+    set_state(C_MESHING);
+    G.mesh_sent = -1;
+    for (int j = G.me + 1; j < G.n; j++)
+        if (G.peer_fd[j] < 0)
+            dial_peer(j);
+    G.last_dial = now_ms();
+    promote_pending();
+    check_mesh();
+}
+
 static void on_setup(const uint8_t *p, uint16_t len)
 {
     char err[128];
+    if (G.state == C_MESHING || G.state == C_READY) {
+        on_remesh(p, len);
+        return;
+    }
     if (G.state != C_WAIT_SETUP) {
-        anomaly("server", MSG_GAME_SETUP); /* TODO: re-mesh after a mesh timeout (5.6 step 7) */
+        anomaly("server", MSG_GAME_SETUP);
         return;
     }
     if (proto_decode_setup(p, len, &G.setup) < 0 ||
@@ -141,8 +211,13 @@ static void on_setup(const uint8_t *p, uint16_t len)
     }
     set_state(C_MESHING);
 
+    if (G.test_no_mesh && G.listen_fd >= 0) { /* nobody can reach us, and we reach nobody */
+        close(G.listen_fd);
+        G.listen_fd = -1;
+    }
     for (int j = G.me + 1; j < G.n; j++)
         dial_peer(j);
+    G.last_dial = now_ms();
     promote_pending();
     check_mesh();
 }
@@ -271,7 +346,19 @@ static void on_server_message(uint8_t type, const uint8_t *p, uint16_t len)
         on_offline(p, len);
         return;
     case MSG_HEARTBEAT:
+        if (len == 4)
+            rtt_sample(&G.server_rtt, get_u32(p));
         return;
+    case MSG_REFUSED: {
+        int n = len < sizeof G.conn_error ? len : (int)sizeof G.conn_error - 1;
+        memcpy(G.conn_error, p, (size_t)n);
+        G.conn_error[n] = '\0';
+        G.refused = true;
+        log_line(TONE_BAD, G.conn_error);
+        if (!G.ui && !G.quiet)
+            say("server refused us: %s", G.conn_error);
+        return;
+    }
     case MSG_CARD_KIND:
     case MSG_WATCH_NOTICE:
     case MSG_WATCH_RESULT:
@@ -302,6 +389,14 @@ static void on_peer_message(int from, uint8_t type, const uint8_t *p, uint16_t l
             say("dropping bad tick commands from player %d", from); /* 5.10: out-of-range tick is an anomaly */
         return;
     }
+    case MSG_PING:
+        if (len == 4)
+            send_dest(from, MSG_PONG, p, len);
+        return;
+    case MSG_PONG:
+        if (len == 4)
+            rtt_sample(&G.rtt[from], get_u32(p));
+        return;
     case MSG_LINE: { /* 5.10: shown only while we are on a line with the sender, else dropped */
         char text[LINE_TEXT_MAX + 1], shown[UI_LOG_LEN];
         if (G.state != C_RUNNING || G.world.line[G.me] != from || proto_decode_line(p, len, text, sizeof text) < 0)
@@ -328,7 +423,13 @@ static bool pump(int fd, FrameReader *rd, void (*handle)(int, uint8_t, const uin
     while (frame_reader_next(rd, &type, &payload, &len)) {
         pthread_mutex_lock(&G.mx);
         handle(who, type, payload, len);
+        bool gone = released == rd;
         pthread_mutex_unlock(&G.mx);
+        if (gone) {
+            free(rd);
+            released = NULL;
+            break;
+        }
     }
     return true;
 }
@@ -341,11 +442,16 @@ static void server_handler(int who, uint8_t type, const uint8_t *p, uint16_t len
 
 static void pending_handler(int i, uint8_t type, const uint8_t *p, uint16_t len)
 {
-    if (type != MSG_HELLO || len != 1 || G.pending[i].id >= 0) {
+    if (G.pending[i].fd < 0 && G.pending[i].promoted_to >= 0) { /* came in the same read as its HELLO */
+        on_peer_message(G.pending[i].promoted_to, type, p, len);
+        return;
+    }
+    if (type != MSG_HELLO || len != 2 || G.pending[i].id >= 0) {
         anomaly("unidentified peer", type);
         return;
     }
     G.pending[i].id = p[0];
+    G.pending[i].epoch = p[1];
     promote_pending();
 }
 
@@ -359,6 +465,7 @@ static void on_accept(void)
         if (G.pending[i].fd < 0) {
             G.pending[i].fd = fd;
             G.pending[i].id = -1;
+            G.pending[i].promoted_to = -1;
             G.pending[i].rd = malloc(sizeof(FrameReader));
             frame_reader_init(G.pending[i].rd);
             return;
@@ -377,6 +484,8 @@ static void close_peer(int p, const char *why)
     pthread_mutex_unlock(&G.send_mx[p]);
     free(G.peer_rd[p]);
     G.peer_rd[p] = NULL;
+    G.rtt[p] = -1;
+    check_mesh(); /* while meshing, the server must know this link is gone */
     /* 5.7: we keep waiting on p; the server queries everyone and announces its offline tick */
 }
 
@@ -384,6 +493,10 @@ void net_loop(void)
 {
     int64_t last_hb = 0;
     while (!G.quit) {
+        if (released) { /* closed outside any pump() (promote_pending from on_setup) */
+            free(released);
+            released = NULL;
+        }
         /* Snapshot which fd sits in which slot. A pending connection can be promoted into
          * the peer table mid-loop; without the snapshot we would read its fd twice and block. */
         int peer_snap[MAX_P], pend_snap[MAX_P];
@@ -394,7 +507,8 @@ void net_loop(void)
         fd_set rs;
         FD_ZERO(&rs);
         int maxfd = G.listen_fd;
-        FD_SET(G.listen_fd, &rs);
+        if (G.listen_fd >= 0)
+            FD_SET(G.listen_fd, &rs);
         if (G.server_alive) {
             FD_SET(G.server_fd, &rs);
             if (G.server_fd > maxfd)
@@ -420,7 +534,7 @@ void net_loop(void)
             break;
         }
 
-        if (FD_ISSET(G.listen_fd, &rs)) {
+        if (G.listen_fd >= 0 && FD_ISSET(G.listen_fd, &rs)) {
             pthread_mutex_lock(&G.mx);
             on_accept();
             pthread_mutex_unlock(&G.mx);
@@ -462,10 +576,26 @@ void net_loop(void)
         }
         int64_t now = now_ms();
         if (G.server_alive && now - last_hb >= HEARTBEAT_MS) {
-            send_server(MSG_HEARTBEAT, NULL, 0);
+            heartbeat();
             last_hb = now;
         }
         pthread_mutex_lock(&G.mx);
+        if (G.state == C_MESHING && now - G.last_dial >= REDIAL_MS) {
+            for (int j = G.me + 1; j < G.n; j++)
+                if (G.peer_fd[j] < 0)
+                    dial_peer(j);
+            G.last_dial = now_ms();
+            promote_pending();
+            check_mesh();
+        }
+        if (G.state >= C_MESHING && G.state < C_ENDED && now - G.last_ping >= PING_MS) {
+            uint32_t t = (uint32_t)now;
+            uint8_t b[4] = {(uint8_t)(t >> 24), (uint8_t)(t >> 16), (uint8_t)(t >> 8), (uint8_t)t};
+            for (int k = 0; k < G.n; k++)
+                if (k != G.me && G.peer_fd[k] >= 0)
+                    send_dest(k, MSG_PING, b, 4);
+            G.last_ping = now;
+        }
         if (!G.ui && G.tick_done && (G.end_received || !G.server_alive || now - G.done_at > END_WAIT_MS))
             G.quit = true; /* with a UI, the player leaves the final screen with q */
         pthread_cond_broadcast(&G.cv);

@@ -62,6 +62,7 @@ int main(void)
     su.preset = PRESET_SHORT;
     su.match_ticks = 80;
     su.seed = 0x0123456789abcdefULL;
+    su.epoch = 2; /* third mesh round (5.6 step 7) */
     for (int i = 0; i < 3; i++) {
         su.ip[i] = 0x7f000001;
         su.port[i] = (uint16_t)(5000 + i);
@@ -71,7 +72,7 @@ int main(void)
     su.map_len = (uint16_t)strlen(su.map_text);
     len = proto_encode_setup(big, sizeof big, &su);
     CHECK(len > 0 && proto_decode_setup(big, (size_t)len, &su2) == 0);
-    CHECK(su2.you == 2 && su2.seed == su.seed && su2.port[2] == 5002 && strcmp(su2.name[1], "p1") == 0);
+    CHECK(su2.you == 2 && su2.seed == su.seed && su2.epoch == 2 && su2.port[2] == 5002 && strcmp(su2.name[1], "p1") == 0);
     CHECK(strcmp(su2.map_text, su.map_text) == 0);
     big[0] = 5; /* you >= nplayers */
     CHECK(proto_decode_setup(big, (size_t)len, &su2) == -1);

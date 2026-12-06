@@ -54,7 +54,14 @@ build/zh-client --name alice  # in another terminal (80x24 or larger, UTF-8)
 Keys: arrows or `hjkl` move the cursor; `Enter` on your own stack selects it, `Enter` on an
 adjacent cell sends it (type `1`-`9` first to send only that many); `Esc` cancels; `f` fires in a
 standoff; `q` quits. The bottom bar is the network status: tick, who we are waiting for, direct
-peer links, server, and the fingerprint check.
+peer links, the server's delay, the fingerprint check, and the round trip to every other player in
+ms (`B12` = 12 ms to player B, `B-` = no link).
+
+Over a LAN: start `zh-server` on one machine and point every client at its address
+(`--server 192.168.x.y:7700`). Players must be able to reach each other directly (P2P), so each
+client's listening port must not be blocked by a firewall. Whoever cannot link up with everyone
+within 10 s is taken out (the client says why) and a bot takes the seat. Bots run on the server's
+machine; the server tells remote players its LAN address for them.
 
 Alliances and secret lines (R4, R6.4):
 
