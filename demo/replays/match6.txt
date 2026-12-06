@@ -1,0 +1,35 @@
+highlights:
+  tick    97  fight in f5, winner F
+  tick    98  fight in a5, winner -
+  tick   126  fight in a3, winner A
+  tick   134  A joins D in e1
+  tick   194  fight in a4, winner -
+  tick   203  fight in e1, winner D
+  tick   228  fight in a4, winner -
+  tick   250  fight in a4, winner -
+  tick   306  fight in a5, winner -
+  tick   317  fight in e2, winner -
+  tick   321  fight in d1, winner F
+  tick   444  fight in b1, winner -
+  tick   508  fight in a2, winner A
+  tick   643  fight in a3, winner D
+  tick   748  fight in a4, winner -
+  tick   840  endgame: points doubled
+  tick   898  A defects in b1
+  tick   898  standoff in b1
+  tick   903  fight in b1, winner D
+  tick   957  fight in c3, winner B
+  tick  1129  fight in d5, winner A
+replay: 6 players, seed 1b5dfc4f6791d5a5, 7194 records, tick 1200/1200, fingerprint e6f37cd2108e7ff9
+  A score 526.12 units 4
+  B score 1762.00 units 6
+  C score 767.00 units 1
+  D score 1806.44 units 2
+  E score 1730.00 units 7
+  F score 652.00 units 1
+  A mission: 結束時身在聯手之中 -> not done
+  B mission: 結束時擁有 4 塊以上地盤 -> DONE
+  C mission: 結束時擁有 4 塊以上地盤 -> not done
+  D mission: 結束時擁有 4 塊以上地盤 -> DONE
+  E mission: 結束時佔有 a5 -> not done
+  F mission: 結束時佔有 f4 -> not done

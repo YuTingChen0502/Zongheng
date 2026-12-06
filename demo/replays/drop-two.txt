@@ -1,0 +1,27 @@
+highlights:
+  tick    63  B offline from here (5.7)
+  tick    63  F offline from here (5.7)
+  tick    73  F failed a reveal, back to d5
+  tick    77  B failed a reveal, back to d1
+  tick    78  fight in d1, winner -
+  tick    81  F failed a reveal, back to f5
+  tick    81  fight in f5, winner D
+  tick    82  fight in d5, winner F
+  tick   123  fight in e5, winner D
+  tick   124  fight in b5, winner C
+  tick   134  fight in a3, winner E
+replay: 6 players, seed 2f436c13a5ddb8e8, 762 records, tick 160/160, fingerprint 47ba6b7fa891f8ac
+  B offline from tick 63
+  F offline from tick 63
+  A score 224.00 units 4
+  B score 180.00 units 3 (offline)
+  C score 158.00 units 2
+  D score 232.00 units 3
+  E score 222.00 units 1
+  F score 178.00 units 1 (offline)
+  A mission: 結束時擁有 4 塊以上地盤 -> DONE
+  B mission: 結束時擁有 4 塊以上地盤 -> not done
+  C mission: 結束時積分贏過 D -> not done
+  D mission: 結束時身在聯手之中 -> not done
+  E mission: 結束時擁有 4 塊以上地盤 -> not done
+  F mission: 結束時佔有 f5 -> not done

@@ -1,0 +1,49 @@
+[server] listening on port 41037, waiting for 4 players
+[server] spawned bot1 (pid 22450)
+[server] spawned bot2 (pid 22451)
+[server] spawned bot3 (pid 22452)
+[server] spawned bot4 (pid 22453)
+[server] bot1 joined (1/4)
+[server] bot2 joined (2/4)
+[server] bot3 joined (3/4)
+[server] bot4 joined (4/4)
+[server] game set up: 4 players, map maps/short4.txt, seed be7231fb5ac717a8, log build/itest-resync4.zhlog
+[server] state WAIT_PLAYERS -> MESHING
+[server] player 0 (bot1) meshed
+[server] player 1 (bot2) meshed
+[server] player 2 (bot3) meshed
+[server] player 3 (bot4) meshed
+[server] everyone meshed; match starts in 3000 ms
+[server] state MESHING -> RUNNING
+[server] DESYNC at tick 60: p0=70273b9cc2ff65d0 p1=a74c8d637c4159d5 p2=70273b9cc2ff65d0 p3=70273b9cc2ff65d0
+[bot2] server reports DESYNC at tick 60
+[bot1] server reports DESYNC at tick 60
+[bot4] server reports DESYNC at tick 60
+[bot3] server reports DESYNC at tick 60
+[server] resync: asking player 0 for its world at tick 60
+[server] resync: sent player 0's world at tick 60 to player 1
+[bot2] 對帳不一致：已從 server 取得第 60 拍的正確世界，重算到第 60 拍
+[server] player 3 taps 3<->1 until tick 231
+[bot1] finished at tick 160, fingerprint b71e85f7edfc3ec2, score 126.00, fights 0 joins 0 defects 0 lines 2 cards 0 intel 0 voice 0/0
+[bot2] finished at tick 160, fingerprint b71e85f7edfc3ec2, score 160.00, fights 0 joins 0 defects 0 lines 2 cards 0 intel 0 voice 0/0
+[bot3] finished at tick 160, fingerprint b71e85f7edfc3ec2, score 176.00, fights 0 joins 0 defects 0 lines 2 cards 0 intel 0 voice 0/0
+[bot4] finished at tick 160, fingerprint b71e85f7edfc3ec2, score 166.00, fights 0 joins 0 defects 0 lines 2 cards 1 intel 0 voice 0/0
+[server] player 0 finished at tick 160, fingerprint b71e85f7edfc3ec2
+[server] player 1 finished at tick 160, fingerprint b71e85f7edfc3ec2
+[server] player 2 finished at tick 160, fingerprint b71e85f7edfc3ec2
+[server] player 3 finished at tick 160, fingerprint b71e85f7edfc3ec2
+[server] all 4 online players finished; final fingerprints AGREE (b71e85f7edfc3ec2)
+[server] mission A: 結束時積分贏過 D -> not done
+[server] mission B: 結束時積分贏過 C -> not done
+[server] mission C: 結束時積分贏過 B -> DONE
+[server] mission D: 結束時佔有 c5 -> not done
+[bot2] missions revealed at tick 160; mine not done
+[server] state RUNNING -> ENDED
+[bot2] match over; server says fingerprints agree
+[bot3] missions revealed at tick 160; mine DONE
+[bot3] match over; server says fingerprints agree
+[bot1] missions revealed at tick 160; mine not done
+[bot1] match over; server says fingerprints agree
+[bot4] missions revealed at tick 160; mine not done
+[bot4] match over; server says fingerprints agree
+server exit 0

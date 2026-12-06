@@ -1,0 +1,20 @@
+highlights:
+  tick    43  B offline from here (5.7)
+  tick    53  B failed a reveal, back to d1
+  tick    56  B back in the match (rejoin)
+  tick    60  fight in c5, winner D
+  tick    61  B failed a reveal, back to e2
+  tick   100  fight in b5, winner C
+  tick   165  fight in d2, winner B
+  tick   180  fight in c4, winner C
+replay: 4 players, seed 449ac19a94a5ae53, 945 records, tick 240/240, fingerprint a3e38277e1a7d895
+  B offline from tick 43
+  B back from tick 56
+  A score 256.00 units 3
+  B score 258.00 units 6 (rejoined)
+  C score 322.00 units 3
+  D score 322.00 units 4
+  A mission: 結束時積分贏過 C -> not done
+  B mission: 結束時擁有 5 塊以上地盤 -> not done
+  C mission: 結束時積分贏過 A -> DONE
+  D mission: 結束時擁有 5 塊以上地盤 -> not done
