@@ -124,7 +124,7 @@ int main(void)
     reveal(2, 5, 2);
     step();
     CHECK(w.region[2].units[0] == 0 && w.region[2].units[1] == 1 && w.region[2].units[2] == 0);
-    CHECK(w.score[0] - s0 == 1280 && w.score[1] - s1 == 1920);
+    CHECK(w.score[0] - s0 == 128 * p.merit_coeff && w.score[1] - s1 == 192 * p.merit_coeff); /* 〔戰功係數〕 x 4 x 4/5, split 2:3 */
     CHECK(engine_alliance_at(&w, 2, 1) < 0); /* one player left: no alliance */
 
     /* R4.7 defection: stays put, standoff begins, and the standoff times out into a fight */

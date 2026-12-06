@@ -32,7 +32,7 @@ void params_standard(Params *p, int players)
     p->hq_floor = 3;
     p->march_ticks = SEC(10);
     p->standoff_ticks = SEC(15);
-    p->merit_coeff = 10;
+    p->merit_coeff = 30;
     p->idle_ticks = SEC(30);
     p->hand_max = 2;
     p->watch_ticks = SEC(20);
@@ -62,7 +62,7 @@ void params_short(Params *p, int players)
     p->hq_floor = 3;
     p->march_ticks = SEC(5);
     p->standoff_ticks = SEC(10);
-    p->merit_coeff = 10;
+    p->merit_coeff = 30;
     p->idle_ticks = SEC(30);
     p->hand_max = 2;
     p->watch_ticks = SEC(15);

@@ -4,3 +4,4 @@ build/
 *.log
 *.zhlog
 .DS_Store
+build-*/

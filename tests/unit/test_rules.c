@@ -100,13 +100,13 @@ int main(void)
     step();
     CHECK(w.region[0].units[0] == 0 && engine_total_units(&w, 0) == 3 && saw(EV_INVALID_CMD));
 
-    /* R5.3 + R5.5: 5 attack 3 -> 2 survive; merit = 10 * 3 * min(1, 3/5) = 18 points */
+    /* R5.3 + R5.5: 5 attack 3 -> 2 survive; merit = 〔戰功係數〕 * 3 * min(1, 3/5) points */
     reset();
     w.region[1].units[0] = 5;
     w.region[2].units[1] = 3;
     march(0, 1, 5, 4, 2, 2, 4, true);
     CHECK(w.region[2].units[0] == 2 && w.region[2].units[1] == 0);
-    CHECK(w.score[0] == 18 * CENTI + 0 * CENTI + (w.tick / TICKS_PER_SEC) * p.territory_centi);
+    CHECK(w.score[0] == (int64_t)p.merit_coeff * 3 * 3 * CENTI / 5 + (w.tick / TICKS_PER_SEC) * p.territory_centi);
     CHECK(saw(EV_FIGHT));
 
     /* bigger enemy: merit = 10 * e when e >= s; equal sides wipe each other out, no merit */

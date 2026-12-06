@@ -1,0 +1,8 @@
+# 4 players, short version: 5x5, mirror and rotation symmetric (every HQ is a corner).
+# zh-sim (300 x 10 games, 2026-12-06): win% 22-26 by seat.
+# Legend: digit k = HQ of player k, T = neutral territory, C = central territory, . = general region.
+1 . T . 2
+. T . T .
+T . C . T
+. T . T .
+3 . T . 4

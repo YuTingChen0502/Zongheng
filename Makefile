@@ -7,7 +7,7 @@
 #   src/server  zh-server
 #   src/client  zh-client (bot mode included)
 #   src/ui      ui.h seam, playback, curses/ and gui/ front ends
-#   tools       zh-replay
+#   tools       zh-replay, zh-sim (balance simulator)
 CC      ?= cc
 SAN     ?= -fsanitize=address,undefined
 CFLAGS  ?= -std=c11 -Wall -Wextra -Wpedantic -Wshadow -O1 -g $(SAN)
@@ -21,7 +21,7 @@ LIBHDR  := $(wildcard src/core/*.h src/net/*.h)
 OBJS    := $(LIBSRC:%.c=$(BUILD)/%.o)
 LIB     := $(BUILD)/libzh.a
 TESTS   := $(patsubst tests/unit/%.c,$(BUILD)/%,$(wildcard tests/unit/test_*.c))
-PROGS   := $(BUILD)/zh-server $(BUILD)/zh-client $(BUILD)/zh-replay
+PROGS   := $(BUILD)/zh-server $(BUILD)/zh-client $(BUILD)/zh-replay $(BUILD)/zh-sim
 
 SERVER_SRC := $(wildcard src/server/*.c)
 CLIENT_SRC := $(wildcard src/client/*.c)
@@ -63,6 +63,10 @@ $(BUILD)/zh-client: $(CLIENT_SRC) $(wildcard src/client/*.h) $(CURSES_SRC) $(UI_
 # The replay tool reuses an interface; it supplies the ui.h functions itself.
 $(BUILD)/zh-replay: tools/replay.c $(CURSES_SRC) $(UI_DEP) $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(UI_CPPFLAGS) tools/replay.c $(CURSES_SRC) $(PLAYBACK) $(LIB) -o $@ $(LDFLAGS) $(LDLIBS) $(CURSES)
+
+# Balance simulator: bots straight through the engine, no network (see tools/sim.c).
+$(BUILD)/zh-sim: tools/sim.c $(PLAYBACK) $(UI_DEP) $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(UI_CPPFLAGS) tools/sim.c $(PLAYBACK) $(LIB) -o $@ $(LDFLAGS) $(LDLIBS)
 
 gui: $(BUILD)/zh-gui $(BUILD)/zh-replay-gui
 

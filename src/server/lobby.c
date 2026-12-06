@@ -108,7 +108,7 @@ void begin_game(void)
         send_setup(p);
     if (log_open(S.log_path, s) < 0)
         fprintf(stderr, "[server] warning: cannot write log %s\n", S.log_path);
-    printf("[server] game set up: %d players, seed %016llx, log %s\n", S.nplayers,
+    printf("[server] game set up: %d players, map %s, seed %016llx, log %s\n", S.nplayers, S.map_path,
            (unsigned long long)seed, S.log_path);
     S.mesh_deadline = now_ms() + MESH_TIMEOUT_MS;
     set_state(S_MESHING);
