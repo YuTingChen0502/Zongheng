@@ -20,4 +20,4 @@ jobs:
       - run: make test
       - run: make itest
         env:
-          ITEST_ONLY: "4 kill1 freeze rejoin mesh spectate"
+          ITEST_ONLY: "4 kill1 freeze rejoin mesh spectate llm"

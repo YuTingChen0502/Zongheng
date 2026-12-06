@@ -1,5 +1,5 @@
 /* bot.c - the computer player inside the client: bot_decide() (src/core/bot_brain.c) wired to the
- * lockstep command queue (5.12). An LLM player plugs in here the same way. */
+ * lockstep command queue (5.12). The LLM player (llm.c) takes over while its calls work. */
 #include "client.h"
 
 #include "bot_brain.h"
