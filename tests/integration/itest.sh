@@ -355,4 +355,39 @@ for n in 4 2; do
     fi
 done
 
+if want spectate; then
+# P1 extras in one match: a spectator follows it live (zh-replay --watch) and must land on the
+# players' fingerprint; the server deals secret missions and every bot agrees with the server on
+# whether its own was done; bots turn their microphones on (--test-voice-bots) with stand-ins for
+# sox, so voice frames travel on the secret lines.
+ZH_VOICE_REC='while :; do head -c 800 /dev/zero; sleep 0.1; done' ZH_VOICE_PLAY='cat >/dev/null' \
+    run spectate -n 4 -t 240 --test-voice-bots
+tlimit 120 build/zh-replay --watch "127.0.0.1:$(port_of spectate)" --check >build/itest-spectate.watch 2>&1 &
+wpid=$!
+wait "$pid"
+wait "$wpid"
+check spectate 0
+out=build/itest-spectate.out
+fp=$(grep -o 'fingerprints AGREE ([0-9a-f]*)' "$out" | grep -o '[0-9a-f]\{16\}')
+if ! grep -q "fingerprint $fp" build/itest-spectate.watch; then
+    echo "itest spectate: FAIL (the spectator did not end on $fp)"
+    cat build/itest-spectate.watch
+    fail=1
+fi
+dealt=$(grep -c '^\[server\] mission [A-H]:' "$out")
+done_s=$(grep -c '^\[server\] mission [A-H]:.* DONE$' "$out")
+done_b=$(grep -c 'missions revealed at tick [0-9]*; mine DONE' "$out")
+if [ "$dealt" -ne 4 ] || [ "$done_s" -ne "$done_b" ] || ! grep -q 'mission: .* -> ' build/itest-spectate.watch; then
+    echo "itest spectate: FAIL (missions: $dealt dealt, server says $done_s done, bots say $done_b)"
+    fail=1
+fi
+lines=$(grep -o 'lines [0-9]*' "$out" | awk '{s += $2} END {print s + 0}')
+heard=$(grep -o 'voice [0-9]*/[0-9]*' "$out" | awk -F/ '{s += $2} END {print s + 0}')
+if [ "$lines" -gt 0 ] && [ "$heard" -eq 0 ]; then
+    echo "itest spectate: FAIL ($lines secret line(s) opened but no voice was heard)"
+    fail=1
+fi
+echo "itest spectate: missions $done_s/$dealt done (bots agree), $lines line(s), $heard voice bytes heard"
+fi
+
 exit $fail

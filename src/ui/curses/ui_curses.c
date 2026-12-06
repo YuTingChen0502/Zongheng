@@ -213,8 +213,8 @@ static void draw_side(int src, int count)
     int order[MAX_P];
     for (int k = 0; k < snap.n; k++)
         order[k] = k;
-    for (int i = 1; i < snap.n; i++) /* insertion sort by score, ties by id (R1.4 ranks on score) */
-        for (int j = i; j > 0 && w->score[order[j]] > w->score[order[j - 1]]; j--) {
+    for (int i = 1; i < snap.n; i++) /* insertion sort by score, ties by id (R1.4); missions count at the end */
+        for (int j = i; j > 0 && ui_final_score(&snap, order[j]) > ui_final_score(&snap, order[j - 1]); j--) {
             int t = order[j];
             order[j] = order[j - 1];
             order[j - 1] = t;
@@ -222,15 +222,25 @@ static void draw_side(int src, int count)
     for (int i = 0; i < snap.n; i++) {
         int k = order[i];
         attron(pcolor(k) | (k == snap.me ? A_BOLD : 0));
-        mvprintw(y++, SIDE_X, "%c %-6.6s%7lld.%02lld%s", pletter(k), snap.name[k],
-                 (long long)(w->score[k] / CENTI), (long long)(w->score[k] % CENTI),
-                 v.spotlit[k] && w->score[k] > 0 ? " ★" : "");
+        int64_t sc = ui_final_score(&snap, k);
+        mvprintw(y++, SIDE_X, "%c %-6.6s%7lld.%02lld%s", pletter(k), snap.name[k], (long long)(sc / CENTI),
+                 (long long)(sc % CENTI),
+                 snap.missions_known ? (snap.mission_done[k] ? "+任" : "")
+                 : v.spotlit[k] && w->score[k] > 0 ? " ★" : "");
         attroff(pcolor(k) | A_BOLD);
     }
     y++;
     attron(pcolor(snap.me) | A_BOLD);
-    mvprintw(y++, SIDE_X, "你是 %c  人馬 %d", pletter(snap.me), engine_total_units(w, snap.me));
+    mvprintw(y++, SIDE_X, "%s %c  人馬 %d", snap.replay ? "焦點" : "你是", pletter(snap.me), engine_total_units(w, snap.me));
     attroff(pcolor(snap.me) | A_BOLD);
+    if (snap.mission.kind != MISSION_NONE) { /* R1.6: only we see it */
+        char mt[64], line[80];
+        mission_text(&snap.map, &snap.mission, mt, sizeof mt);
+        snprintf(line, sizeof line, "任務：%s", mt);
+        attron(COLOR_PAIR(PAIR_GOOD));
+        put_cols(y++, SIDE_X, line, COLS - SIDE_X - 1);
+        attroff(COLOR_PAIR(PAIR_GOOD));
+    }
 
     /* hand (R6.6): kinds the server told us; a card still on its way shows as ? */
     char hand[40] = "";
@@ -292,7 +302,7 @@ static void draw_side(int src, int count)
     int peer = w->line[snap.me];
     if (peer >= 0) {
         attron(COLOR_PAIR(PAIR_LINE) | A_BOLD);
-        mvprintw(y++, SIDE_X, "密線：與 %c 通話中", pletter(peer));
+        mvprintw(y++, SIDE_X, snap.voice_on ? "密線：與 %c 語音中" : "密線：與 %c 通話中", pletter(peer));
         attroff(COLOR_PAIR(PAIR_LINE) | A_BOLD);
     } else {
         mvprintw(y++, SIDE_X, "密線：無");
@@ -307,14 +317,17 @@ static void draw_side(int src, int count)
     y++;
     static const char *help[] = {
         "方向鍵/hjkl 游標",  "Enter 選人馬/出發", "1-9 人數  Esc 取消", "f 交火    a 聯手",
-        "d 倒戈 p+字母 允許", "c+字母 密線/掛斷",  "m 傳話    q 離開",  "w 監視 e+兩字母監聽",
+        "d 倒戈 p+字母 允許", "c+字母 密線/掛斷",  "m 傳話 v 語音 q 離開",  "w 監視 e+兩字母監聽",
     };
     static const char *replay_help[] = {
         "空白 暫停/播放",    "+ - 速度",          ", . 單步（暫停時）", "[ ] 倒退/快進 10 秒",
         "v 全知/玩家視角",   "Tab 換玩家",        "q 離開",
     };
-    const char **h = snap.replay ? replay_help : help;
-    int nh = snap.replay ? (int)(sizeof replay_help / sizeof replay_help[0]) : (int)(sizeof help / sizeof help[0]);
+    static const char *watch_help[] = {"空白 暫停/跟上",  "v 全知/玩家視角",   "Tab 換玩家", "q 離開"};
+    const char **h = snap.spectator ? watch_help : snap.replay ? replay_help : help;
+    int nh = snap.spectator ? (int)(sizeof watch_help / sizeof watch_help[0])
+           : snap.replay    ? (int)(sizeof replay_help / sizeof replay_help[0])
+                            : (int)(sizeof help / sizeof help[0]);
     for (int i = 0; i < nh && y < LINES - 2; i++)
         mvprintw(y++, SIDE_X, "%s", h[i]);
 }
@@ -479,7 +492,7 @@ int ui_run(void)
         ui_snapshot(&snap);
         erase();
         if (snap.phase < 4 || snap.map.n == 0) {
-            mvprintw(LINES / 2, 4, "縱橫：%s", phase_text[snap.phase]);
+            mvprintw(LINES / 2, 4, "縱橫%s：%s", snap.spectator ? "觀戰" : "", phase_text[snap.phase]);
             if (snap.countdown_ms > 0)
                 mvprintw(LINES / 2 + 1, 4, "%lld 秒後開始", (long long)(snap.countdown_ms + 999) / 1000);
             mvprintw(LINES / 2 + 3, 4, "q 離開");
@@ -575,6 +588,10 @@ int ui_run(void)
                 mode = MODE_TAP1;
             break;
         case 'c': mode = MODE_CALL; break;
+        case 'v':
+            if (!ui_voice())
+                say_flash("語音要先開密線（c），且電腦要裝 sox");
+            break;
         case 'm':
             if (snap.world.line[snap.me] >= 0)
                 mode = MODE_COMPOSE;

@@ -27,8 +27,9 @@ enum MsgType {
     MSG_RESULT = 0x0B,        /* result: final scores */
     MSG_CMD_COPY = 0x0C,      /* command copy: same payload as MSG_TICK_CMDS */
     MSG_REJOIN_READY = 0x0D,  /* rejoin: caught up with the command log (empty) */
-    MSG_MESH_STATUS = 0x0E,
-    MSG_WORLD_DUMP = 0x0F,    /* resync (5.8, P1): tick u32 | the world at that tick (worldio.h) */   /* mesh progress: epoch u8 | bitmask u8 of peers we are linked with (5.6) */
+    MSG_MESH_STATUS = 0x0E,   /* mesh progress: epoch u8 | bitmask u8 of peers we are linked with (5.6) */
+    MSG_WORLD_DUMP = 0x0F,    /* resync (5.8, P1): tick u32 | the world at that tick (worldio.h) */
+    MSG_SPECTATE = 0x10,      /* spectator (5.12, P1): protocol version u16; sends nothing else but heartbeats */
 
     /* server -> player */
     MSG_GAME_SETUP = 0x20,    /* game setup: id, map, params, seed, address table */
@@ -50,6 +51,8 @@ enum MsgType {
     MSG_RESYNC = 0x32,        /* resync: tick u32 | a correct world at that tick; take it and recompute */
     MSG_RELAY = 0x30,         /* backup relay (5.7): player u8 | that player's tick-command payload */
     MSG_REFUSED = 0x2F,       /* why the server turns us away (UTF-8 text); the connection closes next */
+    MSG_MISSION = 0x33,       /* your secret mission (R1.6, P1): kind u8 | arg u8; only you get it */
+    MSG_MISSIONS = 0x34,      /* at the end, everyone's missions: n u8 | n x (kind u8 | arg u8) */
 
     /* player <-> player */
     MSG_HELLO = 0x40,         /* hello: player id u8 | mesh epoch u8 (SetupMsg.epoch) */
@@ -57,6 +60,7 @@ enum MsgType {
     MSG_LINE = 0x42,          /* secret line: text or quick phrase */
     MSG_PING = 0x43,          /* latency probe: sender's clock u32 (ms); echoed back as MSG_PONG */
     MSG_PONG = 0x44,          /* the MSG_PING payload, unchanged */
+    MSG_VOICE = 0x45,         /* voice line (R6.4, P1, experimental): seq u16 | 8 kHz 8-bit mu-law audio */
 };
 
 /* the 8 in-tick commands (5.3) */
@@ -97,7 +101,7 @@ int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, 
 
 /* ---- control messages (player <-> server, peer hello) ---- */
 
-#define PROTO_VERSION 8  /* bump on any wire-format change; the server refuses mismatched clients */
+#define PROTO_VERSION 9  /* bump on any wire-format change; the server refuses mismatched clients */
 #define NAME_LEN 16       /* max player name bytes, not counting the terminator */
 #define MAP_TEXT_MAX 4096
 
@@ -182,6 +186,7 @@ int proto_decode_rejoin(const uint8_t *in, size_t len, RejoinMsg *m); /* -1 unle
 #define LOG_REC_HDR 7
 #define LOG_OFFLINE 0x80
 #define LOG_ONLINE 0x40
+#define LOG_MISSION 0x20 /* tick 0, player LOG_MISSION | p, payload kind u8 | arg u8: written at the end (R1.6) */
 
 int proto_encode_log_rec(uint8_t *out, size_t cap, uint32_t tick, uint8_t player, const uint8_t *payload,
                          uint16_t len);

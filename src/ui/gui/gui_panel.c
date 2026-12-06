@@ -69,11 +69,10 @@ static float section(const char *title, float x, float y, float w)
 
 static int score_order(int *order)
 {
-    const World *w = &g.s.world;
     for (int k = 0; k < g.s.n; k++)
         order[k] = k;
-    for (int i = 1; i < g.s.n; i++) /* by score, ties by id (R1.4) */
-        for (int j = i; j > 0 && w->score[order[j]] > w->score[order[j - 1]]; j--) {
+    for (int i = 1; i < g.s.n; i++) /* by score, ties by id (R1.4); missions count at the end (R1.6) */
+        for (int j = i; j > 0 && ui_final_score(&g.s, order[j]) > ui_final_score(&g.s, order[j - 1]); j--) {
             int t = order[j];
             order[j] = order[j - 1];
             order[j - 1] = t;
@@ -114,8 +113,11 @@ static float scoreboard(float x, float y, float w)
         if (!g.s.replay && k != g.s.me && (wd->allow[g.s.me] >> k & 1))
             text("允", tx + FS(30), y + FS(4), FS(12), C_GREEN);
         char sc[24];
-        fmt_score(wd->score[k], sc, sizeof sc);
-        if (g.v.spotlit[k] && wd->score[k] > 0) {
+        fmt_score(ui_final_score(&g.s, k), sc, sizeof sc);
+        if (g.s.missions_known && g.s.mission_done[k]) {
+            text_right("任", x + w - FS(8), y + FS(3), FS(13), C_GREEN);
+            text_right(sc, x + w - FS(26), y + FS(3), FS(15), C_TEXT);
+        } else if (g.v.spotlit[k] && wd->score[k] > 0) {
             text_right("★", x + w - FS(8), y + FS(2), FS(15), C_GOLD);
             text_right(sc, x + w - FS(26), y + FS(3), FS(15), C_TEXT);
         } else {
@@ -173,6 +175,14 @@ static float me_block(float x, float y, float w)
         text_right("手牌：無", x + w, y + FS(8), FS(13), C_FAINT);
     y += FS(38);
 
+    if (g.s.mission.kind != MISSION_NONE) { /* R1.6: only we see it */
+        char mt[64], b[96];
+        mission_text(&g.s.map, &g.s.mission, mt, sizeof mt);
+        snprintf(b, sizeof b, "秘密任務：%s（+%d 分）", mt, g.s.params.mission_centi / CENTI);
+        text(b, x, y, FS(13), C_GREEN);
+        y += FS(18);
+    }
+
     /* active intel */
     if (g.s.watch_until > wd->tick) {
         char b[48];
@@ -220,7 +230,8 @@ static float me_block(float x, float y, float w)
         char b[96];
         int peer = wd->line[me];
         if (peer >= 0)
-            snprintf(b, sizeof b, "允許加入：%s   密線：與 %c 通話中", n ? allow : "無", pletter(peer));
+            snprintf(b, sizeof b, "允許加入：%s   密線：與 %c %s", n ? allow : "無", pletter(peer),
+                     g.s.voice_on ? "語音中（V 關麥克風）" : "通話中（V 開語音）");
         else
             snprintf(b, sizeof b, "允許加入：%s   密線：無", n ? allow : "無");
         text(b, x, y, FS(13), peer >= 0 ? C_MAGENTA : C_DIM);
@@ -242,7 +253,7 @@ static float actions(float x, float y, float w)
         {"聯手 A", "加入游標格裡最強的另一方；人不在那裡就先派過去，抵達時聯手（R4.2）", C_GREEN},
         {"倒戈 D", "離開所有聯手：人馬留在原地，立刻形成對峙（R4.7）", C_RED},
         {"允許 P", "選一位玩家，允許/取消他加入你（R4.1）", C_GREEN},
-        {"密線 C", "打密線給一位玩家，或掛斷目前的密線（R6.4）", C_MAGENTA},
+        {"密線 C", "打密線給一位玩家，或掛斷目前的密線（R6.4）；通話中按 V 開語音（需要 sox）", C_MAGENTA},
         {"傳話 M", "在密線上傳一句話（直接送到對方，不經過 server）", C_MAGENTA},
         {"交火 F", "在游標格的對峙中開火（R5.3）", C_RED},
         {"監視 W", "用一張監視卡看游標格和它的鄰格", C_GOLD},

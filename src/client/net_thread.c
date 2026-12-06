@@ -387,6 +387,12 @@ static void on_server_message(uint8_t type, const uint8_t *p, uint16_t len)
             say("server refused us: %s", G.conn_error);
         return;
     }
+    case MSG_MISSION:
+        on_mission(p, len);
+        return;
+    case MSG_MISSIONS:
+        on_missions(p, len);
+        return;
     case MSG_CARD_KIND:
     case MSG_WATCH_NOTICE:
     case MSG_WATCH_RESULT:
@@ -424,6 +430,9 @@ static void on_peer_message(int from, uint8_t type, const uint8_t *p, uint16_t l
     case MSG_PONG:
         if (len == 4)
             rtt_sample(&G.rtt[from], get_u32(p));
+        return;
+    case MSG_VOICE:
+        on_voice(from, p, len);
         return;
     case MSG_LINE: { /* 5.10: shown only while we are on a line with the sender, else dropped */
         char text[LINE_TEXT_MAX + 1], shown[UI_LOG_LEN];
@@ -554,6 +563,12 @@ void net_loop(void)
                     maxfd = G.pending[p].fd;
             }
         }
+        int rec_fd = G.voice_rec_fd; /* our microphone (voice line), read here like a socket */
+        if (rec_fd >= 0) {
+            FD_SET(rec_fd, &rs);
+            if (rec_fd > maxfd)
+                maxfd = rec_fd;
+        }
         struct timeval tv = {0, 100 * 1000};
         if (select(maxfd + 1, &rs, NULL, NULL, &tv) < 0) {
             if (errno == EINTR)
@@ -562,6 +577,12 @@ void net_loop(void)
             break;
         }
 
+        if (rec_fd >= 0 && FD_ISSET(rec_fd, &rs)) {
+            pthread_mutex_lock(&G.mx);
+            if (G.voice_rec_fd == rec_fd)
+                voice_read();
+            pthread_mutex_unlock(&G.mx);
+        }
         if (G.listen_fd >= 0 && FD_ISSET(G.listen_fd, &rs)) {
             pthread_mutex_lock(&G.mx);
             on_accept();
@@ -614,6 +635,7 @@ void net_loop(void)
             if (G.peer_fd[G.test_cut_peer] >= 0)
                 close_peer(G.test_cut_peer, "test: link cut");
         }
+        voice_tick();
         if (G.state == C_MESHING && now - G.last_dial >= REDIAL_MS) {
             for (int j = G.me + 1; j < G.n; j++)
                 if (G.peer_fd[j] < 0)

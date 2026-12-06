@@ -38,6 +38,7 @@ void params_standard(Params *p, int players)
     p->watch_ticks = SEC(20);
     p->tap_ticks = SEC(60);
     p->noise_pct = 50;
+    p->mission_centi = 450 * CENTI;
     common_net(p);
 }
 
@@ -68,5 +69,6 @@ void params_short(Params *p, int players)
     p->watch_ticks = SEC(15);
     p->tap_ticks = SEC(30);
     p->noise_pct = 50;
+    p->mission_centi = 150 * CENTI;
     common_net(p);
 }

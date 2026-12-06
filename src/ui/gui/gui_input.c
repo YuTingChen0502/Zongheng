@@ -283,6 +283,10 @@ static void map_key(int ch)
     case 'e': act_mode(MODE_TAP1); break;
     case 'w': act_watch(g.cur); break;
     case 'm': act_compose(); break;
+    case 'v':
+        if (!ui_voice())
+            flash("語音要先開密線（C），而且電腦要裝 sox");
+        break;
     case ' ': select_or_send(g.cur); break;
     default:
         if (ch >= '0' && ch <= '9' && g.src >= 0)

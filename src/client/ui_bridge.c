@@ -84,6 +84,13 @@ void ui_snapshot(UiSnapshot *s)
     s->can_replay = G.tick_done && G.rec && !G.rec_failed;
     s->local_replay = false;
     s->replay_ticks = G.params.match_ticks;
+    s->mission = G.mission;
+    s->missions_known = G.missions_known && G.world.tick >= G.params.match_ticks;
+    for (int k = 0; k < G.n; k++) {
+        s->missions[k] = G.missions[k];
+        s->mission_done[k] = s->missions_known && mission_done(&G.world, &G.map, G.n, k, &G.missions[k]);
+    }
+    s->voice_on = G.voice_rec_pid > 0;
     pthread_mutex_unlock(&G.mx);
 
     pthread_mutex_lock(&G.log_mx);
@@ -205,6 +212,14 @@ bool ui_use_tap(int a, int b)
     return ok;
 }
 
+bool ui_voice(void)
+{
+    pthread_mutex_lock(&G.mx);
+    bool ok = voice_toggle();
+    pthread_mutex_unlock(&G.mx);
+    return ok;
+}
+
 void ui_quit(void)
 {
     pthread_mutex_lock(&G.mx);
@@ -232,6 +247,8 @@ bool ui_replay_start(void)
     if (ok && !G.replay_mode) {
         G.replay_mode = true;
         pb_restart(G.rec);
+        if (G.missions_known)
+            pb_set_missions(G.rec, G.missions, G.n);
         pb_say(G.rec, TONE_NET, "重播剛才這一局：空白暫停，+/- 調速度，v 切換視角");
         ui_extra_key = replay_key;
         ui_seek = replay_seek;

@@ -60,6 +60,7 @@ void rejoin(int i, const JoinMsg *j)
     int len = proto_encode_rejoin(buf, sizeof buf, &w);
     send_to(i, MSG_REJOIN, buf, (uint16_t)len);
     send_setup(k);
+    send_mission(k); /* its secret mission: only it and we know it (R1.6) */
     for (int h = 0; h < S.nhand[k]; h++) { /* the kinds it held are private: only we know them (5.4) */
         IntelMsg m;
         memset(&m, 0, sizeof m);

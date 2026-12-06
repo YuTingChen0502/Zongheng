@@ -11,6 +11,7 @@
 #include <stdbool.h>
 
 #include "engine.h"
+#include "mission.h"
 
 #define UI_LOG_LINES 32
 #define UI_LOG_LEN 256
@@ -86,7 +87,21 @@ typedef struct {
     int32_t replay_ticks;      /* match length, for the timeline */
     bool replay_paused;
     int replay_speed_x4;       /* playback speed x 4 */
+    /* secret missions (R1.6, P1) */
+    Mission mission;           /* ours; MISSION_NONE until the server tells us (and for spectators) */
+    bool missions_known;       /* the match ended and the server revealed everyone's */
+    Mission missions[MAX_P];
+    bool mission_done[MAX_P];  /* checked on the final world; valid when missions_known */
+    /* voice line (R6.4, P1, experimental) */
+    bool voice_on;             /* our microphone goes to the other end of our line */
+    bool spectator;            /* zh-replay --watch: a live match, not a recording */
 } UiSnapshot;
+
+/* Final points with the mission bonus (R1.6): the ranking at the end. */
+static inline int64_t ui_final_score(const UiSnapshot *s, int k)
+{
+    return s->world.score[k] + (s->missions_known && s->mission_done[k] ? s->params.mission_centi : 0);
+}
 
 /* Provided by the client. */
 void ui_snapshot(UiSnapshot *s);
@@ -100,6 +115,7 @@ void ui_call(int player);                /* R6.4: open a line, or hang up if alr
 bool ui_send_line(const char *text);     /* text to whoever we are on a line with */
 bool ui_use_watch(int region);          /* R6.6 監視 */
 bool ui_use_tap(int a, int b);           /* R6.6 監聽 */
+bool ui_voice(void);                     /* R6.4 voice line: microphone on/off; false if not possible */
 void ui_quit(void);
 bool ui_should_exit(void);
 /* Connect to `server` ("host" or "host:port") as `name`, in the background; progress and errors
