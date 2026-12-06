@@ -164,7 +164,7 @@ if grep -q 'back to OFFLINE' build/itest-rejoin-freeze.out; then check rejoin-fr
 run rejoin-lost -n 4 -t 240
 wait_tick rejoin-lost 40 && pkill -9 -f -- '--name bot2( |$)'
 wait_line rejoin-lost 'offline from tick' && python3 - "$(port_of rejoin-lost)" \
-    "$(grep -o 'define PROTO_VERSION [0-9]*' common/proto.h | grep -o '[0-9]*$')" <<'EOF'
+    "$(grep -o 'define PROTO_VERSION [0-9]*' src/net/proto.h | grep -o '[0-9]*$')" <<'EOF'
 import socket, struct, sys
 s = socket.create_connection(("127.0.0.1", int(sys.argv[1])))
 name = b"bot2"  # MSG_JOIN: version u16 | name length u8 | name | listen port u16 (proto.c)
