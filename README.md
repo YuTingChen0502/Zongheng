@@ -21,20 +21,25 @@ make gui      # build/zh-gui and build/zh-replay-gui (raylib; `make` builds them
 
 ## Layout
 
-| Path | What |
-|---|---|
-| `common/frame.*` | message framing: 1-byte type + 2-byte length; reassembles partial reads (5.1) |
-| `common/proto.*` | message type ids (5.9) and tick-command encoding (5.3) |
-| `common/engine.*` | rules engine R1–R7, pure and deterministic; the contract between network and rules |
-| `common/map.*` | grid maps and adjacency; maps live in `maps/` |
-| `common/params.*` | parameter table, converted from seconds to ticks |
-| `common/rng.*` | shared-seed PRNG (splitmix64) |
-| `tests/` | unit tests; every conflict scenario in design doc 5.13 should end up here |
+```
+src/
+  core/      rules engine and its pure helpers: no sockets, no clock, no threads
+             engine (R1-R7), map, params (seconds -> ticks), rng (splitmix64), sha256, cmdlog
+  net/       frame (1-byte type + 2-byte length, reassembles partial reads), proto (5.3, 5.9), net (sockets), buf
+  server/    zh-server: main (connection thread, 5.10 dispatch), lobby, drop (5.7), rejoin, intel,
+             log_writer (log thread), timer (timer thread); shared server.h
+  client/    zh-client / zh-gui: main, net_thread, tick_thread, bot, intel, rejoin, ui_bridge; shared client.h
+  ui/        ui.h (the interface seam), playback (replay core), curses/ (terminal), gui/ (raylib)
+tools/       replay.c (zh-replay), gen_glyphs.sh
+tests/
+  unit/      one test_*.c per module; the 5.13 conflict scenarios live here
+  integration/itest.sh   real server + bots over TCP: drops, rejoins, every log replayed to the same fingerprint
+maps/        map files
+docs/        design.md (the design doc), implementation-plan.md, plans/
+```
 
-| `server/server.c` | lobby → meshing → running → ended; heartbeats, fingerprint check, command log thread, bots via fork+exec |
-| `client/client.c` | network thread (select) + tick thread; peer mesh (lower id dials higher), lockstep |
-| `tools/replay.c` | replay a command log through the engine, in the ncurses interface or headless (5.12) |
-| `tests/itest.sh` | integration test: server fills every seat with bots, all must end on the same fingerprint |
+`src/core` and `src/net` build into `build/libzh.a`; every program links it. Only `src/core` decides
+what happens in the game, and it must stay deterministic (see the ground rules at the end).
 
 ### Try it by hand
 
@@ -77,9 +82,6 @@ and tapped lines go through the server (the only thing it relays); the World nev
 them, so lockstep and replay are unaffected. The server checks each use against the kinds it
 dealt and each watched destination against the march's own commitment.
 
-| `client/ui.h`, `client/ui_curses.c` | the interface seam (snapshot in, commands out) and the ncurses screen |
-| `client/playback.*` | a recorded match through the engine again: shared by `zh-replay` and the client's own replay |
-| `client/gui/` | the raylib window (`make gui`): board, effects, synthesized sound, results, login |
 
 ### Graphical client (raylib)
 

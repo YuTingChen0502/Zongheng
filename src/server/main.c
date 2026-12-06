@@ -26,8 +26,10 @@
  * the same ticks with the same inputs, so fingerprints stay identical.
  * Drops are handled one at a time, in player order.
  * Rejoin (P1): a JOIN mid-match with an offline player's name takes the seat back (see rejoin()).
- * Not yet: backup relay for a single broken peer link (P1),
- * card relay, mesh-timeout refill.
+ * Not yet: backup relay for a single broken peer link (P1), mesh-timeout refill (5.6 step 7).
+ *
+ * Files: main.c (connection thread, message dispatch, main), lobby.c, drop.c, rejoin.c,
+ * intel.c, log_writer.c, timer.c; shared declarations in server.h.
  */
 #include "server.h"
 

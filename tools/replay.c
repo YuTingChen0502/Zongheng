@@ -12,7 +12,7 @@
  *   zh-replay --check --until T file        stop after tick T (bisecting a desync)
  *
  * Single-threaded: the interface calls ui_snapshot() every frame and the replay
- * (client/playback.c) advances inside it, so there is nothing to lock.
+ * (src/ui/playback.c) advances inside it, so there is nothing to lock.
  */
 #include <errno.h>
 #include <getopt.h>
