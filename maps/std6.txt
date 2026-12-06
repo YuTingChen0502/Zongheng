@@ -1,0 +1,10 @@
+# 6 players, standard version: 7x7, mirror symmetric both ways. HQs 1,2,5,6 and 3,4 are two
+# classes; picked by zh-sim from 1112 symmetric layouts (4000 games: win% spread 1.9 by seat).
+# Legend: digit k = HQ of player k, T = neutral territory, C = central territory, . = general region.
+. 1 . T . 2 .
+. . . . . . .
+. T . T . T .
+3 . T . T . 4
+. T . T . T .
+. . . . . . .
+. 5 . T . 6 .

@@ -16,6 +16,7 @@ make test     # run unit tests (AddressSanitizer + UBSan on by default)
 make itest    # server + 2/4/8 bot clients play short lockstep matches over TCP, plus disconnect cases,
               # rejoin cases, and every match is replayed from its log to the same fingerprint (~13 min)
 make SAN=     # build without sanitizers
+build/zh-sim -n 6 -g 2000   # balance simulator: bots play 2000 matches through the engine (docs/balance.md)
 make gui      # build/zh-gui and build/zh-replay-gui (raylib; `make` builds them too when raylib is found)
 ```
 
@@ -34,7 +35,7 @@ tools/       replay.c (zh-replay), gen_glyphs.sh
 tests/
   unit/      one test_*.c per module; the 5.13 conflict scenarios live here
   integration/itest.sh   real server + bots over TCP: drops, rejoins, every log replayed to the same fingerprint
-maps/        map files
+maps/        map files: short<n>.txt (short version), std<n>.txt (--standard); the server picks by player count
 docs/        design.md (the design doc), implementation-plan.md, plans/
 ```
 

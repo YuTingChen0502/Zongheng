@@ -1,0 +1,9 @@
+# 6 players, short version (acceptance default): 5x6, mirror symmetric both ways.
+# HQs 1,2,5,6 and 3,4 are two classes; territories placed so both classes have the same
+# territory share and distances. zh-sim (4000 games): win% 16.2-17.3 by seat.
+# Legend: digit k = HQ of player k, T = neutral territory, C = central territory, . = general region.
+T 1 T T 2 T
+T . . . . T
+3 . . . . 4
+T . . . . T
+T 5 T T 6 T

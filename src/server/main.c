@@ -383,12 +383,32 @@ static void on_stdin(void)
 }
 
 
+/* Without -m: maps/short<n>.txt for the short version, maps/std<n>.txt for --standard, each
+ * falling back to the other, then to maps/grid7.txt (any player count). */
+static void pick_map(void)
+{
+    static char path[64];
+    if (S.map_path)
+        return;
+    const char *first = S.preset == PRESET_STANDARD ? "std" : "short", *second = S.preset == PRESET_STANDARD ? "short" : "std";
+    const char *pre[2] = {first, second};
+    for (int i = 0; i < 2; i++) {
+        snprintf(path, sizeof path, "maps/%s%d.txt", pre[i], S.nplayers);
+        if (access(path, R_OK) == 0) {
+            S.map_path = path;
+            return;
+        }
+    }
+    S.map_path = "maps/grid7.txt";
+}
+
 static void usage(const char *argv0)
 {
     fprintf(stderr,
             "usage: %s [-p port] [-n players] [-m map] [-o log] [-t match_ticks] [--standard]\n"
             "          [--autostart] [--client path] [--test-drop-bot N:TICK] [--test-no-mesh-bot N]\n"
             "  -n          seats in the match (default 4)\n"
+            "  -m          map file (default maps/short<n>.txt, or maps/std<n>.txt with --standard)\n"
             "  -t          end the match after this many ticks (default: preset length)\n"
             "  --autostart fill every seat with bots right away (tests)\n"
             "  --test-drop-bot N:TICK  bot N vanishes at TICK after a partial send (5.7 test)\n"
@@ -404,7 +424,7 @@ int main(int argc, char **argv)
 
     uint16_t port = 7700;
     S.nplayers = 4;
-    S.map_path = "maps/grid7.txt";
+    S.map_path = NULL; /* pick_map() after the options */
     S.log_path = "game.zhlog";
     S.client_path = "build/zh-client";
     S.preset = PRESET_SHORT;
@@ -443,6 +463,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "players must be 2..%d\n", MAX_P);
         return 1;
     }
+    pick_map();
     for (int i = 0; i < MAX_CONN; i++) {
         S.conn[i].fd = -1;
         S.conn[i].player = -1;
