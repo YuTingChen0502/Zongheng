@@ -5,10 +5,14 @@
  * compares world fingerprints (5.8) and stores every tick's commands (5.12).
  *
  * Threads (5.11):
- *   - connection thread (main): one select() loop over every socket and stdin
+ *   - connection thread (main): one select() loop over every socket, stdin and the
+ *     timer pipe; it alone touches the match state, so that state needs no lock
+ *   - timer thread: wakes every TIMER_MS and writes one byte to the timer pipe; the
+ *     connection thread then runs check_timers() (heartbeat timeouts, the end-of-match
+ *     check, reaping bots). Same idea as a self-pipe: the clock lives in its own thread,
+ *     the state changes stay in one place.
  *   - log thread: writes command copies to disk; fed through a queue so a slow
  *     disk never blocks the connection thread
- * Timers (heartbeat timeouts) run off the select() timeout for now.
  *
  * State machine (5.10): WAIT_PLAYERS -> MESHING -> RUNNING -> ENDED.
  * Each seat also has a sub-state: ONLINE -> SUSPECT -> DROPPING -> OFFLINE
@@ -26,10 +30,12 @@
  * card relay, mesh-timeout refill.
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <getopt.h>
 #include <limits.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,6 +43,7 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "buf.h"
@@ -50,6 +57,7 @@
 #define HEARTBEAT_TIMEOUT_MS 3000 /* 〔斷線判定〕 */
 #define COUNTDOWN_MS 3000         /* 〔開局倒數〕 */
 #define FP_WINDOW 16
+#define TIMER_MS 100 /* timer thread period */
 #define REJOIN_MARGIN SEC(3)    /* rejoin tick = newest logged tick + 1 + this: time for the announcement */
 #define REJOIN_MIN_LEFT SEC(10) /* no rejoin this close to the end */
 
@@ -1182,6 +1190,61 @@ static void check_timers(void)
         ; /* reap finished bots */
 }
 
+/* ---------- timer thread (5.11) ---------- */
+
+static struct {
+    pthread_t th;
+    int pipe[2];      /* [0] read by the connection thread, [1] written by the timer thread */
+    atomic_bool stop;
+    bool running;
+} T = {.pipe = {-1, -1}};
+
+static void *timer_main(void *arg)
+{
+    (void)arg;
+    struct timespec ts = {0, TIMER_MS * 1000000L};
+    while (!atomic_load(&T.stop)) {
+        nanosleep(&ts, NULL);
+        ssize_t w = write(T.pipe[1], "t", 1); /* non-blocking: a full pipe already means "run the timers" */
+        (void)w;
+    }
+    return NULL;
+}
+
+static int timer_start(void)
+{
+    if (pipe(T.pipe) < 0)
+        return -1;
+    for (int k = 0; k < 2; k++)
+        fcntl(T.pipe[k], F_SETFL, fcntl(T.pipe[k], F_GETFL) | O_NONBLOCK);
+    atomic_store(&T.stop, false);
+    if (pthread_create(&T.th, NULL, timer_main, NULL) != 0)
+        return -1;
+    T.running = true;
+    return 0;
+}
+
+static void timer_stop(void)
+{
+    if (T.running) {
+        atomic_store(&T.stop, true);
+        pthread_join(T.th, NULL);
+        T.running = false;
+    }
+    for (int k = 0; k < 2; k++)
+        if (T.pipe[k] >= 0)
+            close(T.pipe[k]);
+}
+
+/* The timer thread ticked: drain its bytes and run the timers once. */
+static void on_timer(void)
+{
+    char buf[64];
+    while (read(T.pipe[0], buf, sizeof buf) > 0)
+        ;
+    check_timers();
+}
+
 static void usage(const char *argv0)
 {
     fprintf(stderr,
@@ -1256,6 +1319,10 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("[server] listening on port %u, waiting for %d players\n", (unsigned)S.port, S.nplayers);
+    if (timer_start() < 0) {
+        perror("timer thread");
+        return 1;
+    }
     if (S.autostart)
         fill_with_bots();
 
@@ -1266,6 +1333,9 @@ int main(int argc, char **argv)
         FD_SET(S.listen_fd, &rs);
         if (stdin_open)
             FD_SET(STDIN_FILENO, &rs);
+        FD_SET(T.pipe[0], &rs);
+        if (T.pipe[0] > maxfd)
+            maxfd = T.pipe[0];
         for (int i = 0; i < MAX_CONN; i++) {
             if (S.conn[i].fd >= 0) {
                 FD_SET(S.conn[i].fd, &rs);
@@ -1273,7 +1343,7 @@ int main(int argc, char **argv)
                     maxfd = S.conn[i].fd;
             }
         }
-        struct timeval tv = {0, 100 * 1000};
+        struct timeval tv = {1, 0}; /* only a safety net: the timer pipe wakes us every TIMER_MS */
         int r = select(maxfd + 1, &rs, NULL, NULL, &tv);
         if (r < 0) {
             if (errno == EINTR)
@@ -1288,9 +1358,11 @@ int main(int argc, char **argv)
         for (int i = 0; i < MAX_CONN; i++)
             if (S.conn[i].fd >= 0 && FD_ISSET(S.conn[i].fd, &rs))
                 on_readable(i);
-        check_timers();
+        if (FD_ISSET(T.pipe[0], &rs) || r == 0)
+            on_timer();
     }
 
+    timer_stop();
     log_close();
     for (int i = 0; i < MAX_CONN; i++)
         if (S.conn[i].fd >= 0) {
