@@ -155,6 +155,8 @@ typedef struct { int32_t tick; Region r[MAX_R]; Alliance al[MAX_P]; March m[MAX_
 
 紀錄檔開頭（3.6）也要存 `PROTO_VERSION`、完整參數與**地圖內容**（不是檔名），舊紀錄才重播得出來。
 
+**圖形介面（raylib，`make gui`）** 用的是同一條 `ui.h` 接縫：`client/gui/` 實作 `ui_run()`，只讀快照、只呼叫 `ui_*`。為它在 `UiSnapshot` 加了幾個欄位（ncurses 不用，引擎與線上格式都沒變）：最近事件的環狀緩衝（動畫和音效）、整局統計與分數取樣（結算畫面）、自己行軍的目的地、登入與連線狀態。重播的核心從 `tools/replay.c` 抽成 `client/playback.c`，紀錄檔重播和玩家程式「觀看本局重播」（用自己跑過的每拍 `TickInput`，不需要 server 的紀錄檔）共用。
+
 ---
 
 ## 4. 地圖草案（格子地圖，跟提案簡報的示意一致）

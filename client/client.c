@@ -9,8 +9,8 @@
  *   - network thread (main): select() over the server, every peer, and the
  *     listening socket; complete messages update shared state
  *   - tick thread: paces ticks, sends our commands, waits, advances the world
- *   - UI thread: comes with the ncurses interface (next step); for now the
- *     tick thread prints a status line
+ *   - UI: the interface (ncurses or the raylib window) runs on the main thread
+ *     and the network loop moves to its own thread; it reads snapshots (ui.h)
  * Shared state is protected by G.mx; each socket also has its own send lock.
  *
  * State machine (5.10): CONNECTING -> WAIT_SETUP -> MESHING -> READY -> RUNNING -> ENDED.
@@ -47,6 +47,7 @@
 #include "frame.h"
 #include "net.h"
 #include "params.h"
+#include "playback.h"
 #include "proto.h"
 #include "ui.h"
 
@@ -72,6 +73,7 @@ static struct {
 
     /* options */
     bool quiet, bot;
+    bool autoplay;           /* --autoplay: the bot plays while the interface watches (demos, tests) */
     char name[NAME_LEN + 1];
     char server_host[64];
     uint16_t server_port;
@@ -156,6 +158,19 @@ static struct {
     int nlog;
     int64_t line_last;       /* last message on our secret line, for the idle hang-up (R6.4) */
     int line_seen;           /* who we were on a line with, to notice a new call */
+
+    /* graphical interface (ui.h additions) */
+    UiEvent ring[UI_EV_RING];  /* every tick's events, for animation and sound */
+    uint32_t ev_seq;
+    UiStats stats;
+    Playback *rec;           /* every TickInput we ran, so the player can watch the match again */
+    bool rec_failed;         /* out of memory while recording: no replay */
+    bool replay_mode;        /* ui_snapshot shows the recording instead of the live world */
+    bool login;              /* no --name given: the window asks for it first */
+    bool connecting, net_started;
+    char conn_error[128];
+    pthread_t net_th;
+    bool net_th_live;        /* net_th was started and not joined yet */
 } G = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .log_mx = PTHREAD_MUTEX_INITIALIZER,
        .waiting_on = -1, .line_seen = -1, .test_drop_at = -1};
 
@@ -919,7 +934,7 @@ static void *tick_main(void *arg)
          *    (a returning player has nothing to say before the tick it is back on) */
         if (t + delay < end && t + delay >= back) {
             Cmd mine[MAX_CMDS];
-            if (G.bot)
+            if (G.bot || G.autoplay)
                 bot_think();
             line_idle_check();
             uint8_t nm = drain_commands(t + delay, mine);
@@ -994,10 +1009,14 @@ static void *tick_main(void *arg)
         View before, after;
         make_view(&G.world, &G.map, G.me, &before);
         apply_watch(&before, t);
+        if (G.rec && !G.rec_failed && pb_record(G.rec, t, &in) < 0)
+            G.rec_failed = true;
         engine_step(&G.world, &G.map, &G.params, &in, &ev);
         for (int p = 0; p < G.n; p++)
             if (in.went_online[p] && G.offline_from[p] < t)
                 G.offline_from[p] = INT32_MAX; /* back now: its old drop is spent; a new one gets a new tick */
+        ui_ring_push(G.ring, &G.ev_seq, &ev, t);
+        ui_stats_feed(&G.stats, &G.world, &ev, G.n);
         make_view(&G.world, &G.map, G.me, &after);
         apply_watch(&after, t);
         if (t >= G.catchup_to) /* not the whole history while catching up */
@@ -1153,6 +1172,13 @@ static void on_setup(const uint8_t *p, uint16_t len)
     if (G.setup.match_ticks)
         G.params.match_ticks = (int)G.setup.match_ticks;
     engine_init(&G.world, &G.map, &G.params, G.setup.seed);
+    ui_stats_reset(&G.stats);
+    if (G.ui && !G.rec) {
+        G.rec = pb_new(&G.map, &G.params, G.setup.seed, G.n);
+        G.rec_failed = !G.rec;
+        for (int k = 0; G.rec && k < G.n; k++)
+            pb_set_name(G.rec, k, G.setup.name[k]);
+    }
     for (int t = 0; t < WINDOW; t++)
         G.slot_tick[t] = -1;
     for (int k = 0; k < MAX_P; k++)
@@ -1599,6 +1625,15 @@ static void net_loop(void)
 void ui_snapshot(UiSnapshot *s)
 {
     pthread_mutex_lock(&G.mx);
+    bool replaying = G.replay_mode;
+    pthread_mutex_unlock(&G.mx);
+    if (replaying) { /* the tick thread is done: the recording belongs to this thread now */
+        pb_snapshot(G.rec, s);
+        s->local_replay = true;
+        return;
+    }
+    memset(s, 0, sizeof *s);
+    pthread_mutex_lock(&G.mx);
     s->phase = (int)G.state;
     s->world = G.world;
     s->map = G.map;
@@ -1631,6 +1666,39 @@ void ui_snapshot(UiSnapshot *s)
             s->tap[s->ntap].until = G.mytap[i].until;
             s->ntap++;
         }
+    s->replay = false;
+    s->no_fog = false;
+    memcpy(s->ev, G.ring, sizeof s->ev);
+    s->ev_seq = G.ev_seq;
+    s->ev_epoch = 0;
+    s->stats = G.stats;
+    memset(s->march_dest, -1, sizeof s->march_dest);
+    for (int i = 0; i < MAX_MARCH; i++) {
+        const March *mv = &G.world.march[i];
+        if (!mv->used)
+            continue;
+        if (mv->dest >= 0) {
+            s->march_dest[i] = mv->dest;
+            continue;
+        }
+        /* our own march, or one following our march: we hold its destination (R3.5) */
+        const March *lead = mv->follow >= 0 && mv->follow < MAX_MARCH ? &G.world.march[mv->follow] : mv;
+        if (lead->player != G.me)
+            continue;
+        for (int j = 0; j < MAX_MARCH; j++)
+            if (G.reveal[j].used && G.reveal[j].id == lead->depart_id && G.reveal[j].from == lead->from) {
+                s->march_dest[i] = (int8_t)G.reveal[j].dest;
+                break;
+            }
+    }
+    s->need_login = G.login && !G.net_started;
+    s->connecting = G.connecting;
+    snprintf(s->conn_error, sizeof s->conn_error, "%s", G.conn_error);
+    snprintf(s->def_name, sizeof s->def_name, "%s", G.name);
+    snprintf(s->def_server, sizeof s->def_server, "%s:%u", G.server_host, (unsigned)G.server_port);
+    s->can_replay = G.tick_done && G.rec && !G.rec_failed;
+    s->local_replay = false;
+    s->replay_ticks = G.params.match_ticks;
     pthread_mutex_unlock(&G.mx);
 
     pthread_mutex_lock(&G.log_mx);
@@ -1776,9 +1844,155 @@ static void *net_main(void *arg)
     return NULL;
 }
 
+/* CONNECTING: connect and send JOIN, retrying until the server is up (5.10). Returns 0 or -1. */
+static int connect_and_join(int attempts)
+{
+    for (int attempt = 0; (G.server_fd = net_connect(G.server_host, G.server_port)) < 0; attempt++) {
+        if (attempt == 0)
+            say("waiting for server %s:%u ...", G.server_host, (unsigned)G.server_port);
+        if (attempt >= attempts || ui_should_exit()) {
+            say("cannot reach server");
+            return -1;
+        }
+        sleep_ms(200);
+    }
+    pthread_mutex_lock(&G.mx);
+    G.server_alive = true;
+    pthread_mutex_unlock(&G.mx);
+    G.server_rd = malloc(sizeof(FrameReader));
+    frame_reader_init(G.server_rd);
+    JoinMsg j;
+    memset(&j, 0, sizeof j);
+    j.version = PROTO_VERSION;
+    memcpy(j.name, G.name, sizeof j.name);
+    j.listen_port = G.listen_port;
+    uint8_t buf[64];
+    int len = proto_encode_join(buf, sizeof buf, &j);
+    send_server(MSG_JOIN, buf, (uint16_t)len);
+    pthread_mutex_lock(&G.mx);
+    set_state(C_WAIT_SETUP);
+    pthread_mutex_unlock(&G.mx);
+    return 0;
+}
+
+/* The window's network thread: connect first (the window stays live meanwhile), then the usual loop. */
+static void *net_connect_main(void *arg)
+{
+    (void)arg;
+    if (connect_and_join(15) < 0) {
+        pthread_mutex_lock(&G.mx);
+        snprintf(G.conn_error, sizeof G.conn_error, "連不上 %s:%u，請確認 server 已啟動、位址正確",
+                 G.server_host, (unsigned)G.server_port);
+        G.connecting = false;
+        G.net_started = false; /* back to the login form */
+        pthread_mutex_unlock(&G.mx);
+        return NULL;
+    }
+    pthread_mutex_lock(&G.mx);
+    G.connecting = false;
+    pthread_mutex_unlock(&G.mx);
+    net_loop();
+    ui_quit();
+    return NULL;
+}
+
+static bool parse_server(const char *arg, char *host, size_t hostlen, uint16_t *port)
+{
+    char tmp[128];
+    snprintf(tmp, sizeof tmp, "%s", arg);
+    char *colon = strrchr(tmp, ':');
+    if (colon) {
+        *colon = '\0';
+        long p = strtol(colon + 1, NULL, 10);
+        if (p <= 0 || p > 65535)
+            return false;
+        *port = (uint16_t)p;
+    }
+    if (!tmp[0])
+        return false;
+    size_t len = strlen(tmp);
+    if (len >= hostlen)
+        return false; /* would not fit */
+    memcpy(host, tmp, len + 1);
+    return true;
+}
+
+bool ui_connect(const char *name, const char *server)
+{
+    pthread_mutex_lock(&G.mx);
+    bool busy = G.net_started || G.state != C_CONNECTING;
+    pthread_mutex_unlock(&G.mx);
+    if (busy)
+        return false;
+    if (G.net_th_live) { /* the last attempt's thread has given up; collect it */
+        pthread_join(G.net_th, NULL);
+        G.net_th_live = false;
+    }
+    char host[64];
+    uint16_t port = G.server_port;
+    pthread_mutex_lock(&G.mx);
+    if (!name || !name[0] || strlen(name) > NAME_LEN) {
+        snprintf(G.conn_error, sizeof G.conn_error, "名字要 1 到 %d 個位元組", NAME_LEN);
+        pthread_mutex_unlock(&G.mx);
+        return false;
+    }
+    if (!server || !parse_server(server, host, sizeof host, &port)) {
+        snprintf(G.conn_error, sizeof G.conn_error, "server 位址格式：host 或 host:port");
+        pthread_mutex_unlock(&G.mx);
+        return false;
+    }
+    snprintf(G.name, sizeof G.name, "%s", name);
+    snprintf(G.server_host, sizeof G.server_host, "%s", host);
+    G.server_port = port;
+    G.conn_error[0] = '\0';
+    G.connecting = true;
+    G.net_started = true;
+    pthread_mutex_unlock(&G.mx);
+    if (pthread_create(&G.net_th, NULL, net_connect_main, NULL) != 0) {
+        pthread_mutex_lock(&G.mx);
+        snprintf(G.conn_error, sizeof G.conn_error, "pthread_create failed");
+        G.connecting = G.net_started = false;
+        pthread_mutex_unlock(&G.mx);
+        return false;
+    }
+    G.net_th_live = true;
+    return true;
+}
+
+static bool replay_key(int ch) { return pb_key(G.rec, ch); }
+static void replay_seek(int32_t tick) { pb_seek(G.rec, tick); }
+
+bool ui_replay_start(void)
+{
+    pthread_mutex_lock(&G.mx);
+    bool ok = G.tick_done && G.rec && !G.rec_failed;
+    if (ok && !G.replay_mode) {
+        G.replay_mode = true;
+        pb_restart(G.rec);
+        pb_say(G.rec, TONE_NET, "重播剛才這一局：空白暫停，+/- 調速度，v 切換視角");
+        ui_extra_key = replay_key;
+        ui_seek = replay_seek;
+    }
+    pthread_mutex_unlock(&G.mx);
+    return ok;
+}
+
+void ui_replay_stop(void)
+{
+    pthread_mutex_lock(&G.mx);
+    G.replay_mode = false;
+    ui_extra_key = NULL;
+    ui_seek = NULL;
+    pthread_mutex_unlock(&G.mx);
+}
+
 static void usage(const char *argv0)
 {
-    fprintf(stderr, "usage: %s [--server host:port] [--name NAME] [--bot] [--quiet] [--no-ui] [--test-drop-at TICK]\n",
+    fprintf(stderr,
+            "usage: %s [--server host:port] [--name NAME] [--bot] [--quiet] [--no-ui] [--font FILE] [--autoplay]\n"
+            "          [--test-drop-at TICK]\n"
+            "  --font FILE  font for the graphical interface (zh-gui); without --name it shows a login form\n"
+            "  --autoplay   the bot plays for you while the interface shows the match\n",
             argv0);
 }
 
@@ -1796,11 +2010,13 @@ int main(int argc, char **argv)
         {"quiet", no_argument, NULL, 'q'},
         {"no-ui", no_argument, NULL, 'U'},
         {"test-drop-at", required_argument, NULL, 'T'},
+        {"font", required_argument, NULL, 'F'},
+        {"autoplay", no_argument, NULL, 'P'},
         {"help", no_argument, NULL, 'h'},
         {0, 0, 0, 0},
     };
     int ch;
-    bool no_ui = false;
+    bool no_ui = false, name_given = false;
     while ((ch = getopt_long(argc, argv, "s:n:bqh", opts, NULL)) != -1) {
         switch (ch) {
         case 's': {
@@ -1812,7 +2028,9 @@ int main(int argc, char **argv)
             snprintf(G.server_host, sizeof G.server_host, "%s", optarg);
             break;
         }
-        case 'n': snprintf(G.name, sizeof G.name, "%s", optarg); break;
+        case 'n': snprintf(G.name, sizeof G.name, "%s", optarg); name_given = true; break;
+        case 'F': ui_font = optarg; break;
+        case 'P': G.autoplay = true; break;
         case 'b': G.bot = true; break;
         case 'q': G.quiet = true; break;
         case 'U': no_ui = true; break;
@@ -1821,6 +2039,7 @@ int main(int argc, char **argv)
         }
     }
 
+    G.server_fd = -1;
     for (int i = 0; i <= MAX_P; i++)
         pthread_mutex_init(&G.send_mx[i], NULL);
     for (int p = 0; p < MAX_P; p++) {
@@ -1843,44 +2062,33 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    /* CONNECTING: connect and send JOIN, retrying until the server is up (5.10) */
-    for (int attempt = 0; (G.server_fd = net_connect(G.server_host, G.server_port)) < 0; attempt++) {
-        if (attempt == 0)
-            say("waiting for server %s:%u ...", G.server_host, (unsigned)G.server_port);
-        if (attempt >= 50) {
-            say("cannot reach server");
-            return 1;
-        }
-        sleep_ms(200);
-    }
-    G.server_alive = true;
-    G.server_rd = malloc(sizeof(FrameReader));
-    frame_reader_init(G.server_rd);
-    JoinMsg j;
-    memset(&j, 0, sizeof j);
-    j.version = PROTO_VERSION;
-    memcpy(j.name, G.name, sizeof j.name);
-    j.listen_port = G.listen_port;
-    uint8_t buf[64];
-    int len = proto_encode_join(buf, sizeof buf, &j);
-    send_server(MSG_JOIN, buf, (uint16_t)len);
-    set_state(C_WAIT_SETUP);
-
-    /* A human gets the interface on the main thread (raylib on macOS will need that too);
+    /* A human gets the interface on the main thread (macOS only lets the main thread own a window);
      * the network loop then runs on its own thread. Bots and --no-ui run it right here. */
-    G.ui = !G.bot && !G.quiet && !no_ui && isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
-    if (G.ui) {
-        pthread_t net_th;
-        if (pthread_create(&net_th, NULL, net_main, NULL) != 0) {
-            perror("pthread_create");
-            return 1;
-        }
+    G.ui = !G.bot && !G.quiet && !no_ui && (!ui_needs_tty || (isatty(STDIN_FILENO) && isatty(STDOUT_FILENO)));
+    if (G.ui && !ui_needs_tty) {
+        /* The window connects itself (ui_connect), so it can show a login form and connection errors. */
+        G.login = !name_given;
         ui_run();
         ui_quit();
-        pthread_join(net_th, NULL);
+        if (G.net_th_live)
+            pthread_join(G.net_th, NULL);
     } else {
-        net_loop();
+        if (connect_and_join(50) < 0)
+            return 1;
+        if (G.ui) {
+            pthread_t net_th;
+            if (pthread_create(&net_th, NULL, net_main, NULL) != 0) {
+                perror("pthread_create");
+                return 1;
+            }
+            ui_run();
+            ui_quit();
+            pthread_join(net_th, NULL);
+        } else {
+            net_loop();
+        }
     }
+
 
     pthread_mutex_lock(&G.mx);
     G.quit = true;
@@ -1903,5 +2111,6 @@ int main(int argc, char **argv)
     free(G.server_rd);
     close(G.listen_fd);
     cmdlog_free(G.hist);
+    pb_free(G.rec);
     return rc;
 }

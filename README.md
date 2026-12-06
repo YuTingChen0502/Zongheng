@@ -6,14 +6,16 @@
 
 ## Build
 
-Needs a C11 compiler and make (Linux or macOS). ncurses will be needed once the client lands.
+Needs a C11 compiler and make (Linux or macOS), and ncurses for the terminal client. The graphical
+client needs raylib as well (see below).
 
 ```sh
-make          # build/libzh.a + tests
+make          # build/libzh.a, server, clients, tests and the raylib GUI
 make test     # run unit tests (AddressSanitizer + UBSan on by default)
 make itest    # server + 2/4/8 bot clients play short lockstep matches over TCP, plus disconnect cases,
               # and every match is replayed from its log to the same fingerprint (~5 min)
 make SAN=     # build without sanitizers
+make gui      # build/zh-gui and build/zh-replay-gui (raylib; also built by `make`)
 ```
 
 ## Layout
@@ -75,6 +77,41 @@ them, so lockstep and replay are unaffected. The server checks each use against 
 dealt and each watched destination against the march's own commitment.
 
 | `client/ui.h`, `client/ui_curses.c` | the interface seam (snapshot in, commands out) and the ncurses screen |
+| `client/playback.*` | a recorded match through the engine again: shared by `zh-replay` and the client's own replay |
+| `client/gui/` | the raylib window (`make gui`): board, effects, synthesized sound, results, login |
+
+### Graphical client (raylib)
+
+```sh
+brew install raylib            # macOS; needs raylib 5.5 or newer (on Linux build it from source if the distro is older)
+make gui
+build/zh-server -n 4           # then type `start`
+build/zh-gui                   # login form: name and server address
+build/zh-gui --name alice --server 127.0.0.1:7700   # or connect straight away
+build/zh-replay-gui game.zhlog # watch a recorded match in a window
+```
+
+Everything the terminal keys do works the same (arrows/`hjkl`, `Enter`, `1`-`9`, `Esc`, `f a d p c m w e`, `q`),
+plus the mouse:
+
+| Mouse | What |
+|---|---|
+| left-click your stack, then a neighbour | send it; the `−`/`+`/全部 chooser under the stack or the wheel sets how many |
+| right-click a region | its actions: send, 交火, 聯手, 監視 |
+| side panel buttons | 聯手 / 倒戈 / 允許 / 密線 / 傳話 / 交火 / 監視 / 監聽; player pickers for 允許, 密線, 監聽 |
+| hand cards | click 監視 to watch the cursor region, 監聽 to choose two players |
+| hover | region details, march destination and arrival time, full log lines |
+
+`S` toggles sound (all effects are synthesized at start-up; no audio files). When the match ends the
+results screen shows the podium, a score-over-time chart and per-player statistics; **觀看本局重播**
+plays the match again inside the window from the client's own record (no server log needed), with
+pause, speed, stepping, a draggable timeline and the spectator/player view toggle.
+
+Fonts: the window looks for a CJK system font (PingFang, STHeiti, Arial Unicode on macOS; Noto Sans CJK,
+WenQuanYi on Linux). Use `--font FILE` (or `ZH_FONT`) for another one. Typing Chinese in the 傳話 box
+depends on the input method: raylib (GLFW) has no IME composition, so use the quick-phrase chips or paste
+(⌘V / Ctrl+V). `--autoplay` lets the built-in bot play while the window shows the match (demos).
+After changing interface text, `sh tools/gen_glyphs.sh` refreshes the font's preloaded characters.
 
 ### Disconnects (5.7)
 
