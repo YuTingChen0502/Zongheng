@@ -358,12 +358,30 @@ static void draw_netbar(void)
         snprintf(wait, sizeof wait, "等待 %c %s", pletter(snap.waiting_on), snap.name[snap.waiting_on]);
     else
         snprintf(wait, sizeof wait, "無人延遲");
+    char srv[24], lat[96];
+    if (!snap.server_alive)
+        snprintf(srv, sizeof srv, "離線");
+    else if (snap.server_rtt >= 0)
+        snprintf(srv, sizeof srv, "%dms", snap.server_rtt);
+    else
+        snprintf(srv, sizeof srv, "正常");
+    int at = 0; /* 5.12: every player's delay, so a slow link is visible at a glance */
+    lat[0] = '\0';
+    for (int k = 0; k < snap.n && at < (int)sizeof lat - 12; k++) {
+        if (k == snap.me)
+            continue;
+        if (snap.rtt[k] >= 0)
+            at += snprintf(lat + at, sizeof lat - (size_t)at, " %c%d", pletter(k), snap.rtt[k]);
+        else
+            at += snprintf(lat + at, sizeof lat - (size_t)at, " %c-", pletter(k));
+    }
+    char bar[320];
+    snprintf(bar, sizeof bar, " 第 %d 拍 | %s | 直連 %d/%d | server %s | 對帳 %s | 延遲ms%s ", snap.world.tick, wait,
+             snap.peers_up, snap.n > 0 ? snap.n - 1 : 0, srv, snap.desync ? "不一致!" : "一致", lat);
     attron(COLOR_PAIR(PAIR_NET));
     move(LINES - 1, 0);
     clrtoeol();
-    mvprintw(LINES - 1, 0, " 第 %d 拍 | %s | 直連 %d/%d | server %s | 對帳 %s ", snap.world.tick, wait,
-             snap.peers_up, snap.n > 0 ? snap.n - 1 : 0, snap.server_alive ? "正常" : "離線",
-             snap.desync ? "不一致!" : "一致");
+    put_cols(LINES - 1, 0, bar, COLS - 1);
     attroff(COLOR_PAIR(PAIR_NET));
 }
 

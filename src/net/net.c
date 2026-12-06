@@ -104,6 +104,15 @@ uint32_t net_peer_ipv4(int fd)
     return ntohl(a.sin_addr.s_addr);
 }
 
+uint32_t net_local_ipv4(int fd)
+{
+    struct sockaddr_in a;
+    socklen_t len = sizeof a;
+    if (getsockname(fd, (struct sockaddr *)&a, &len) < 0 || a.sin_family != AF_INET)
+        return 0;
+    return ntohl(a.sin_addr.s_addr);
+}
+
 int64_t now_ms(void)
 {
     struct timespec ts;

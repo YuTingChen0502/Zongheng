@@ -9,6 +9,18 @@ void check_timers(void)
         if (c->fd >= 0 && now - c->last_heard > HEARTBEAT_TIMEOUT_MS && S.state != S_ENDED)
             conn_close(i, "heartbeat timeout");
     }
+    if (S.state == S_MESHING) {
+        bool gone = false; /* someone left while meshing: no point waiting out the deadline */
+        for (int p = 0; p < S.nplayers && !S.reseating; p++)
+            gone |= S.by_player[p] >= 0 && S.conn[S.by_player[p]].fd < 0;
+        if (S.reseating && now > S.mesh_deadline) {
+            printf("[server] the bots for the empty seats never joined; giving up\n");
+            S.exit_code = 1;
+            S.quit = true;
+        } else if (gone || (!S.reseating && now > S.mesh_deadline)) {
+            mesh_timeout(gone ? "a player left" : "deadline");
+        }
+    }
     if (S.state == S_RUNNING)
         maybe_end(); /* someone may have gone offline while the rest already reported */
     while (waitpid(-1, NULL, WNOHANG) > 0)

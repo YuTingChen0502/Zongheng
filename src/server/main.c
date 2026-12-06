@@ -26,7 +26,8 @@
  * the same ticks with the same inputs, so fingerprints stay identical.
  * Drops are handled one at a time, in player order.
  * Rejoin (P1): a JOIN mid-match with an offline player's name takes the seat back (see rejoin()).
- * Not yet: backup relay for a single broken peer link (P1), mesh-timeout refill (5.6 step 7).
+ * Mesh timeout (5.6 step 7): whoever cannot link up in time is reseated with a bot (lobby.c).
+ * Not yet: backup relay for a single broken peer link (P1).
  *
  * Files: main.c (connection thread, message dispatch, main), lobby.c, drop.c, rejoin.c,
  * intel.c, log_writer.c, timer.c; shared declarations in server.h.
@@ -142,6 +143,8 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
 
     switch (type) {
     case MSG_HEARTBEAT: /* last_heard already updated in every state */
+        if (len == 4)
+            send_to(i, MSG_HEARTBEAT, p, len); /* echoed: the client measures its delay to us (5.12) */
         if (c->player >= 0 && S.state == S_RUNNING && S.pstate[c->player] == P_SUSPECT) {
             S.pstate[c->player] = P_ONLINE; /* 5.10: a suspect whose heartbeat arrives is back to normal */
             printf("[server] player %d heartbeat ok, SUSPECT -> ONLINE\n", c->player);
@@ -174,20 +177,28 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
 
     case MSG_JOIN: {
         JoinMsg j;
-        if ((S.state != S_WAIT_PLAYERS && S.state != S_RUNNING) || c->joined) {
+        bool reseat = S.state == S_MESHING && S.reseating;
+        if ((S.state != S_WAIT_PLAYERS && S.state != S_RUNNING && !reseat) || c->joined) {
             fprintf(stderr, "[server] join refused in state %s\n", state_name[S.state]);
-            conn_close(i, "join refused");
+            refuse(i, S.state == S_ENDED ? "這一局已經結束了" : "這一局正在開局，請等下一局");
             return;
         }
         if (proto_decode_join(p, len, &j) < 0) {
-            conn_close(i, "malformed join");
+            refuse(i, "加入訊息格式錯誤");
             return;
         }
         if (j.version != PROTO_VERSION) {
             fprintf(stderr, "[server] %s speaks protocol %u, we speak %u\n", j.name, j.version, PROTO_VERSION);
-            conn_close(i, "protocol version mismatch");
+            char why[96];
+            snprintf(why, sizeof why, "協定版本不同（你 %u，server %u）：請用同一版程式", j.version, PROTO_VERSION);
+            refuse(i, why);
             return;
         }
+        for (int k = 0; S.state == S_WAIT_PLAYERS && k < MAX_CONN; k++)
+            if (k != i && S.conn[k].fd >= 0 && S.conn[k].joined && strcmp(S.conn[k].name, j.name) == 0) {
+                refuse(i, "這個名稱已經有人用了，請換一個");
+                return;
+            }
         if (S.state == S_RUNNING) {
             rejoin(i, &j);
             return;
@@ -196,6 +207,11 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
         memcpy(c->name, j.name, sizeof c->name);
         c->port = j.listen_port;
         c->ip = net_peer_ipv4(c->fd);
+        if (reseat) {
+            if (!reseat_join(i))
+                refuse(i, "這一局正在開局，請等下一局");
+            return;
+        }
         printf("[server] %s joined (%d/%d)\n", c->name, joined_count(), S.nplayers);
         if (joined_count() == S.nplayers)
             begin_game();
@@ -210,11 +226,22 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
         rejoin_ready(i);
         return;
 
-    case MSG_MESH_DONE:
-        if (S.state != S_MESHING || c->player < 0) {
+    case MSG_MESH_STATUS:
+        if (S.state != S_MESHING || c->player < 0 || len != 2) {
             anomaly(c, type);
             return;
         }
+        if (p[0] == S.setup.epoch)
+            S.mesh_links[c->player] = p[1];
+        return;
+
+    case MSG_MESH_DONE:
+        if (S.state != S_MESHING || c->player < 0 || len != 1) {
+            anomaly(c, type);
+            return;
+        }
+        if (p[0] != S.setup.epoch || S.reseating)
+            return; /* done with a mesh round that has since been replaced */
         c->mesh_done = true;
         printf("[server] player %d (%s) meshed\n", c->player, c->name);
         maybe_start();
@@ -360,11 +387,12 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
             "usage: %s [-p port] [-n players] [-m map] [-o log] [-t match_ticks] [--standard]\n"
-            "          [--autostart] [--client path] [--test-drop-bot N:TICK]\n"
+            "          [--autostart] [--client path] [--test-drop-bot N:TICK] [--test-no-mesh-bot N]\n"
             "  -n          seats in the match (default 4)\n"
             "  -t          end the match after this many ticks (default: preset length)\n"
             "  --autostart fill every seat with bots right away (tests)\n"
             "  --test-drop-bot N:TICK  bot N vanishes at TICK after a partial send (5.7 test)\n"
+            "  --test-no-mesh-bot N    bot N never links with its peers (mesh timeout test)\n"
             "  stdin: 'start' fills the remaining seats with bots\n",
             argv0);
 }
@@ -386,6 +414,7 @@ int main(int argc, char **argv)
         {"autostart", no_argument, NULL, 'A'},
         {"client", required_argument, NULL, 'C'},
         {"test-drop-bot", required_argument, NULL, 'D'},
+        {"test-no-mesh-bot", required_argument, NULL, 'M'},
         {"help", no_argument, NULL, 'h'},
         {0, 0, 0, 0},
     };
@@ -400,6 +429,7 @@ int main(int argc, char **argv)
         case 'S': S.preset = PRESET_STANDARD; break;
         case 'A': S.autostart = true; break;
         case 'C': S.client_path = optarg; break;
+        case 'M': S.test_no_mesh_bot = atoi(optarg); break;
         case 'D':
             if (sscanf(optarg, "%d:%u", &S.test_drop_bot, &S.test_drop_tick) != 2) {
                 usage(argv[0]);

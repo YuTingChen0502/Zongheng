@@ -11,3 +11,13 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libncurses-dev
       - run: make test
       - run: make itest
+  # macOS: build, unit tests, and the integration cases that kill, freeze and restart processes
+  # (the ones that broke on macOS before). Only a few cases: macOS minutes cost 10x on a private repo.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test
+      - run: make itest
+        env:
+          ITEST_ONLY: "4 kill1 freeze rejoin mesh"

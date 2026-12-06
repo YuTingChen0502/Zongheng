@@ -33,7 +33,7 @@
 #include "client.h"
 
 Client G = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .log_mx = PTHREAD_MUTEX_INITIALIZER,
-       .waiting_on = -1, .line_seen = -1, .test_drop_at = -1};
+       .waiting_on = -1, .line_seen = -1, .test_drop_at = -1, .mesh_sent = -1, .server_rtt = -1};
 
 const char *const cstate_name[] = {"CONNECTING", "WAIT_SETUP", "MESHING", "READY", "RUNNING", "ENDED"};
 
@@ -194,6 +194,39 @@ static void *net_connect_main(void *arg)
     G.connecting = false;
     pthread_mutex_unlock(&G.mx);
     net_loop();
+    pthread_mutex_lock(&G.mx);
+    if (G.refused && G.state < C_RUNNING && G.login) {
+        /* turned away before the match (name taken, version, mesh timeout): back to the login
+         * form, which shows the reason, instead of closing the window */
+        for (int p = 0; p < MAX_P; p++) {
+            if (G.peer_fd[p] >= 0)
+                close(G.peer_fd[p]);
+            G.peer_fd[p] = -1;
+            free(G.peer_rd[p]);
+            G.peer_rd[p] = NULL;
+            if (G.pending[p].fd >= 0)
+                close(G.pending[p].fd);
+            G.pending[p].fd = -1;
+            free(G.pending[p].rd);
+            G.pending[p].rd = NULL;
+        }
+        if (G.server_fd >= 0)
+            close(G.server_fd);
+        G.server_fd = -1;
+        free(G.server_rd);
+        G.server_rd = NULL;
+        G.server_alive = false;
+        memset(&G.setup, 0, sizeof G.setup);
+        G.n = 0;
+        G.mesh_sent = -1;
+        G.refused = false;
+        G.quit = false;
+        G.state = C_CONNECTING;
+        G.net_started = false;
+        pthread_mutex_unlock(&G.mx);
+        return NULL;
+    }
+    pthread_mutex_unlock(&G.mx);
     ui_quit();
     return NULL;
 }
@@ -266,7 +299,7 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
             "usage: %s [--server host:port] [--name NAME] [--bot] [--quiet] [--no-ui] [--font FILE] [--autoplay]\n"
-            "          [--test-drop-at TICK]\n"
+            "          [--test-drop-at TICK] [--test-no-mesh]\n"
             "  --font FILE  font for the graphical interface (zh-gui); without --name it shows a login form\n"
             "  --autoplay   the bot plays for you while the interface shows the match\n",
             argv0);
@@ -286,6 +319,7 @@ int main(int argc, char **argv)
         {"quiet", no_argument, NULL, 'q'},
         {"no-ui", no_argument, NULL, 'U'},
         {"test-drop-at", required_argument, NULL, 'T'},
+        {"test-no-mesh", no_argument, NULL, 'N'},
         {"font", required_argument, NULL, 'F'},
         {"autoplay", no_argument, NULL, 'P'},
         {"help", no_argument, NULL, 'h'},
@@ -311,6 +345,7 @@ int main(int argc, char **argv)
         case 'q': G.quiet = true; break;
         case 'U': no_ui = true; break;
         case 'T': G.test_drop_at = atoi(optarg); break;
+        case 'N': G.test_no_mesh = true; break;
         default: usage(argv[0]); return ch == 'h' ? 0 : 1;
         }
     }
@@ -321,6 +356,7 @@ int main(int argc, char **argv)
     for (int p = 0; p < MAX_P; p++) {
         G.peer_fd[p] = -1;
         G.pending[p].fd = -1;
+        G.rtt[p] = -1;
     }
 
     uint64_t seed = (uint64_t)now_ms() ^ ((uint64_t)getpid() << 32);
@@ -374,6 +410,8 @@ int main(int argc, char **argv)
         pthread_join(G.tick_th, NULL);
 
     int rc = G.tick_done ? 0 : 1;
+    if (G.refused && (G.ui || G.quiet)) /* the interface is gone (or never said it): say why we left */
+        fprintf(stderr, "%s\n", G.conn_error);
     for (int p = 0; p < MAX_P; p++) {
         if (G.peer_fd[p] >= 0)
             close(G.peer_fd[p]);
@@ -385,7 +423,8 @@ int main(int argc, char **argv)
     if (G.server_fd >= 0)
         close(G.server_fd);
     free(G.server_rd);
-    close(G.listen_fd);
+    if (G.listen_fd >= 0)
+        close(G.listen_fd);
     cmdlog_free(G.hist);
     pb_free(G.rec);
     return rc;

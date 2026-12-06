@@ -9,13 +9,24 @@
 set -u
 fail=0
 
+# ITEST_ONLY="kill1 freeze" runs only those cases (the macOS CI job runs a few; see ci.yml).
+want() {
+    [ -z "${ITEST_ONLY:-}" ] && return 0
+    case " $ITEST_ONLY " in *" $1 "*) return 0 ;; *) return 1 ;; esac
+}
+
+# tlimit SECS CMD...: run CMD, killing it after SECS. Like timeout(1), which macOS does not have.
+tlimit() {
+    perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$@"
+}
+
 # run NAME [server args...]: start a match in the background, output in build/itest-NAME.out
 run() {
     name=$1
     shift
     out="build/itest-$name.out"
     : >"$out"
-    (timeout 120 build/zh-server -p 0 --autostart -o "build/itest-$name.zhlog" "$@" </dev/null >"$out" 2>&1
+    (tlimit 120 build/zh-server -p 0 --autostart -o "build/itest-$name.zhlog" "$@" </dev/null >"$out" 2>&1
      echo "server exit $?" >>"$out") &
     pid=$!
 }
@@ -49,7 +60,7 @@ port_of() {
 
 # comeback NAME BOT: start bot BOT again by hand, as a returning player would; output in build/itest-NAME.client
 comeback() {
-    timeout 120 build/zh-client --bot --quiet --server "127.0.0.1:$(port_of "$1")" --name "$2" </dev/null \
+    tlimit 120 build/zh-client --bot --quiet --server "127.0.0.1:$(port_of "$1")" --name "$2" </dev/null \
         >"build/itest-$1.client" 2>&1 &
     cpid=$!
 }
@@ -81,24 +92,30 @@ check() {
 }
 
 for n in 2 4 8; do
+    want "$n" || continue
     ticks=240; [ "$n" = 2 ] && ticks=80
     run "$n" -n "$n" -t "$ticks"
     wait "$pid"
     check "$n" 0
 done
 
+if want kill1; then
 # 5.7: one bot is killed outright (SIGKILL, no goodbye) in the middle of the match
 run kill1 -n 4 -t 160
 wait_tick kill1 60 && pkill -9 -f -- '--name bot2( |$)'
 wait "$pid"
 check kill1 1
+fi
 
+if want kill2; then
 # 5.7: two bots die at once; the server handles the drops one after the other
 run kill2 -n 6 -t 160
 wait_tick kill2 60 && pkill -9 -f -- '--name bot(3|5)( |$)'
 wait "$pid"
 check kill2 2
+fi
 
+if want freeze; then
 # 5.7 via heartbeat: a frozen bot keeps its sockets open but goes silent. Its peers report
 # the stall, the server waits out 〔斷線判定〕 and then drops it like any other.
 run freeze -n 4 -t 160
@@ -112,7 +129,9 @@ if ! grep -q 'stuck at tick' build/itest-freeze.out || ! grep -q 'heartbeat time
     echo "itest freeze: FAIL (expected a stall report and a heartbeat timeout)"
     fail=1
 fi
+fi
 
+if want partial; then
 # 5.7 partial delivery: bot3's last tick reaches only some peers and never the server.
 # The peers that have it must hand it over so everyone computes that tick the same way.
 run partial -n 4 -t 160 --test-drop-bot 3:100
@@ -123,7 +142,9 @@ if ! grep -q 'offline from tick 103: our copies reached tick 101, 1 command tick
     grep 'offline from tick' build/itest-partial.out
     fail=1
 fi
+fi
 
+if want rejoin; then
 # Rejoin (P1): bot2 is killed, then started again with the same name. It catches up from the
 # server's command log, comes back on the announced tick and finishes the match with the rest.
 run rejoin -n 4 -t 240
@@ -136,7 +157,9 @@ if ! grep -q 'rejoins from tick' build/itest-rejoin.out; then
     echo "itest rejoin: FAIL (no rejoin announcement)"
     fail=1
 fi
+fi
 
+if want rejoin-again; then
 # ...and dropped again a few seconds after it is back: the second drop works like the first.
 run rejoin-again -n 4 -t 240
 wait_tick rejoin-again 40 && pkill -9 -f -- '--name bot2( |$)'
@@ -145,7 +168,9 @@ wait_line rejoin-again 'rejoins from tick' && sleep 6 && pkill -9 -f -- '--name 
 wait "$pid"
 wait "$cpid"
 check rejoin-again 2 3
+fi
 
+if want rejoin-freeze; then
 # The returning client freezes as soon as the server starts sending it the log. Before it said
 # it caught up, the seat just goes back to offline; after that, it is dropped like anyone else.
 run rejoin-freeze -n 4 -t 240
@@ -158,13 +183,15 @@ pkill -9 -f -- '--name bot2( |$)'
 wait "$cpid" 2>/dev/null # it was killed on purpose; no "Killed" line
 wait "$pid"
 if grep -q 'back to OFFLINE' build/itest-rejoin-freeze.out; then check rejoin-freeze 1 3; else check rejoin-freeze 2 3; fi
+fi
 
+if want rejoin-lost; then
 # A returning client that hangs up before it has caught up: the seat quietly goes back to
 # offline (nobody waits for it), and the real bot2 can still come back afterwards.
 run rejoin-lost -n 4 -t 240
 wait_tick rejoin-lost 40 && pkill -9 -f -- '--name bot2( |$)'
 wait_line rejoin-lost 'offline from tick' && python3 - "$(port_of rejoin-lost)" \
-    "$(grep -o 'define PROTO_VERSION [0-9]*' common/proto.h | grep -o '[0-9]*$')" <<'EOF'
+    "$(grep -o 'define PROTO_VERSION [0-9]*' src/net/proto.h | grep -o '[0-9]*$')" <<'EOF'
 import socket, struct, sys
 s = socket.create_connection(("127.0.0.1", int(sys.argv[1])))
 name = b"bot2"  # MSG_JOIN: version u16 | name length u8 | name | listen port u16 (proto.c)
@@ -181,7 +208,9 @@ if ! grep -q 'back to OFFLINE' build/itest-rejoin-lost.out || ! grep -q 'rejoins
     echo "itest rejoin-lost: FAIL (expected the seat back to offline, then a rejoin)"
     fail=1
 fi
+fi
 
+if want tworejoin; then
 # Two rejoins close together: player 2 comes back first and player 1 starts the moment player 2's
 # return is announced, so player 1 learns of it only from the log. The lower id must still dial.
 # (Player ids follow join order, so look the names up rather than assume bot2 is player 1.)
@@ -197,7 +226,7 @@ i=0
 until [ "$(grep -c 'offline from tick' build/itest-tworejoin.out)" -ge 2 ] || [ $i -gt 300 ]; do i=$((i + 1)); sleep 0.1; done
 comeback tworejoin "$hi"
 wait_line tworejoin "$hi) rejoins from tick"
-timeout 120 build/zh-client --bot --quiet --server "127.0.0.1:$(port_of tworejoin)" --name "$lo" </dev/null \
+tlimit 120 build/zh-client --bot --quiet --server "127.0.0.1:$(port_of tworejoin)" --name "$lo" </dev/null \
     >build/itest-tworejoin.client2 2>&1 &
 c2=$!
 wait "$pid"
@@ -217,7 +246,9 @@ if [ -z "$back_hi" ] || [ -z "$catch_lo" ] || [ "$catch_lo" -ge $((back_hi - 4))
     echo "itest tworejoin: FAIL ($lo told to catch up to tick ${catch_lo:-?}, $hi back from ${back_hi:-?})"
     fail=1
 fi
+fi
 
+if want rejoin-refused; then
 # Refused mid-match joins; the match goes on: a name that is still online, a name not in the
 # match, and an offline player coming back with too little of the match left (~10 s).
 run rejoin-refused -n 4 -t 240
@@ -238,5 +269,29 @@ for why in 'bot1: that player has not been declared offline' 'nobody: no player 
         fail=1
     fi
 done
+if ! grep -q '重連被拒：離結束太近了' build/itest-rejoin-refused.client; then
+    echo "itest rejoin-refused: FAIL (the refused player was not told why)"
+    cat build/itest-rejoin-refused.client
+    fail=1
+fi
+fi
+
+if want mesh; then
+# 5.6 step 7: one bot never links with its peers (as if behind a firewall). When the mesh timeout
+# runs out, the server takes its seat away (telling it why), a new bot sits down, and everyone
+# meshes again; the match then runs as usual.
+run mesh -n 4 -t 80 --test-no-mesh-bot 3
+wait "$pid"
+check mesh 0 4
+if ! grep -q 'player [0-9] (bot3) reseated' build/itest-mesh.out || ! grep -q 'meshing again (epoch 1)' build/itest-mesh.out; then
+    echo "itest mesh: FAIL (bot3 was not reseated)"
+    grep -v '\] tick [0-9]*/' build/itest-mesh.out
+    fail=1
+fi
+if ! grep -q '互連逾時' build/itest-mesh.out; then
+    echo "itest mesh: FAIL (the reseated bot was not told why)"
+    fail=1
+fi
+fi
 
 exit $fail

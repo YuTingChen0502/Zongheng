@@ -37,6 +37,9 @@
 #define TIMER_MS 100 /* timer thread period */
 #define REJOIN_MARGIN SEC(3)    /* rejoin tick = newest logged tick + 1 + this: time for the announcement */
 #define REJOIN_MIN_LEFT SEC(10) /* no rejoin this close to the end */
+#define MESH_TIMEOUT_MS 10000   /* 〔互連逾時〕: everyone must be meshed this long after the setup (5.6 step 7) */
+#define RESEAT_TIMEOUT_MS 10000 /* bots spawned for a reseat must join within this */
+#define MAX_RESEATS 3           /* mesh rounds before we give up on the match */
 
 typedef enum { S_WAIT_PLAYERS, S_MESHING, S_RUNNING, S_ENDED } ServerState;
 extern const char *const state_name[];
@@ -96,6 +99,12 @@ typedef struct {
     uint32_t match_ticks;
     bool autostart;
     int bots_spawned;
+    /* mesh timeout (5.6 step 7) */
+    int64_t mesh_deadline;  /* MESHING: reseat whoever is not linked up by then */
+    bool reseating;         /* seats were emptied; waiting for the bots that fill them to join */
+    int reseats;            /* reseat rounds so far */
+    uint8_t mesh_links[MAX_P]; /* MSG_MESH_STATUS: bit q = linked with player q, this epoch */
+    int test_no_mesh_bot;   /* test hook: bot number that never links with its peers, 0 = none */
     /* reconciliation (5.8) */
     uint32_t fp_tick[FP_WINDOW];
     uint64_t fp[FP_WINDOW][MAX_P];
@@ -150,6 +159,11 @@ void on_inventory(Conn *c, const uint8_t *p, uint16_t len);
 void fill_with_bots(void);
 void begin_game(void);
 void maybe_start(void);
+void send_setup(int p);
+uint32_t addr_for(int to, uint32_t ip);
+void mesh_timeout(const char *why);
+bool reseat_join(int i);
+void refuse(int i, const char *why);
 void check_fingerprints(uint32_t tick);
 void maybe_end(void);
 

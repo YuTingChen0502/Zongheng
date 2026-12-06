@@ -29,6 +29,9 @@ void ui_snapshot(UiSnapshot *s)
     s->peers_up = 0;
     for (int k = 0; k < G.n; k++)
         s->peers_up += k != G.me && G.peer_fd[k] >= 0;
+    for (int k = 0; k < MAX_P; k++)
+        s->rtt[k] = k < G.n && k != G.me && G.peer_fd[k] >= 0 ? G.rtt[k] : -1;
+    s->server_rtt = G.server_alive ? G.server_rtt : -1;
     s->countdown_ms = G.state == C_RUNNING && G.cur_tick == 0 ? G.start_at - now_ms() : 0;
     s->nhand = G.nhand;
     memcpy(s->hand, G.hand, sizeof s->hand);

@@ -164,6 +164,7 @@ int proto_encode_setup(uint8_t *out, size_t cap, const SetupMsg *m)
     w_u8(&w, m->preset);
     w_u32(&w, m->match_ticks);
     w_u64(&w, m->seed);
+    w_u8(&w, m->epoch);
     for (int i = 0; i < m->nplayers; i++) {
         w_u32(&w, m->ip[i]);
         w_u16(&w, m->port[i]);
@@ -185,6 +186,7 @@ int proto_decode_setup(const uint8_t *in, size_t len, SetupMsg *m)
         return -1;
     m->match_ticks = r_u32(&r);
     m->seed = r_u64(&r);
+    m->epoch = r_u8(&r);
     for (int i = 0; i < m->nplayers; i++) {
         m->ip[i] = r_u32(&r);
         m->port[i] = r_u16(&r);
