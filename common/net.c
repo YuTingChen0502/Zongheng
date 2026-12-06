@@ -2,10 +2,12 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -60,14 +62,37 @@ int net_connect(const char *host, uint16_t port)
     return fd;
 }
 
-int net_connect_ipv4(uint32_t ip, uint16_t port)
+int net_connect_ipv4(uint32_t ip, uint16_t port, int timeout_ms)
 {
-    struct in_addr in;
-    char buf[INET_ADDRSTRLEN];
-    in.s_addr = htonl(ip);
-    if (!inet_ntop(AF_INET, &in, buf, sizeof buf))
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0)
         return -1;
-    return net_connect(buf, port);
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(ip);
+    a.sin_port = htons(port);
+    int flags = fcntl(fd, F_GETFL, 0);
+    int ok = flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
+    if (ok && connect(fd, (struct sockaddr *)&a, sizeof a) < 0) {
+        ok = errno == EINPROGRESS;
+        if (ok) { /* wait for the handshake, then ask how it went */
+            fd_set ws;
+            FD_ZERO(&ws);
+            FD_SET(fd, &ws);
+            struct timeval tv = {timeout_ms / 1000, (timeout_ms % 1000) * 1000};
+            int err = 0;
+            socklen_t len = sizeof err;
+            ok = select(fd + 1, NULL, &ws, NULL, &tv) == 1 &&
+                 getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0;
+        }
+    }
+    if (!ok || fcntl(fd, F_SETFL, flags) < 0) {
+        close(fd);
+        return -1;
+    }
+    net_set_nodelay(fd);
+    return fd;
 }
 
 uint32_t net_peer_ipv4(int fd)

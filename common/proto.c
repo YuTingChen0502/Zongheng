@@ -232,6 +232,70 @@ int proto_decode_stall(const uint8_t *in, size_t len, uint8_t *peer, uint32_t *t
     return r_done(&r) ? 0 : -1;
 }
 
+/* ---- rejoin (P1) ---- */
+
+int proto_encode_rejoin(uint8_t *out, size_t cap, const RejoinMsg *m)
+{
+    W w = w_init(out, cap);
+    w_u8(&w, m->peer);
+    w_u32(&w, m->from_tick);
+    w_u32(&w, m->ip);
+    w_u16(&w, m->port);
+    w_u32(&w, m->now_tick);
+    return w.err ? -1 : (int)w.len;
+}
+
+int proto_decode_rejoin(const uint8_t *in, size_t len, RejoinMsg *m)
+{
+    R r = r_init(in, len);
+    m->peer = r_u8(&r);
+    m->from_tick = r_u32(&r);
+    m->ip = r_u32(&r);
+    m->port = r_u16(&r);
+    m->now_tick = r_u32(&r);
+    return r_done(&r) ? 0 : -1;
+}
+
+int proto_encode_log_rec(uint8_t *out, size_t cap, uint32_t tick, uint8_t player, const uint8_t *payload,
+                         uint16_t len)
+{
+    W w = w_init(out, cap);
+    w_u32(&w, tick);
+    w_u8(&w, player);
+    w_u16(&w, len);
+    w_bytes(&w, payload, len);
+    return w.err ? -1 : (int)w.len;
+}
+
+int proto_decode_log_rec(const uint8_t *in, size_t len, uint32_t *tick, uint8_t *player, const uint8_t **payload,
+                         uint16_t *plen)
+{
+    R r = r_init(in, len);
+    *tick = r_u32(&r);
+    *player = r_u8(&r);
+    *plen = r_u16(&r);
+    if (r.err || r.pos + *plen > len)
+        return -1;
+    *payload = in + r.pos;
+    return (int)(r.pos + *plen);
+}
+
+size_t proto_log_chunk(const uint8_t *recs, size_t len, size_t off, size_t cap)
+{
+    size_t end = off;
+    while (end < len) {
+        uint32_t tick;
+        uint8_t player;
+        const uint8_t *payload;
+        uint16_t plen;
+        int used = proto_decode_log_rec(recs + end, len - end, &tick, &player, &payload, &plen);
+        if (used < 0 || end + (size_t)used - off > cap)
+            break;
+        end += (size_t)used;
+    }
+    return end;
+}
+
 static int encode_batch(uint8_t *out, size_t cap, const CmdBatch *b, int with_from)
 {
     W w = w_init(out, cap);

@@ -122,6 +122,61 @@ int main(void)
     a.offline[0] = true;
     CHECK(!engine_cmd_valid(&a, &m, &p, 0, &okc));
 
+    /* Rejoin (R7.4): an offline player's units stay put; went_online gives them back. */
+    engine_init(&a, &m, &p, 42);
+    static TickInput q;
+    memset(&q, 0, sizeof q);
+    while (a.tick < 5)
+        engine_step(&a, &m, &p, &q, &ev);
+    q.went_offline[1] = true;
+    engine_step(&a, &m, &p, &q, &ev);
+    q.went_offline[1] = false;
+    CHECK(a.offline[1]);
+    int hq1 = m.hq[1];
+    while (a.tick < 20)
+        engine_step(&a, &m, &p, &q, &ev);
+    int kept = a.region[hq1].units[1];
+    CHECK(kept >= 3);                          /* nobody took them while offline */
+    b = a;
+    q.went_online[1] = true;
+    engine_step(&a, &m, &p, &q, &ev);
+    engine_step(&b, &m, &p, &in, &ev2);
+    q.went_online[1] = false;
+    CHECK(!a.offline[1]);
+    CHECK(b.offline[1]);
+    CHECK(world_fingerprint(&a) != world_fingerprint(&b)); /* the comeback is public state */
+    Cmd back = {0};
+    back.op = CMD_DEPART; back.u.depart.from = (uint8_t)hq1; back.u.depart.count = 1; back.u.depart.depart_id = 1;
+    q.cmd[1][0] = back;
+    q.ncmd[1] = 1;
+    engine_step(&a, &m, &p, &q, &ev);
+    q.ncmd[1] = 0;
+    int departed = 0, rejected = 0;
+    for (int i = 0; i < ev.n; i++) {
+        departed += ev.ev[i].type == EV_DEPART && ev.ev[i].a == 1;
+        rejected += ev.ev[i].type == EV_INVALID_CMD && ev.ev[i].a == 1;
+    }
+    CHECK(departed == 1 && rejected == 0);
+
+    /* Offline and online on the same tick: the comeback is cancelled, still offline. */
+    engine_init(&a, &m, &p, 42);
+    q.went_offline[1] = true;
+    engine_step(&a, &m, &p, &q, &ev);
+    q.went_online[1] = true;
+    engine_step(&a, &m, &p, &q, &ev);
+    CHECK(a.offline[1]);
+    q.went_offline[1] = false;
+    q.went_online[1] = false;
+
+    /* ...and for a player who is online, the same: no change (cmdlog and replay read it so). */
+    engine_init(&a, &m, &p, 42);
+    q.went_offline[2] = true;
+    q.went_online[2] = true;
+    engine_step(&a, &m, &p, &q, &ev);
+    CHECK(!a.offline[2]);
+    q.went_offline[2] = false;
+    q.went_online[2] = false;
+
     /* Extra edges for non-grid links; MAX_ADJ caps them. */
     CHECK(map_parse_grid(&m, "1 . .\n. . 2\nedge 0 5\n", 2, err, sizeof err) == 0);
     CHECK(map_adjacent(&m, 0, 5) && map_adjacent(&m, 5, 0) && m.nadj[0] == 3);

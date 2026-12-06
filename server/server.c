@@ -21,7 +21,8 @@
  * every command someone was missing (MSG_OFFLINE). Every client then computes
  * the same ticks with the same inputs, so fingerprints stay identical.
  * Drops are handled one at a time, in player order.
- * Not yet: backup relay for a single broken peer link (P1), rejoin (P1),
+ * Rejoin (P1): a JOIN mid-match with an offline player's name takes the seat back (see rejoin()).
+ * Not yet: backup relay for a single broken peer link (P1),
  * card relay, mesh-timeout refill.
  */
 #include <errno.h>
@@ -49,13 +50,15 @@
 #define HEARTBEAT_TIMEOUT_MS 3000 /* 〔斷線判定〕 */
 #define COUNTDOWN_MS 3000         /* 〔開局倒數〕 */
 #define FP_WINDOW 16
+#define REJOIN_MARGIN SEC(3)    /* rejoin tick = newest logged tick + 1 + this: time for the announcement */
+#define REJOIN_MIN_LEFT SEC(10) /* no rejoin this close to the end */
 
 typedef enum { S_WAIT_PLAYERS, S_MESHING, S_RUNNING, S_ENDED } ServerState;
 static const char *state_name[] = {"WAIT_PLAYERS", "MESHING", "RUNNING", "ENDED"};
 
 /* per-seat sub-state while RUNNING (5.10) */
-typedef enum { P_ONLINE, P_SUSPECT, P_DROPPING, P_OFFLINE } PlayerState;
-static const char *pstate_name[] = {"ONLINE", "SUSPECT", "DROPPING", "OFFLINE"};
+typedef enum { P_ONLINE, P_SUSPECT, P_DROPPING, P_OFFLINE, P_REJOINING } PlayerState;
+static const char *pstate_name[] = {"ONLINE", "SUSPECT", "DROPPING", "OFFLINE", "REJOINING"};
 
 #define RING 64 /* command copies kept in memory per player, for the 5.7 merge */
 
@@ -159,7 +162,8 @@ static void *log_main(void *arg)
 
 /* Log file: "ZHLOG1" | version u8 | players u8 | preset u8 | match_ticks u32 | seed u64 |
  *           map_len u16 | map text | then records: tick u32 | player u8 | len u16 | tick-command payload.
- * A record with player = 0x80 | p and len 0 marks player p offline from that tick (5.7, R7.4).
+ * A record with player = 0x80 | p and len 0 marks player p offline from that tick (5.7, R7.4);
+ * player = 0x40 | p and len 0 marks it back from that tick (rejoin, version 3).
  * Commands relayed during a drop are logged when the drop finishes, so records are not
  * strictly in tick order; a replay should index them by (tick, player). */
 static int log_open(const char *path, const SetupMsg *s)
@@ -168,7 +172,7 @@ static int log_open(const char *path, const SetupMsg *s)
     if (!logq.f)
         return -1;
     fwrite("ZHLOG1", 1, 6, logq.f);
-    put_u8(logq.f, 2); /* 2: offline markers */
+    put_u8(logq.f, 3); /* 2: offline markers, 3: online markers */
     put_u8(logq.f, s->nplayers);
     put_u8(logq.f, s->preset);
     put_u32(logq.f, s->match_ticks);
@@ -256,6 +260,13 @@ static struct {
     DepartCopy departs[MAX_P][256]; /* from command copies, keyed by depart id, to check deliveries */
     struct { bool used; uint8_t watcher; uint64_t regions; uint32_t from, until; } watch[16];
     struct { bool used; uint8_t listener, a, b; uint32_t until; } tap[16];
+    /* rejoin (P1): every log record also lives here, to bring a returning player up to date */
+    uint8_t *hist;
+    size_t hist_len, hist_cap;
+    bool hist_broken;       /* out of memory once: the history is incomplete, so no more rejoins */
+    int64_t hist_hi;        /* newest tick in the log, -1 if none */
+    uint32_t fwd_below[MAX_P]; /* forward new records with a tick below this to that player (catch-up) */
+    uint32_t rejoin_from[MAX_P]; /* tick the player last came back on, 0 if never */
 } S;
 
 static void set_state(ServerState st)
@@ -309,12 +320,49 @@ static void send_to(int i, uint8_t type, const void *p, uint16_t len)
         conn_close(i, strerror(errno));
 }
 
+/* To every player in the match; a player still catching up on the log (rejoin) gets
+ * nothing: everything it needs before its return is in the log. */
 static void broadcast(uint8_t type, const void *p, uint16_t len)
 {
     for (int k = 0; k < S.nplayers; k++) {
         int i = S.by_player[k];
-        if (i >= 0 && S.conn[i].fd >= 0)
+        if (i >= 0 && S.conn[i].fd >= 0 && S.pstate[k] != P_REJOINING)
             send_to(i, type, p, len);
+    }
+}
+
+/* One command-log record: to the file, to the in-memory history, and on to every player
+ * still catching up on ticks before its return. Encoded locally first, because a failed
+ * send can close a connection and start a drop that records again. */
+static void record(uint32_t tick, int player, const uint8_t *data, uint16_t len)
+{
+    log_push(tick, player, data, len);
+    uint8_t one[LOG_REC_HDR + 1024]; /* a tick of commands is far smaller (MAX_CMDS x 38 bytes) */
+    int n = proto_encode_log_rec(one, sizeof one, tick, (uint8_t)player, data, len);
+    if (n < 0)
+        return;
+    if (S.hist_len + (size_t)n > S.hist_cap) {
+        size_t cap = S.hist_cap ? S.hist_cap * 2 : 65536;
+        while (cap < S.hist_len + (size_t)n)
+            cap *= 2;
+        uint8_t *h = realloc(S.hist, cap);
+        if (!h) {
+            if (!S.hist_broken)
+                fprintf(stderr, "[server] out of memory for the command history; rejoining is off\n");
+            S.hist_broken = true;
+            return;
+        }
+        S.hist = h;
+        S.hist_cap = cap;
+    }
+    memcpy(S.hist + S.hist_len, one, (size_t)n);
+    S.hist_len += (size_t)n;
+    if ((int64_t)tick > S.hist_hi)
+        S.hist_hi = tick;
+    for (int k = 0; k < S.nplayers; k++) {
+        int i = S.by_player[k];
+        if (i >= 0 && S.conn[i].fd >= 0 && tick < S.fwd_below[k])
+            send_to(i, MSG_CMD_LOG, one, (uint16_t)n);
     }
 }
 
@@ -333,6 +381,8 @@ static void finish_drop(void)
      * commands by definition (5.6 step 5), so a player lost before sending anything is
      * offline from tick cmd_delay. */
     int64_t last = S.params.cmd_delay - 1;
+    if (S.rejoin_from[x] && last < (int64_t)S.rejoin_from[x] - 1)
+        last = (int64_t)S.rejoin_from[x] - 1; /* back from that tick: never offline before it */
     for (int s = 0; s < RING; s++)
         if (S.merged.have[s] && (int64_t)S.merged.tick[s] > last)
             last = S.merged.tick[s];
@@ -356,7 +406,7 @@ static void finish_drop(void)
             uint8_t one[1024];
             int len = proto_encode_tick(one, sizeof one, (uint32_t)t, S.merged.cmd[s], S.merged.ncmd[s]);
             if (len >= 0)
-                log_push((uint32_t)t, x, one, (uint16_t)len);
+                record((uint32_t)t, x, one, (uint16_t)len);
             relayed++;
         }
         b.n++;
@@ -368,7 +418,8 @@ static void finish_drop(void)
     }
     S.pstate[x] = P_OFFLINE;
     S.conn[S.by_player[x]].offline = true;
-    log_push(b.from_tick, 0x80 | x, NULL, 0); /* log marker: player x offline from this tick */
+    S.fwd_below[x] = 0;
+    record(b.from_tick, LOG_OFFLINE | x, NULL, 0); /* log marker: player x offline from this tick */
     printf("[server] player %d (%s) offline from tick %u: our copies reached tick %lld, %d command tick(s) "
            "relayed from other players, %u sent in the announcement\n",
            x, S.conn[S.by_player[x]].name, b.from_tick, (long long)S.copy_hi[x], relayed, (unsigned)b.n);
@@ -410,6 +461,14 @@ static void start_next_drop(void)
 
 static void request_drop(int p, const char *why)
 {
+    if (S.state == S_RUNNING && S.pstate[p] == P_REJOINING) {
+        /* nobody counts on it yet: no query, no announcement */
+        printf("[server] player %d (%s) lost while rejoining (%s), back to OFFLINE\n", p,
+               S.conn[S.by_player[p]].name, why);
+        S.pstate[p] = P_OFFLINE;
+        S.fwd_below[p] = 0;
+        return;
+    }
     if (S.state != S_RUNNING || S.pstate[p] == P_DROPPING || S.pstate[p] == P_OFFLINE)
         return;
     printf("[server] player %d (%s) %s -> DROPPING (%s)\n", p, S.conn[S.by_player[p]].name,
@@ -797,6 +856,96 @@ static void on_intel(int k, uint8_t type, const uint8_t *p, uint16_t len)
             send_intel(S.watch[i].watcher, MSG_WATCH_RESULT, &out);
 }
 
+/* ---------- rejoin (P1) ----------
+ * A JOIN mid-match with the name of an offline player takes that seat back: the player gets
+ * the setup, its cards and the whole command log (in chunks of whole records), then every
+ * new record while it catches up. When it says it is caught up we pick the tick it returns
+ * on, a little ahead so the announcement reaches everyone before they compute that tick. */
+
+static void rejoin(int i, const JoinMsg *j)
+{
+    Conn *c = &S.conn[i];
+    int k = -1;
+    for (int p = 0; p < S.nplayers && k < 0; p++)
+        if (strncmp(S.conn[S.by_player[p]].name, j->name, sizeof c->name) == 0)
+            k = p;
+    const char *why = NULL;
+    if (k < 0)
+        why = "no player of that name in this match";
+    else if (S.pstate[k] != P_OFFLINE)
+        why = "that player has not been declared offline";
+    else if (S.hist_broken)
+        why = "the command history is incomplete";
+    else if (S.hist_hi + 1 + REJOIN_MARGIN + REJOIN_MIN_LEFT >= S.params.match_ticks)
+        why = "too close to the end of the match";
+    if (why) {
+        printf("[server] rejoin refused for %s: %s\n", j->name, why);
+        conn_close(i, "rejoin refused");
+        return;
+    }
+
+    S.conn[S.by_player[k]].player = -1; /* the old slot's socket is long closed; free it */
+    c->joined = true;
+    c->player = k;
+    memcpy(c->name, j->name, sizeof c->name);
+    c->port = j->listen_port;
+    c->ip = net_peer_ipv4(c->fd);
+    c->mesh_done = true;
+    S.by_player[k] = i;
+    S.setup.ip[k] = c->ip;
+    S.setup.port[k] = c->port;
+    S.pstate[k] = P_REJOINING;
+    memset(&S.copies[k], 0, sizeof S.copies[k]);
+    S.fwd_below[k] = UINT32_MAX;
+
+    static uint8_t buf[FRAME_MAX_PAYLOAD];
+    RejoinMsg w = {(uint8_t)k, 0, c->ip, c->port, server_tick()};
+    int len = proto_encode_rejoin(buf, sizeof buf, &w);
+    send_to(i, MSG_REJOIN, buf, (uint16_t)len);
+    S.setup.you = (uint8_t)k;
+    len = proto_encode_setup(buf, sizeof buf, &S.setup);
+    send_to(i, MSG_GAME_SETUP, buf, (uint16_t)len);
+    for (int h = 0; h < S.nhand[k]; h++) { /* the kinds it held are private: only we know them (5.4) */
+        IntelMsg m;
+        memset(&m, 0, sizeof m);
+        m.kind = S.hand[k][h];
+        send_intel(k, MSG_CARD_KIND, &m);
+    }
+    int chunks = 0;
+    for (size_t off = 0; off < S.hist_len && c->fd >= 0; chunks++) {
+        size_t end = proto_log_chunk(S.hist, S.hist_len, off, FRAME_MAX_PAYLOAD);
+        if (end == off)
+            break;
+        send_to(i, MSG_CMD_LOG, S.hist + off, (uint16_t)(end - off));
+        off = end;
+    }
+    printf("[server] player %d (%s) is rejoining: %zu bytes of command log in %d chunk(s), catch up to tick %u\n",
+           k, c->name, S.hist_len, chunks, w.now_tick);
+}
+
+static void rejoin_ready(int i)
+{
+    Conn *c = &S.conn[i];
+    int k = c->player;
+    uint32_t back = (uint32_t)(S.hist_hi + 1 + REJOIN_MARGIN);
+    if (back >= (uint32_t)S.params.match_ticks) {
+        printf("[server] rejoin refused for %s: the match ends before it could return\n", c->name);
+        conn_close(i, "rejoin refused");
+        return;
+    }
+    S.pstate[k] = P_ONLINE;
+    S.fwd_below[k] = back;   /* ticks before `back` still come from the log */
+    S.rejoin_from[k] = back; /* a later drop is never before this (finish_drop) */
+    record(back, LOG_ONLINE | k, NULL, 0);
+    uint8_t buf[32];
+    RejoinMsg m = {(uint8_t)k, back, c->ip, c->port, server_tick()};
+    int len = proto_encode_rejoin(buf, sizeof buf, &m);
+    for (int p = 0; p < S.nplayers; p++) /* also to anyone else still catching up: it must know */
+        if (S.by_player[p] >= 0 && S.conn[S.by_player[p]].fd >= 0)
+            send_to(S.by_player[p], MSG_REJOIN, buf, (uint16_t)len);
+    printf("[server] player %d (%s) rejoins from tick %u\n", k, c->name, back);
+}
+
 /* ---------- message handling: the state x message table of 5.10 ---------- */
 
 static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
@@ -838,7 +987,7 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
 
     case MSG_JOIN: {
         JoinMsg j;
-        if (S.state != S_WAIT_PLAYERS || c->joined) {
+        if ((S.state != S_WAIT_PLAYERS && S.state != S_RUNNING) || c->joined) {
             fprintf(stderr, "[server] join refused in state %s\n", state_name[S.state]);
             conn_close(i, "join refused");
             return;
@@ -852,6 +1001,10 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
             conn_close(i, "protocol version mismatch");
             return;
         }
+        if (S.state == S_RUNNING) {
+            rejoin(i, &j);
+            return;
+        }
         c->joined = true;
         memcpy(c->name, j.name, sizeof c->name);
         c->port = j.listen_port;
@@ -861,6 +1014,14 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
             begin_game();
         return;
     }
+
+    case MSG_REJOIN_READY:
+        if (S.state != S_RUNNING || c->player < 0 || S.pstate[c->player] != P_REJOINING) {
+            anomaly(c, type);
+            return;
+        }
+        rejoin_ready(i);
+        return;
 
     case MSG_MESH_DONE:
         if (S.state != S_MESHING || c->player < 0) {
@@ -884,9 +1045,10 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
             fprintf(stderr, "[server] malformed command copy from player %d\n", c->player);
             return;
         }
-        if (S.pstate[c->player] == P_DROPPING || S.pstate[c->player] == P_OFFLINE)
-            return; /* frozen at the query; the merge decides what counts */
-        log_push(tick, c->player, p, len); /* store only; never compute, never block (5.2) */
+        if (S.pstate[c->player] == P_DROPPING || S.pstate[c->player] == P_OFFLINE ||
+            S.pstate[c->player] == P_REJOINING)
+            return; /* frozen at the query (the merge decides what counts), or not back yet */
+        record(tick, c->player, p, len); /* store only; never compute, never block (5.2) */
         ring_put(&S.copies[c->player], tick, cmds, n);
         remember_departs(c->player, tick, cmds, n);
         if ((int64_t)tick > S.copy_hi[c->player])
@@ -1086,6 +1248,7 @@ int main(int argc, char **argv)
         S.copy_hi[k] = -1;
     }
     S.dropping = -1;
+    S.hist_hi = -1;
 
     S.listen_fd = net_listen(port, &S.port);
     if (S.listen_fd < 0) {
@@ -1134,6 +1297,7 @@ int main(int argc, char **argv)
             close(S.conn[i].fd);
             free(S.conn[i].rd);
         }
+    free(S.hist);
     close(S.listen_fd);
     while (waitpid(-1, NULL, 0) > 0)
         ;

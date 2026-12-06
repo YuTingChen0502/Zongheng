@@ -845,13 +845,16 @@ void engine_step(World *w, const Map *m, const Params *p, const TickInput *in, E
 {
     out->n = 0;
     for (int k = 0; k < p->players; k++)
-        if (in->went_offline[k] && !w->offline[k]) {
+        if (in->went_offline[k] && !in->went_online[k] && !w->offline[k]) { /* both: no change */
             w->offline[k] = true; /* R7.4: offline players' commands are ignored */
             if (w->line[k] >= 0) { /* nobody is left on the other end */
                 w->line[w->line[k]] = -1;
                 w->line[k] = -1;
             }
         }
+    for (int k = 0; k < p->players; k++)
+        if (in->went_online[k] && !in->went_offline[k])
+            w->offline[k] = false; /* rejoin: its units never left (R7.4), its commands count again */
 
     if (w->tick == p->match_ticks - p->endgame_ticks)
         emit(out, EV_ENDGAME, -1, NO_PLAYER, NO_PLAYER, 0);

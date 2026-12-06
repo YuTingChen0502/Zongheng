@@ -147,5 +147,97 @@ int main(void)
               strcmp(tt, "一起打 c4") == 0);
     }
 
+    /* rejoin (P1): welcome / announcement round-trips, exact length only */
+    {
+        RejoinMsg rj = {3, 140, 0x7f000001u, 40123, 0xFFFFFFFEu}, rb;
+        uint8_t rbuf[32];
+        CHECK(proto_encode_rejoin(rbuf, sizeof rbuf, &rj) == 15);
+        CHECK(proto_decode_rejoin(rbuf, 15, &rb) == 0);
+        CHECK(rb.peer == 3 && rb.from_tick == 140 && rb.ip == 0x7f000001u && rb.port == 40123 &&
+              rb.now_tick == 0xFFFFFFFEu);
+        CHECK(proto_decode_rejoin(rbuf, 14, &rb) == -1);
+        CHECK(proto_decode_rejoin(rbuf, 16, &rb) == -1);
+        CHECK(proto_encode_rejoin(rbuf, 14, &rj) == -1);
+    }
+
+    /* command-log records: the file's format, also what MSG_CMD_LOG carries */
+    {
+        uint8_t rec[1100], pay[1024];
+        int pl = proto_encode_tick(pay, sizeof pay, 77, in, 3);
+        int rl = proto_encode_log_rec(rec, sizeof rec, 77, 2, pay, (uint16_t)pl);
+        CHECK(rl == LOG_REC_HDR + pl);
+        uint32_t lt;
+        uint8_t lp;
+        const uint8_t *lpay;
+        uint16_t lplen;
+        CHECK(proto_decode_log_rec(rec, (size_t)rl, &lt, &lp, &lpay, &lplen) == rl);
+        CHECK(lt == 77 && lp == 2 && lplen == pl && memcmp(lpay, pay, (size_t)pl) == 0);
+        for (int cut = 0; cut < rl; cut++)
+            CHECK(proto_decode_log_rec(rec, (size_t)cut, &lt, &lp, &lpay, &lplen) == -1);
+        rl = proto_encode_log_rec(rec, sizeof rec, 90, LOG_ONLINE | 5, NULL, 0);
+        CHECK(rl == LOG_REC_HDR && proto_decode_log_rec(rec, (size_t)rl, &lt, &lp, &lpay, &lplen) == rl);
+        CHECK(lt == 90 && lp == (LOG_ONLINE | 5) && lplen == 0);
+        CHECK(proto_encode_log_rec(rec, LOG_REC_HDR, 1, LOG_OFFLINE | 1, NULL, 0) == LOG_REC_HDR);
+        CHECK(proto_encode_log_rec(rec, LOG_REC_HDR - 1, 1, LOG_OFFLINE | 1, NULL, 0) == -1);
+    }
+
+    /* MSG_CMD_LOG chunks: a long history goes out in frames of whole records (<= 64 KB each) */
+    {
+        enum { NREC = 20000 };
+        static uint8_t hist[NREC * 64];
+        static uint32_t want_tick[NREC];
+        static uint8_t want_player[NREC];
+        static uint16_t want_len[NREC];
+        size_t hlen = 0;
+        for (int i = 0; i < NREC; i++) {
+            uint8_t pay[64];
+            int k = i % 4 == 3 ? 1 : (i % 3); /* 0..2 commands: varying record sizes */
+            int pl = proto_encode_tick(pay, sizeof pay, (uint32_t)(i / 4), in + 1, (uint8_t)k);
+            int rl = proto_encode_log_rec(hist + hlen, sizeof hist - hlen, (uint32_t)(i / 4), (uint8_t)(i % 4), pay,
+                                          (uint16_t)pl);
+            CHECK(rl > 0);
+            want_tick[i] = (uint32_t)(i / 4);
+            want_player[i] = (uint8_t)(i % 4);
+            want_len[i] = (uint16_t)pl;
+            hlen += (size_t)rl;
+        }
+        CHECK(hlen > 3 * (size_t)65535);
+        size_t off = 0;
+        int chunks = 0, got = 0, whole = 1;
+        while (off < hlen) {
+            size_t end = proto_log_chunk(hist, hlen, off, 65535);
+            CHECK(end > off && end - off <= 65535);
+            if (end <= off)
+                break;
+            chunks++;
+            size_t pos = off;
+            while (pos < end) {
+                uint32_t lt;
+                uint8_t lp;
+                const uint8_t *lpay;
+                uint16_t lplen;
+                int used = proto_decode_log_rec(hist + pos, end - pos, &lt, &lp, &lpay, &lplen);
+                if (used < 0) {
+                    whole = 0;
+                    break;
+                }
+                if (got < NREC && (lt != want_tick[got] || lp != want_player[got] || lplen != want_len[got]))
+                    whole = 0;
+                uint8_t again[64]; /* the payload this record was built from (see the loop above) */
+                int k = got % 4 == 3 ? 1 : (got % 3);
+                int al = proto_encode_tick(again, sizeof again, (uint32_t)(got / 4), in + 1, (uint8_t)k);
+                if (got < NREC && (al != lplen || memcmp(again, lpay, (size_t)al) != 0))
+                    whole = 0;
+                got++;
+                pos += (size_t)used;
+            }
+            off = end;
+        }
+        CHECK(whole && got == NREC && chunks >= 3);
+        CHECK(proto_log_chunk(hist, hlen, hlen, 65535) == hlen);       /* nothing left */
+        CHECK(proto_log_chunk(hist, 5, 0, 65535) == 0);                /* truncated record */
+        CHECK(proto_log_chunk(hist, hlen, 0, LOG_REC_HDR - 1) == 0);   /* record larger than cap */
+    }
+
     CHECK_DONE("test_proto");
 }
