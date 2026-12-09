@@ -6,6 +6,9 @@
 #ifndef ZH_PARAMS_H
 #define ZH_PARAMS_H
 
+#include <stdbool.h>
+#include <stddef.h>
+
 #define TICK_MS 250
 #define TICKS_PER_SEC (1000 / TICK_MS)
 #define SEC(x) ((x) * TICKS_PER_SEC)
@@ -49,5 +52,32 @@ typedef struct {
 
 void params_standard(Params *p, int players);
 void params_short(Params *p, int players); /* demo version: same rules, shorter times */
+
+/* ---- parameter files (zh-lab): "key = value" lines, '#' comments ----
+ * Only the game fields (R1-R6) are listed; players and the network fields are not tunable.
+ * Time fields are written in seconds (multiples of TICK_MS), scores in points (2 decimals). */
+enum ParamKind { PF_TICKS, PF_COUNT, PF_CENTI, PF_PCT };
+
+typedef struct {
+    const char *key;   /* Params member name, used in files */
+    const char *label; /* shown in the interface */
+    size_t off;        /* offsetof(Params, member) */
+    int kind;          /* enum ParamKind */
+    int min, max;      /* stored units (ticks / count / CENTI / percent) */
+    int step;          /* one +/- press, stored units */
+    bool restart;      /* read only when a match starts */
+} ParamField;
+
+extern const ParamField params_fields[];
+extern const int params_nfields;
+
+int params_get(const Params *p, const ParamField *f);
+void params_set(Params *p, const ParamField *f, int v); /* clamped to [min, max] */
+/* The value as written in a file ("1.25", "3", "150.00"). */
+void params_value_text(const Params *p, const ParamField *f, char *out, size_t len);
+/* Every field as "key = value" lines; returns the length written (truncated to len - 1). */
+int params_format(const Params *p, char *buf, size_t len);
+/* Override fields of *p from text. On error *p is unchanged, err says where, returns -1. */
+int params_parse(Params *p, const char *text, char *err, size_t errlen);
 
 #endif

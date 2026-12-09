@@ -47,7 +47,7 @@ Color tone_color(int tone)
 
 char pletter(int k) { return (char)('A' + k); }
 
-void region_name(int r, char out[8])
+void gui_region_name(int r, char out[8])
 {
     if (r < 0 || r >= g.s.map.n || g.s.map.w <= 0)
         snprintf(out, 8, "?");
@@ -111,7 +111,7 @@ void panel(Rectangle r, Color fill)
 
 bool mouse_in(Rectangle r) { return CheckCollisionPointRec(GetMousePosition(), r); }
 
-bool ui_live(void) { return g.modal == MODAL_NONE && !g.blocked; }
+bool ui_live(void) { return g.modal == MODAL_NONE && !g.blocked && !(g.extra.width > 0 && mouse_in(g.extra)); }
 
 static bool want_pointer;
 static char tip[256];

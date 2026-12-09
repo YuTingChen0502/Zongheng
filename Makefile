@@ -7,7 +7,7 @@
 #   src/server  zh-server
 #   src/client  zh-client (bot mode included)
 #   src/ui      ui.h seam, playback, curses/ and gui/ front ends
-#   tools       zh-replay, zh-sim (balance simulator)
+#   tools       zh-replay, zh-sim (balance simulator), zh-lab (parameter sandbox, raylib)
 CC      ?= cc
 SAN     ?= -fsanitize=address,undefined
 CFLAGS  ?= -std=c11 -Wall -Wextra -Wpedantic -Wshadow -O1 -g $(SAN)
@@ -37,7 +37,7 @@ CURSES  ?= -lncursesw
 endif
 CURSES_SRC := $(wildcard src/ui/curses/*.c)
 
-# Graphical interface (raylib): `make gui` builds zh-gui and zh-replay-gui; `make` builds them too when
+# Graphical interface (raylib): `make gui` builds zh-gui, zh-replay-gui and zh-lab; `make` builds them too when
 # raylib is found. CI runs only `make test` and `make itest`, so it needs no raylib.
 GUI_SRC := $(wildcard src/ui/gui/*.c)
 GUI_DEP := $(GUI_SRC) $(wildcard src/ui/gui/*.h) $(UI_DEP) $(LIB)
@@ -68,13 +68,17 @@ $(BUILD)/zh-replay: tools/replay.c $(CURSES_SRC) $(UI_DEP) $(LIB)
 $(BUILD)/zh-sim: tools/sim.c $(PLAYBACK) $(UI_DEP) $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(UI_CPPFLAGS) tools/sim.c $(PLAYBACK) $(LIB) -o $@ $(LDFLAGS) $(LDLIBS)
 
-gui: $(BUILD)/zh-gui $(BUILD)/zh-replay-gui
+gui: $(BUILD)/zh-gui $(BUILD)/zh-replay-gui $(BUILD)/zh-lab
 
 $(BUILD)/zh-gui: $(CLIENT_SRC) $(wildcard src/client/*.h) $(GUI_DEP)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(UI_CPPFLAGS) -Isrc/ui/gui $(RAYLIB_CFLAGS) $(CLIENT_SRC) $(PLAYBACK) $(GUI_SRC) $(LIB) -o $@ $(LDFLAGS) $(RAYLIB_LIBS) $(LDLIBS) -lm
 
 $(BUILD)/zh-replay-gui: tools/replay.c $(GUI_DEP)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(UI_CPPFLAGS) -Isrc/ui/gui $(RAYLIB_CFLAGS) tools/replay.c $(PLAYBACK) $(GUI_SRC) $(LIB) -o $@ $(LDFLAGS) $(RAYLIB_LIBS) $(LDLIBS) -lm
+
+# Parameter sandbox: seat A against bots, parameters tuned live and saved (see tools/lab.c).
+$(BUILD)/zh-lab: tools/lab.c $(GUI_DEP)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(UI_CPPFLAGS) -Isrc/ui/gui $(RAYLIB_CFLAGS) tools/lab.c $(PLAYBACK) $(GUI_SRC) $(LIB) -o $@ $(LDFLAGS) $(RAYLIB_LIBS) $(LDLIBS) -lm
 
 $(LIB): $(OBJS)
 	$(AR) rcs $@ $^

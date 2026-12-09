@@ -211,7 +211,7 @@ static float me_block(float x, float y, float w)
         if (al->region == MARCHING)
             snprintf(where, sizeof where, "行軍");
         else
-            region_name(al->region, where);
+            gui_region_name(al->region, where);
         int n = snprintf(who, sizeof who, "%c", pletter(al->leader));
         for (int j = 0; j < al->nmembers && n < (int)sizeof who - 3; j++)
             n += snprintf(who + n, sizeof who - (size_t)n, "+%c", pletter(al->members[j]));
@@ -365,7 +365,7 @@ void bar_draw(void)
     DrawRectangleRec(b, (Color){9, 12, 19, 255});
     DrawLineEx((Vector2){0, b.y}, (Vector2){b.width, b.y}, 1, Fade(C_EDGE, 0.8f));
     float y = b.y + (b.height - FS(14)) / 2 - FS(1);
-    if (g.s.replay) {
+    if (g.s.replay || g.s.replay_status[0]) { /* a replay, or zh-lab (no network to show) */
         text_fit(g.s.replay_status, FS(12), y, FS(14), b.width - FS(24), C_CYAN);
         return;
     }

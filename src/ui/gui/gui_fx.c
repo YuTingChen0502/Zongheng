@@ -167,7 +167,7 @@ static void event(const Event *e)
     bool vis = reg && (region_visible(r) || g.s.no_fog);
     bool mine = e->a == me;
     char b[160], rn[8];
-    region_name(r, rn);
+    gui_region_name(r, rn);
     Color pa = player_color(e->a);
     switch (e->type) {
     case EV_FIGHT:

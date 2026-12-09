@@ -138,6 +138,28 @@ depends on the input method: raylib (GLFW) has no IME composition, so use the qu
 (⌘V / Ctrl+V). `--autoplay` lets the built-in bot play while the window shows the match (demos).
 After changing interface text, `sh tools/gen_glyphs.sh` refreshes the font's preloaded characters.
 
+### Parameter sandbox (zh-lab)
+
+```sh
+make gui
+build/zh-lab                              # you play A against 3 bots on maps/short4.txt, no server
+build/zh-lab -n 6 --standard              # other player count / the standard preset
+build/zh-lab --params params/lab.txt      # start from a saved file; the panel saves back to it
+```
+
+One process runs the engine: seat A takes the usual keys and mouse, the other seats are the built-in bot.
+The **參數面板** (F1 or `` ` ``) lists every game parameter (march time, recruit time and size, HQ refill,
+capture time, spawn interval, merit coefficient, match length, ...) with `−`/`+` (Shift: 10 steps). A change
+applies from the next tick; a march keeps the arrival time it set out with, and 開局兵數 needs 重開本局.
+Changed values show in gold. Buttons: pause, speed, A on autopilot, no fog, restart (same seed / new seed),
+儲存 / 載入 (the `--params` file, `params/lab.txt` by default), 還原預設. Keys: `P` pause, `+`/`-` speed,
+`R` restart with a new seed, `B` autopilot, `V` fog.
+
+Parameter files are `key = value` lines (`#` comments; times in seconds in steps of 0.25, scores in points);
+a file may list only some keys. `params/short.txt` and `params/standard.txt` hold the presets for reference.
+Limits: secret-line messages, intel cards and secret missions need the server, so they do nothing here, and
+`zh-server` does not read parameter files yet (both sides still derive them from the preset).
+
 ### Disconnects (5.7)
 
 If a player drops mid-match (connection lost, or heartbeat silent for 3 s after a stall report),

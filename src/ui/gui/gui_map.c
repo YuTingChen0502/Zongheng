@@ -140,7 +140,7 @@ static void draw_cell(int r)
 
     /* top row: coordinate, region badge, object */
     char rn[8];
-    region_name(r, rn);
+    gui_region_name(r, rn);
     text(rn, c.x + FS(6), c.y + FS(4), FS(12), Fade(C_DIM, 0.8f));
     float br = fmaxf(FS(10), g.cell * 0.13f);
     if (m->type[r] == REGION_HQ || m->type[r] == REGION_NEUTRAL) {
@@ -279,8 +279,8 @@ static void draw_marches(void)
         text_center(lab, (Rectangle){pos.x - rad, pos.y - rad, rad * 2, rad * 2}, rad * 0.95f, (Color){15, 18, 26, 255});
         if (CheckCollisionPointCircle(GetMousePosition(), pos, rad) && ui_live()) {
             char tipbuf[128], fr[8], de[8];
-            region_name(mv->from, fr);
-            region_name(dest, de);
+            gui_region_name(mv->from, fr);
+            gui_region_name(dest, de);
             float secs = left / (float)TICKS_PER_SEC;
             if (dest >= 0)
                 snprintf(tipbuf, sizeof tipbuf, "%c %s 行軍 %d 人：%s → %s，%.1f 秒後抵達", pletter(mv->player),
@@ -368,7 +368,7 @@ void map_draw_hover_card(void)
     const Map *m = &g.s.map;
     bool vis = region_visible(r);
     char buf[512], rn[8];
-    region_name(r, rn);
+    gui_region_name(r, rn);
     const char *type = m->type[r] == REGION_HQ ? "總部" : m->type[r] == REGION_NEUTRAL ? "中立地盤" : "一般區域";
     int n = snprintf(buf, sizeof buf, "%s  %s", rn, type);
     if (m->type[r] == REGION_HQ && m->hq_of[r] >= 0)

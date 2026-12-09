@@ -66,9 +66,15 @@ typedef struct {
 
     /* sound */
     bool muted;
+
+    /* a tool's own panel over the match screen (zh-lab); widgets under it ignore the mouse */
+    Rectangle extra;         /* where it was drawn last frame, width 0 if none */
 } Gui;
 
 extern Gui g;
+/* Optional: drawn over the match screen every frame, with its widgets live (zh-lab's parameter panel).
+ * It sets g.extra to the area it covers. NULL in zh-gui and zh-replay-gui. */
+extern void (*gui_extra_draw)(void);
 
 #define FS(x) ((float)(x) * g.sc)
 
@@ -79,7 +85,7 @@ extern const Color C_BG, C_BG2, C_PANEL, C_PANEL2, C_EDGE, C_TEXT, C_DIM, C_FAIN
 Color player_color(int k);
 Color tone_color(int tone);
 char pletter(int k);
-void region_name(int r, char out[8]);
+void gui_region_name(int r, char out[8]);
 void layout_compute(void);
 void draw_background(void);
 void panel(Rectangle r, Color fill);

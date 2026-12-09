@@ -1,0 +1,25 @@
+# 縱橫 parameters: times in seconds, scores in points
+march_ticks      = 5        # 行軍時間
+recruit_ticks    = 4        # 招兵所需時間
+recruit_units    = 2        # 每次招兵數
+refill_interval  = 10       # 總部補兵間隔
+hq_floor         = 3        # 總部補兵下限
+start_units      = 3        # 開局兵數
+capture_ticks    = 5        # 佔領所需時間
+file_ticks       = 2        # 取檔所需時間
+object_interval  = 10       # 物件生成間隔
+max_objects      = 5        # 場上物件上限
+ratio_recruit    = 2        # 人手生成比重
+ratio_file       = 1        # 檔案生成比重
+standoff_ticks   = 10       # 對峙時限
+merit_coeff      = 30       # 戰功係數
+territory_centi  = 1.00     # 領土每秒得分
+match_ticks      = 300      # 對局長度
+endgame_ticks    = 90       # 收網時長
+endgame_mult     = 2        # 收網得分倍率
+idle_ticks       = 30       # 密線閒置掛斷
+hand_max         = 2        # 情報卡手牌上限
+watch_ticks      = 15       # 監視時長
+tap_ticks        = 30       # 監聽時長
+noise_pct        = 50       # 監聽雜音機率
+mission_centi    = 150.00   # 秘密任務加分

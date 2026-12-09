@@ -17,6 +17,7 @@
 #include "rlgl.h"
 
 Gui g;
+void (*gui_extra_draw)(void);
 
 /* ui.h: provided by the interface */
 bool (*ui_extra_key)(int ch);
@@ -129,6 +130,13 @@ static void match_draw(void)
         g.in_modal = false;
     }
     modals_draw();
+    if (gui_extra_draw && g.modal == MODAL_NONE) {
+        g.in_modal = true;
+        gui_extra_draw();
+        g.in_modal = false;
+    } else {
+        g.extra = (Rectangle){0};
+    }
 }
 
 /* TakeScreenshot multiplies the size of a HighDPI framebuffer by the display scale a second time and

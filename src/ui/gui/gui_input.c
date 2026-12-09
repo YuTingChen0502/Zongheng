@@ -232,7 +232,7 @@ static void compose_keys(void)
     }
     if (IsKeyPressed(KEY_TAB)) {
         char where[8];
-        region_name(g.cur, where);
+        gui_region_name(g.cur, where);
         snprintf(g.draft, sizeof g.draft, quick[g.quick_next], where);
         g.quick_next = (g.quick_next + 1) % NQUICK;
         g.draft_len = (int)strlen(g.draft);
@@ -495,7 +495,7 @@ static void compose_box(void)
     /* quick phrases (Tab cycles them, like the terminal) */
     float x = r.x + FS(12), y = r.y + FS(64);
     char where[8];
-    region_name(g.cur, where);
+    gui_region_name(g.cur, where);
     for (int i = 0; i < NQUICK; i++) {
         char q[64];
         snprintf(q, sizeof q, quick[i], where);
@@ -568,7 +568,7 @@ static void context_menu(void)
     };
     int n = (int)(sizeof items / sizeof items[0]);
     char rn[8], title[32];
-    region_name(r, rn);
+    gui_region_name(r, rn);
     snprintf(title, sizeof title, "區域 %s", rn);
     float w = FS(250), ih = FS(32), h = FS(34) + ih * (float)n;
     Rectangle box = {g.menu_pos.x, g.menu_pos.y, w, h};
