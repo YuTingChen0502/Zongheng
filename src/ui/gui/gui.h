@@ -50,6 +50,10 @@ typedef struct {
 
     /* input */
     int cur, src, count;     /* cursor region, selected source (-1), units to send (0 = all) */
+    int drag_src;            /* source castle for drag-to-send, -1 if none */
+    Vector2 drag_start;
+    bool dragging;
+    int send_pct;            /* 50 or 100 (% of stack sent by default) */
     int mode, tap_first;
     char draft[LINE_TEXT_MAX + 1];
     int draft_len, quick_next;
@@ -80,12 +84,16 @@ extern void (*gui_extra_draw)(void);
 
 /* ---------- gui_draw.c ---------- */
 
-extern const Color C_BG, C_BG2, C_PANEL, C_PANEL2, C_EDGE, C_TEXT, C_DIM, C_FAINT, C_GOLD, C_RED, C_GREEN,
-    C_CYAN, C_MAGENTA, C_BLUE;
+extern const Color C_BG, C_BG2, C_PANEL, C_PANEL2, C_EDGE, C_BRONZE, C_NEUTRAL, C_INK, C_DARK_TEXT, C_TEXT, C_DIM,
+    C_FAINT, C_GOLD, C_RED, C_GREEN, C_CYAN, C_MAGENTA, C_BLUE;
 Color player_color(int k);
 Color tone_color(int tone);
 char pletter(int k);
 void gui_region_name(int r, char out[8]);
+void draw_init(void);
+void draw_free(void);
+void draw_sand_texture(Rectangle r, float alpha);
+void draw_ornate_frame(Rectangle r, Color outer, Color inner);
 void layout_compute(void);
 void draw_background(void);
 void panel(Rectangle r, Color fill);
@@ -118,6 +126,8 @@ void font_note(const char *s); /* include these glyphs in atlases made from now 
 Rectangle cell_rect(int r);
 Vector2 cell_center(int r);
 int cell_at(Vector2 p);
+void map_prepare_3d(void);
+void map_free(void);
 void map_draw(void);
 void map_draw_hover_card(void);
 bool region_visible(int r);
@@ -139,7 +149,6 @@ void overlays_draw(void);     /* count chooser, compose box, prompt line */
 void modals_draw(void);       /* context menu, player picker, quit confirmation */
 void flash(const char *msg);  /* short message on the prompt line, like ui_curses.c */
 void act_join(int r);
-void act_fire(int r);
 void act_watch(int r);
 void act_defect(void);
 void act_mode(int mode);
@@ -161,7 +170,7 @@ float fx_cell_pulse(int region, Color *c);
 
 enum Sfx {
     SFX_CLICK, SFX_SELECT, SFX_SEND, SFX_DEPART, SFX_ARRIVE, SFX_FIGHT, SFX_CAPTURE, SFX_SPAWN, SFX_PICKUP,
-    SFX_ALERT, SFX_LINE, SFX_MSG, SFX_CARD, SFX_ENDGAME, SFX_COUNT, SFX_GO, SFX_WIN, SFX_ERROR, SFX_STANDOFF,
+    SFX_ALERT, SFX_LINE, SFX_MSG, SFX_CARD, SFX_ENDGAME, SFX_COUNT, SFX_GO, SFX_WIN, SFX_ERROR,
     SFX_N
 };
 void sfx_init(void);

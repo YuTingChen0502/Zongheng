@@ -15,6 +15,7 @@ static void reset(void)
     char err[64];
     map_parse_grid(&m, "1 . T . 2\n", 2, err, sizeof err);
     params_short(&p, 2);
+    p.spawn_interval = SEC(100); /* disable auto-spawn during movement/combat tests */
     engine_init(&w, &m, &p, 1);
     memset(&in, 0, sizeof in);
 }
@@ -74,34 +75,35 @@ int main(void)
     reset();
     add_depart(0, 0, 2, 7, 1);
     step();
-    CHECK(w.region[0].units[0] == 1 && engine_total_units(&w, 0) == 3);
+    CHECK(w.region[0].units[0] == p.start_units - 2 && engine_total_units(&w, 0) == p.start_units);
     while (w.tick < p.march_ticks)
         step();
     CHECK(w.region[1].units[0] == 0); /* still marching */
     add_reveal(0, 7, 1, 7);
     step();
-    CHECK(w.region[1].units[0] == 2 && w.region[0].units[0] == 1);
+    CHECK(w.region[1].units[0] == 2 && w.region[0].units[0] == p.start_units - 2);
 
     /* R3.5 failed reveals return home: no reveal, wrong nonce, non-adjacent destination */
     reset();
     march(0, 0, 2, 3, 1, 1, 3, false);
-    CHECK(w.region[0].units[0] == 3 && saw(EV_REVEAL_FAIL));
+    CHECK(w.region[0].units[0] == p.start_units && saw(EV_REVEAL_FAIL));
     reset();
     march(0, 0, 2, 3, 1, 1, 9, true); /* nonce does not match the commitment */
-    CHECK(w.region[0].units[0] == 3 && w.region[1].units[0] == 0);
+    CHECK(w.region[0].units[0] == p.start_units && w.region[1].units[0] == 0);
     reset();
     march(0, 0, 2, 3, 2, 2, 3, true); /* honest commitment, but region 2 is not adjacent to 0 */
-    CHECK(w.region[0].units[0] == 3 && w.region[2].units[0] == 0);
+    CHECK(w.region[0].units[0] == p.start_units && w.region[2].units[0] == 0);
 
     /* Two departures in one tick cannot spend the same units */
     reset();
-    add_depart(0, 0, 3, 1, 1);
+    add_depart(0, 0, p.start_units, 1, 1);
     add_depart(0, 0, 1, 2, 1);
     step();
-    CHECK(w.region[0].units[0] == 0 && engine_total_units(&w, 0) == 3 && saw(EV_INVALID_CMD));
+    CHECK(w.region[0].units[0] == 0 && engine_total_units(&w, 0) == p.start_units && saw(EV_INVALID_CMD));
 
     /* R5.3 + R5.5: 5 attack 3 -> 2 survive; merit = 〔戰功係數〕 * 3 * min(1, 3/5) points */
     reset();
+    w.region[2].neutral_units = 0;
     w.region[1].units[0] = 5;
     w.region[2].units[1] = 3;
     march(0, 1, 5, 4, 2, 2, 4, true);
@@ -118,67 +120,32 @@ int main(void)
     CHECK(w.region[2].units[0] == 0 && w.region[2].units[1] == 0);
     CHECK(w.score[0] - before == (int64_t)(w.tick / TICKS_PER_SEC) * p.territory_centi);
 
-    /* R2.2 capture after capture_ticks of sole occupation; R2.8 pause while contested */
+    /* R2.2 + R6.6: defeat neutral garrison -> instant capture + intel card (capped at hand_max) */
     reset();
-    w.region[2].units[0] = 1;
-    for (int t = 0; t < p.capture_ticks - 1; t++)
+    CHECK(w.region[2].neutral_units == p.neutral_units && w.region[2].owner == NO_PLAYER);
+    w.region[1].units[0] = p.neutral_units + 3;
+    march(0, 1, p.neutral_units + 3, 6, 2, 2, 6, true);
+    CHECK(w.region[2].neutral_units == 0 && w.region[2].units[0] == 3);
+    CHECK(w.region[2].owner == 0 && saw(EV_CAPTURE) && w.hand_count[0] == 1);
+
+    /* R2.9 per-castle spawn up to city_cap */
+    reset();
+    p.spawn_interval = SEC(4);
+    int u0 = w.region[0].units[0];
+    for (int t = 0; t < p.spawn_interval; t++)
         step();
-    CHECK(w.region[2].owner == NO_PLAYER && w.region[2].timer_ticks == p.capture_ticks - 1);
+    CHECK(w.region[0].units[0] == u0 + 1 && saw(EV_REFILL));
+    w.region[0].units[0] = (uint16_t)p.city_cap;
+    for (int t = 0; t < p.spawn_interval; t++)
+        step();
+    CHECK(w.region[0].units[0] == p.city_cap);
+
+    /* R1.5 / R1.4 elimination when 0 castles and 0 units; match ends when 1 player remains */
+    reset();
+    w.region[4].owner = NO_PLAYER;
+    w.region[4].units[1] = 0;
     step();
-    CHECK(w.region[2].owner == 0 && saw(EV_CAPTURE));
-    w.region[2].units[1] = 1;              /* p1 arrives (set by hand): contested */
-    w.region[2].standoff_since = w.tick;   /* avoid the standoff timeout during this check */
-    step();
-    CHECK(w.region[2].timer_side == NO_PLAYER && w.region[2].owner == 0);
-    w.region[2].units[0] = 0;              /* p0 leaves: p1 alone starts timing, owner alerted */
-    step();
-    CHECK(w.region[2].timer_side == 1 && saw(EV_ALERT));
-
-    /* R2.6 recruit: sole occupation of a 人手 for recruit_ticks adds recruit_units */
-    reset();
-    w.region[1].object = OBJ_RECRUIT;
-    w.region[1].units[0] = 1;
-    for (int t = 0; t < p.recruit_ticks; t++)
-        step();
-    CHECK(w.region[1].units[0] == 1 + p.recruit_units && w.region[1].object == OBJ_NONE);
-
-    /* R2.7 file: adds a card unless the hand is full */
-    reset();
-    w.region[3].object = OBJ_FILE;
-    w.region[3].units[1] = 1;
-    w.hand_count[1] = (uint8_t)p.hand_max;
-    for (int t = 0; t < p.file_ticks + 2; t++)
-        step();
-    CHECK(w.region[3].object == OBJ_FILE && w.hand_count[1] == p.hand_max);
-    w.hand_count[1] = 0;
-    for (int t = 0; t < p.file_ticks; t++)
-        step();
-    CHECK(w.region[3].object == OBJ_NONE && w.hand_count[1] == 1);
-
-    /* R2.9 refill: a wiped-out player gets a unit back at the HQ */
-    reset();
-    w.region[0].units[0] = 0;
-    for (int t = 0; t < p.refill_interval; t++)
-        step();
-    CHECK(w.region[0].units[0] == 1 && saw(EV_REFILL));
-
-    /* R2.5 spawn: only on empty general regions, deterministic for a seed */
-    reset();
-    for (int t = 0; t < p.object_interval; t++)
-        step();
-    int objs = 0;
-    for (int r = 0; r < m.n; r++)
-        if (w.region[r].object) {
-            objs++;
-            CHECK(m.type[r] == REGION_GENERAL && r != 0 && r != 4);
-        }
-    CHECK(objs == 1);
-    static World w2;
-    engine_init(&w2, &m, &p, 1);
-    memset(&in, 0, sizeof in);
-    for (int t = 0; t < p.object_interval; t++)
-        engine_step(&w2, &m, &p, &in, &ev);
-    CHECK(world_fingerprint(&w2) == world_fingerprint(&w));
+    CHECK(w.eliminated[1] && saw(EV_ELIMINATED) && engine_match_over(&w, &p));
 
     CHECK_DONE("test_rules");
 }

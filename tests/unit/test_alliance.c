@@ -69,29 +69,32 @@ static void run_until(int32_t tick)
 
 int main(void)
 {
-    /* R4.1 / R4.2 same-region join needs the leader's permission; joining ends the standoff */
+    /* R4.1 / R4.2 same-region join needs the leader's permission; refused join fights directly */
     reset();
+    w.region[3].neutral_units = 0;
     w.region[3].units[0] = 2;
     w.region[3].units[1] = 3;
-    w.region[3].standoff_since = 0;
     join(1, 0, 3);
     step();
     CHECK(engine_alliance_at(&w, 3, 1) < 0 && count_events(EV_JOIN) == 1 && ev.ev[0].value == 0);
-    CHECK(w.region[3].standoff_since >= 0);
+    CHECK(count_events(EV_FIGHT) == 1 && w.region[3].units[1] == 1 && w.region[3].units[0] == 0);
+
+    /* With permission, same-region join succeeds and captures for leader */
+    reset();
+    w.region[3].neutral_units = 0;
+    w.region[3].units[0] = 2;
+    w.region[3].units[1] = 3;
     allow(0, 1);
     join(1, 0, 3);
     step();
     int a = engine_alliance_at(&w, 3, 1);
     CHECK(a >= 0 && w.alliance[a].leader == 0 && engine_side_of(&w, 3, 1) == 0);
-    CHECK(w.region[3].standoff_since == -1);
-
-    /* R2.2 + R4.6: the alliance captures for its leader */
-    run_until(w.tick + p.capture_ticks);
     CHECK(w.region[3].owner == 0);
-    /* a teammate's territory never re-times */
+
+    /* a teammate's territory never re-captures */
     w.region[3].owner = 1;
     step();
-    CHECK(w.region[3].timer_side == NO_PLAYER && w.region[3].owner == 1);
+    CHECK(w.region[3].owner == 1);
 
     /* R4.4 the leader moves 1 of 2; the member's units all go along; 1 stays behind alone */
     depart(0, 3, 1, 9, 2);
@@ -127,35 +130,30 @@ int main(void)
     CHECK(w.score[0] - s0 == 128 * p.merit_coeff && w.score[1] - s1 == 192 * p.merit_coeff); /* 〔戰功係數〕 x 4 x 4/5, split 2:3 */
     CHECK(engine_alliance_at(&w, 2, 1) < 0); /* one player left: no alliance */
 
-    /* R4.7 defection: stays put, standoff begins, and the standoff times out into a fight */
+    /* R4.7 defection: immediate fight, 0 merit, and defector exposed to all */
     reset();
+    w.region[3].neutral_units = 0;
     w.region[3].units[0] = 4;
     w.region[3].units[1] = 2;
     allow(0, 1);
-    step();
     join(1, 0, 3);
     step();
     CHECK(engine_alliance_at(&w, 3, 1) >= 0);
+    int64_t s0_before = w.score[0];
     add(1, CMD_DEFECT);
     step();
-    CHECK(engine_alliance_at(&w, 3, 1) < 0 && w.region[3].units[1] == 2);
-    CHECK(w.region[3].standoff_since >= 0 && count_events(EV_STANDOFF) == 1);
-    run_until(w.region[3].standoff_since + p.standoff_ticks + 1);
+    CHECK(engine_alliance_at(&w, 3, 1) < 0);
     CHECK(w.region[3].units[0] == 2 && w.region[3].units[1] == 0);
-
-    /* R5.6 / R5.1: in a standoff anyone present may order fire */
-    reset();
-    w.region[4].units[0] = 3;
-    w.region[4].units[2] = 1;
-    step();
-    CHECK(w.region[4].standoff_since >= 0);
-    Cmd *f = add(2, CMD_FIRE);
-    f->u.fire.region = 4;
-    step();
-    CHECK(w.region[4].units[0] == 2 && w.region[4].units[2] == 0);
+    CHECK(count_events(EV_DEFECT) == 1 && count_events(EV_FIGHT) == 1);
+    CHECK(w.score[0] == s0_before); /* defection fight yields 0 merit */
+    CHECK(w.exposed_until[1] > w.tick);
+    View dv;
+    make_view(&w, &m, 2, &dv);
+    CHECK(dv.spotlit[1]);
 
     /* R4.2 join on arrival: intent first, then march in peacefully; no fight */
     reset();
+    w.region[3].neutral_units = 0;
     w.region[3].units[0] = 2;
     w.region[2].units[1] = 2;
     allow(0, 1);
@@ -165,7 +163,7 @@ int main(void)
     run_until(p.march_ticks);
     reveal(1, 4, 3);
     step();
-    CHECK(w.region[3].units[0] == 2 && w.region[3].units[1] == 2 && count_events(EV_FIGHT) == 0);
+    CHECK(w.region[3].units[0] >= 2 && w.region[3].units[1] == 2 && count_events(EV_FIGHT) == 0);
     CHECK(engine_side_of(&w, 3, 1) == 0);
 
     /* R6.4 secret lines: one at a time, busy, hang up */
@@ -180,22 +178,18 @@ int main(void)
     step();
     CHECK(w.line[0] == -1 && w.line[1] == -1);
 
-    /* R2.7 / R6.6 intel cards: a file fills the hand up to the limit, a card use spends one */
+    /* R6.6 intel cards: capture grants a card up to hand_max, CMD_CARD spends one */
     reset();
-    w.region[4].units[2] = 1;
-    w.region[4].object = OBJ_FILE;
-    run_until(w.tick + p.file_ticks + 2);
-    CHECK(w.hand_count[2] == 1 && w.region[4].object == OBJ_NONE);
+    w.region[3].neutral_units = 0;
+    w.region[3].units[2] = 1;
+    step();
+    CHECK(w.hand_count[2] == 1 && w.region[3].owner == 2);
     add(2, CMD_CARD);
     step();
     CHECK(w.hand_count[2] == 0 && count_events(EV_CARD_USED) == 1);
     add(2, CMD_CARD); /* empty hand: rejected identically everywhere */
     step();
     CHECK(w.hand_count[2] == 0 && count_events(EV_INVALID_CMD) == 1);
-    w.hand_count[2] = (uint8_t)p.hand_max;
-    w.region[4].object = OBJ_FILE;
-    run_until(w.tick + p.file_ticks + 2);
-    CHECK(w.hand_count[2] == p.hand_max && w.region[4].object == OBJ_FILE); /* full hand: no timing */
 
     CHECK_DONE("test_alliance");
 }

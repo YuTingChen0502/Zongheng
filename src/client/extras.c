@@ -1,8 +1,4 @@
-/* extras.c - the P1 additions on the player's side: secret missions (R1.6) and the voice line
- * (R6.4, experimental).
- *
- * Missions: the server tells us ours at the start and everyone's at the end; ui_bridge checks
- * them against the final world for the results screen.
+/* extras.c - the voice line (R6.4, experimental).
  *
  * Voice: while we are on a secret line, `v` starts or stops our microphone. An external
  * recorder (sox's `rec`) writes 8 kHz 8-bit mu-law to a pipe; the network thread reads it in
@@ -15,49 +11,6 @@
 #include <fcntl.h>
 
 #include "client.h"
-#include "mission.h"
-
-/* ---------- secret missions ---------- */
-
-void on_mission(const uint8_t *p, uint16_t len)
-{
-    Mission m = {len == 2 ? p[0] : 0, len == 2 ? p[1] : 0};
-    if (len != 2 || !mission_valid(&G.map, G.n, G.me, &m)) {
-        anomaly("server", MSG_MISSION);
-        return;
-    }
-    G.mission = m;
-    char text[64], line[UI_LOG_LEN];
-    mission_text(&G.map, &m, text, sizeof text);
-    snprintf(line, sizeof line, "秘密任務：%s（完成加 %d 分，只有你知道）", text, G.params.mission_centi / CENTI);
-    log_line(TONE_GOOD, line);
-    if (!G.ui && !G.quiet)
-        say("secret mission: kind %u arg %u", m.kind, m.arg);
-}
-
-void on_missions(const uint8_t *p, uint16_t len)
-{
-    if (len < 1 || p[0] != G.n || len != 1 + 2 * G.n) {
-        anomaly("server", MSG_MISSIONS);
-        return;
-    }
-    for (int k = 0; k < G.n; k++) {
-        G.missions[k].kind = p[1 + 2 * k];
-        G.missions[k].arg = p[2 + 2 * k];
-    }
-    G.missions_known = true;
-    for (int k = 0; k < G.n; k++) {
-        char text[64], line[UI_LOG_LEN];
-        bool done = mission_done(&G.world, &G.map, G.n, k, &G.missions[k]);
-        mission_text(&G.map, &G.missions[k], text, sizeof text);
-        snprintf(line, sizeof line, "%c 的秘密任務：%s，%s", 'A' + k, text, done ? "完成" : "沒完成");
-        log_line(done ? TONE_GOOD : TONE_PLAIN, line);
-    }
-    /* the itest compares this with the server's line */
-    if (!G.ui)
-        say("missions revealed at tick %d; mine %s", G.world.tick,
-            mission_done(&G.world, &G.map, G.n, G.me, &G.missions[G.me]) ? "DONE" : "not done");
-}
 
 /* ---------- voice line ---------- */
 

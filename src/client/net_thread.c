@@ -387,12 +387,6 @@ static void on_server_message(uint8_t type, const uint8_t *p, uint16_t len)
             say("server refused us: %s", G.conn_error);
         return;
     }
-    case MSG_MISSION:
-        on_mission(p, len);
-        return;
-    case MSG_MISSIONS:
-        on_missions(p, len);
-        return;
     case MSG_CARD_KIND:
     case MSG_WATCH_NOTICE:
     case MSG_WATCH_RESULT:

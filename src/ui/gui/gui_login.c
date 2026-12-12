@@ -56,7 +56,8 @@ void login_draw(void)
     }
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
     Rectangle box = {W / 2 - FS(240), H / 2 - FS(210), FS(480), FS(420)};
-    panel(box, (Color){20, 26, 39, 245});
+    panel(box, C_PANEL);
+    draw_ornate_frame(box, Fade(C_EDGE, 0.9f), Fade(C_GOLD, 0.3f));
     Vector2 m = text_size("縱橫", FS(64));
     text("縱橫", W / 2 - m.x / 2, box.y + FS(28), FS(64), C_GOLD);
     text_center("即時外交策略  4–8 人  一局 15 分鐘", (Rectangle){box.x, box.y + FS(104), box.width, FS(20)}, FS(14), C_DIM);

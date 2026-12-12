@@ -42,8 +42,7 @@ int bot_strongest_other(const World *w, int n, int r, int me, int *size)
 
 void bot_region_name(const Map *m, int r, char out[8])
 {
-    unsigned row = (unsigned)(r / m->w + 1) % 100u;
-    snprintf(out, 8, "%c%u", 'a' + r % m->w, row);
+    map_region_name(m, r, out);
 }
 
 /* Is region r worth walking to for me standing with `strength` units? */
@@ -52,11 +51,10 @@ static bool goal(const BotView *v, int r, int strength)
     const Region *g = &v->w->region[r];
     int enemy;
     bot_strongest_other(v->w, v->n, r, v->me, &enemy);
-    if (enemy)
-        return enemy < strength;         /* only pick fights we win */
-    if (g->object)
-        return true;                     /* 人手 / 檔案 */
-    return v->m->type[r] != REGION_GENERAL && g->owner != v->me && !(g->owner >= 0 && bot_allied(v->w, g->owner, v->me));
+    int def = enemy + g->neutral_units;
+    if (def > 0)
+        return def < strength;         /* only pick fights we win */
+    return g->owner != v->me && !(g->owner >= 0 && bot_allied(v->w, g->owner, v->me));
 }
 
 /* First step from `from` toward the nearest goal (BFS over the map), or -1. */
@@ -104,8 +102,6 @@ static void simple(const BotIO *io, uint8_t op, int a, int b)
     } else if (op == CMD_JOIN) {
         c.u.join.leader = (uint8_t)a;
         c.u.join.region = (uint8_t)b;
-    } else if (op == CMD_FIRE) {
-        c.u.fire.region = (uint8_t)a;
     } else if (op == CMD_LINE) {
         c.u.line.open = (uint8_t)a;
         c.u.line.peer = (uint8_t)b;
@@ -122,6 +118,8 @@ void bot_decide(const BotView *v, const BotIO *io)
     const World *w = v->w;
     const Map *m = v->m;
     int me = v->me, n = v->n;
+    if (w->eliminated[me])
+        return;
     if (w->tick == 0) { /* open doors: allow everyone (R4.1) */
         for (int k = 0; k < n; k++)
             if (k != me)
@@ -184,25 +182,13 @@ void bot_decide(const BotView *v, const BotIO *io)
         int units = w->region[r].units[me];
         if (!units)
             continue;
-        const Region *g = &w->region[r];
         int a = engine_alliance_at(w, r, me);
         if (a >= 0 && w->alliance[a].leader != me)
             continue;                    /* members follow their leader (R4.4) */
-        int big, other = bot_strongest_other(w, n, r, me, &big);
         int mine = 0;
         for (int k = 0; k < n; k++)
             if (w->region[r].units[k] && engine_side_of(w, r, k) == engine_side_of(w, r, me))
                 mine += w->region[r].units[k];
-        if (other >= 0 && a < 0 && big >= mine && ((w->allow[other] >> me) & 1)) {
-            simple(io, CMD_JOIN, other, r); /* standing off against a stronger side: join it */
-            continue;
-        }
-        if (other >= 0 && big < mine && g->standoff_since >= 0) {
-            simple(io, CMD_FIRE, r, 0);
-            continue;
-        }
-        if (g->timer_side == engine_side_of(w, r, me))
-            continue;                    /* busy capturing or picking up here */
         int keep = r == m->hq[me] && units > 1 ? 1 : 0;
         if (a < 0 && units - keep > 0) { /* a stronger neighbour that lets us in: walk over and join it (R4.2) */
             int join_at = -1, join_side = NO_PLAYER;

@@ -186,13 +186,6 @@ static void event(const Event *e)
         }
         sfx_play(SFX_FIGHT);
         break;
-    case EV_STANDOFF:
-        if (!vis)
-            break;
-        ring_at(r, C_RED, 0.55f, 0.35f, 0.8f, 0.04f);
-        floater(r, "對峙！", C_RED, 0.18f);
-        sfx_play(SFX_STANDOFF);
-        break;
     case EV_CAPTURE: /* ownership is public (R6.2) */
         if (!reg)
             break;
@@ -204,7 +197,7 @@ static void event(const Event *e)
         floater(r, b, pa, 0.2f);
         if (mine) {
             sfx_play(SFX_CAPTURE);
-            snprintf(b, sizeof b, "你佔領了 %s", rn);
+            snprintf(b, sizeof b, e->value ? "佔領 %s（獲得情報卡！）" : "你佔領了 %s", rn);
             fx_toast(b, C_GREEN);
         } else if (reg && g.s.world.region[r].owner == e->a && g.s.map.hq_of[r] == me) {
             snprintf(b, sizeof b, "%c 佔領了你的總部 %s！", pletter(e->a), rn);
@@ -214,22 +207,10 @@ static void event(const Event *e)
             sfx_play(SFX_ARRIVE);
         }
         break;
-    case EV_OBJECT_SPAWN: /* objects are public */
-        if (!reg)
-            break;
-        sparkle(r, C_GOLD, 40);
-        ring_at(r, C_GOLD, 0.05f, 0.6f, 0.8f, 0.03f);
-        sfx_play(SFX_SPAWN);
-        break;
-    case EV_OBJECT_TAKEN:
-        if (!reg)
-            break;
-        sparkle(r, C_GOLD, 25);
-        if (vis || mine) {
-            floater(r, e->value == OBJ_RECRUIT ? "+人手" : "+檔案", C_GOLD, 0.18f);
-            if (mine)
-                sfx_play(SFX_PICKUP);
-        }
+    case EV_ELIMINATED:
+        snprintf(b, sizeof b, mine ? "你已全軍覆沒，轉為觀戰視角" : "%c 已全軍覆沒淘汰", pletter(e->a));
+        fx_toast(b, C_RED);
+        sfx_play(SFX_ALERT);
         break;
     case EV_REFILL:
         if (mine && reg)
@@ -253,14 +234,6 @@ static void event(const Event *e)
         snprintf(b, sizeof b, "收網開始 得分 ×%d", g.s.params.endgame_mult);
         show_banner(b, C_RED);
         sfx_play(SFX_ENDGAME);
-        break;
-    case EV_ALERT: /* someone is timing our territory; who stays hidden (R6.3) */
-        if (e->a != me || !reg)
-            break;
-        snprintf(b, sizeof b, "警報：有人在 %s 計時你的地盤！", rn);
-        fx_toast(b, C_GOLD);
-        fx_pulse(r, C_GOLD);
-        sfx_play(SFX_ALERT);
         break;
     case EV_JOIN:
         if (vis)
@@ -445,7 +418,7 @@ void fx_draw_overlay(void)
         float slide = t->life > 3.7f ? (t->life - 3.7f) / 0.3f : 0;
         Vector2 m = text_size(t->s, FS(15));
         Rectangle r = {g.map.x + g.map.width / 2 - m.x / 2 - FS(16), y - slide * FS(20), m.x + FS(32), FS(30)};
-        DrawRectangleRounded(r, 0.5f, 8, Fade((Color){10, 13, 20, 255}, 0.86f * a));
+        DrawRectangleRounded(r, 0.5f, 8, Fade(C_INK, 0.90f * a));
         DrawRectangleRoundedLinesEx(r, 0.5f, 8, 1, Fade(t->c, a));
         text_center(t->s, r, FS(15), Fade(t->c, a));
         y += FS(36);

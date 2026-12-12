@@ -96,10 +96,53 @@ static void put_cols(int y, int x, const char *s, int cols)
 
 static void region_name(int r, char *out, size_t n)
 {
-    snprintf(out, n, "%c%d", 'a' + r % snap.map.w, r / snap.map.w + 1);
+    (void)n;
+    map_region_name(&snap.map, r, out);
 }
 
 /* ---------- map ---------- */
+
+static void draw_graph_map(const View *v, int cur, int src)
+{
+    const Map *m = &snap.map;
+    mvprintw(MAP_Y - 1, 1, "城池  城主  兵力 / 守軍            相鄰城池");
+    for (int r = 0; r < m->n && MAP_Y + r < LINES - 4; r++) {
+        const Region *g = &snap.world.region[r];
+        bool vis = v->visible[r];
+        int y = MAP_Y + r;
+        char rn[8];
+        region_name(r, rn, sizeof rn);
+        attr_t base = (r == cur) ? A_REVERSE : 0;
+        move(y, 1);
+        attron(base);
+        printw("%-4s%c ", rn, r == src ? '*' : ' ');
+        if (g->owner >= 0) {
+            attron(pcolor(g->owner) | A_BOLD);
+            printw("%-4c", pletter(g->owner));
+            attroff(pcolor(g->owner) | A_BOLD);
+        } else {
+            printw("-   ");
+        }
+        char buf[32] = "";
+        int pos = 0;
+        if (vis) {
+            if (g->neutral_units > 0)
+                pos += snprintf(buf + pos, sizeof buf - (size_t)pos, "守%d ", g->neutral_units);
+            for (int k = 0; k < snap.n && pos < (int)sizeof buf - 6; k++)
+                if (g->units[k] > 0)
+                    pos += snprintf(buf + pos, sizeof buf - (size_t)pos, "%c%d ", pletter(k), g->units[k]);
+        } else {
+            pos += snprintf(buf + pos, sizeof buf - (size_t)pos, "?");
+        }
+        printw("%-22s", buf[0] ? buf : "0");
+        for (int j = 0; j < m->nadj[r]; j++) {
+            char nb[8];
+            region_name(m->adj[r][j], nb, sizeof nb);
+            printw("%s%s", j ? "," : "", nb);
+        }
+        attroff(base);
+    }
+}
 
 static void draw_cell(const View *v, int r, bool cursor, bool source)
 {
@@ -109,7 +152,6 @@ static void draw_cell(const View *v, int r, bool cursor, bool source)
     bool vis = v->visible[r];
     attr_t base = cursor ? A_REVERSE : 0;
 
-    /* row 1: what the region is, who owns it (public: R6.2), and any object (public) */
     move(y, x);
     attron(base);
     addstr("       ");
@@ -125,25 +167,17 @@ static void draw_cell(const View *v, int r, bool cursor, bool source)
         }
     } else {
         attron(vis ? 0 : COLOR_PAIR(PAIR_FOG) | A_BOLD);
-        addstr(vis ? " ." : " .");
+        addstr(" .");
         attroff(COLOR_PAIR(PAIR_FOG) | A_BOLD);
-    }
-    if (g->object) {
-        move(y, x + 4);
-        attron(COLOR_PAIR(PAIR_OBJ) | A_BOLD);
-        addstr(g->object == OBJ_RECRUIT ? "人" : "檔");
-        attroff(COLOR_PAIR(PAIR_OBJ) | A_BOLD);
     }
     if (source) {
         move(y, x + 6);
         addch('*');
     }
 
-    /* row 2: units. Visible regions show everyone; fogged ones only the spotlit leader (被盯上). */
     move(y + 1, x);
     addstr("       ");
     move(y + 1, x);
-    /* Group by side so allies read as "A3+B2" (R4.3); stop when the cell is full. */
     int shown = 0, used = 0, last_side = -1;
     for (int s = 0; s < snap.n; s++)
         for (int k = 0; k < snap.n; k++) {
@@ -167,18 +201,16 @@ static void draw_cell(const View *v, int r, bool cursor, bool source)
         addstr(" ░░░ ");
         attroff(COLOR_PAIR(PAIR_FOG) | A_BOLD);
     }
-    if (g->standoff_since >= 0 && vis) {
-        move(y + 1, x + 5);
-        attron(COLOR_PAIR(PAIR_BAD));
-        addstr("!!");
-        attroff(COLOR_PAIR(PAIR_BAD));
-    }
     attroff(base);
 }
 
 static void draw_map(const View *v, int cur, int src)
 {
     const Map *m = &snap.map;
+    if (m->graph || m->w <= 0) {
+        draw_graph_map(v, cur, src);
+        return;
+    }
     for (int c = 0; c < m->w; c++)
         mvprintw(MAP_Y - 1, MAP_X + c * CELL_W + 2, "%c", 'a' + c);
     for (int row = 0; row < m->h; row++)
@@ -225,22 +257,13 @@ static void draw_side(int src, int count)
         int64_t sc = ui_final_score(&snap, k);
         mvprintw(y++, SIDE_X, "%c %-6.6s%7lld.%02lld%s", pletter(k), snap.name[k], (long long)(sc / CENTI),
                  (long long)(sc % CENTI),
-                 snap.missions_known ? (snap.mission_done[k] ? "+任" : "")
-                 : v.spotlit[k] && w->score[k] > 0 ? " ★" : "");
+                 w->eliminated[k] ? " 淘汰" : (v.spotlit[k] && w->score[k] > 0 ? " ★" : ""));
         attroff(pcolor(k) | A_BOLD);
     }
     y++;
     attron(pcolor(snap.me) | A_BOLD);
     mvprintw(y++, SIDE_X, "%s %c  人馬 %d", snap.replay ? "焦點" : "你是", pletter(snap.me), engine_total_units(w, snap.me));
     attroff(pcolor(snap.me) | A_BOLD);
-    if (snap.mission.kind != MISSION_NONE) { /* R1.6: only we see it */
-        char mt[64], line[80];
-        mission_text(&snap.map, &snap.mission, mt, sizeof mt);
-        snprintf(line, sizeof line, "任務：%s", mt);
-        attron(COLOR_PAIR(PAIR_GOOD));
-        put_cols(y++, SIDE_X, line, COLS - SIDE_X - 1);
-        attroff(COLOR_PAIR(PAIR_GOOD));
-    }
 
     /* hand (R6.6): kinds the server told us; a card still on its way shows as ? */
     char hand[40] = "";
@@ -336,7 +359,7 @@ static void draw_side(int src, int count)
 
 static void draw_log(void)
 {
-    int top = MAP_Y + snap.map.h * CELL_H;
+    int top = (snap.map.graph || snap.map.w <= 0) ? MAP_Y + snap.map.n + 1 : MAP_Y + snap.map.h * CELL_H;
     int rows = LINES - 1 - top; /* everything between the map and the network bar */
     if (rows < 1)
         return;
@@ -562,15 +585,27 @@ int ui_run(void)
             mode = MODE_MAP;
             continue;
         }
-        int w = snap.map.w, h = snap.map.h;
-        int cx = cur % w, cy = cur / w;
+        if (snap.map.graph || snap.map.w <= 0) {
+            switch (ch) {
+            case KEY_UP: case 'k': case KEY_LEFT: case 'h':
+                if (cur > 0) cur--;
+                break;
+            case KEY_DOWN: case 'j': case KEY_RIGHT: case 'l':
+                if (cur < snap.map.n - 1) cur++;
+                break;
+            }
+        } else {
+            int w = snap.map.w, h = snap.map.h;
+            int cx = cur % w, cy = cur / w;
+            switch (ch) {
+            case KEY_LEFT: case 'h': if (cx > 0) cur--; break;
+            case KEY_RIGHT: case 'l': if (cx < w - 1) cur++; break;
+            case KEY_UP: case 'k': if (cy > 0) cur -= w; break;
+            case KEY_DOWN: case 'j': if (cy < h - 1) cur += w; break;
+            }
+        }
         switch (ch) {
-        case KEY_LEFT: case 'h': if (cx > 0) cur--; break;
-        case KEY_RIGHT: case 'l': if (cx < w - 1) cur++; break;
-        case KEY_UP: case 'k': if (cy > 0) cur -= w; break;
-        case KEY_DOWN: case 'j': if (cy < h - 1) cur += w; break;
         case 27: case 'x': src = -1; count = 0; break; /* Esc */
-        case 'f': ui_queue_fire(cur); break;
         case 'a':
             if (!ui_queue_join(cur))
                 say_flash("這格沒有可以加入的一方");

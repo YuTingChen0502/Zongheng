@@ -1,10 +1,40 @@
-# 6 players, standard version: 7x7, mirror symmetric both ways. HQs 1,2,5,6 and 3,4 are two
-# classes; picked by zh-sim from 1112 symmetric layouts (4000 games: win% spread 1.9 by seat).
-# Legend: digit k = HQ of player k, T = neutral territory, C = central territory, . = general region.
-. 1 . T . 2 .
-. . . . . . .
-. T . T . T .
-3 . T . T . 4
-. T . T . T .
-. . . . . . .
-. 5 . T . 6 .
+# 6 players castle graph (standard): 6 HQs + 6 neutral castles = 12 castles (6-fold symmetric)
+node 0 1 500 120 A
+node 1 2 830 310 B
+node 2 3 830 690 C
+node 3 4 500 880 D
+node 4 5 170 690 E
+node 5 6 170 310 F
+node 6 T 595 335 N1
+node 7 T 690 500 N2
+node 8 T 595 665 N3
+node 9 T 405 665 N4
+node 10 T 310 500 N5
+node 11 T 405 335 N6
+edge 0 1
+edge 1 2
+edge 2 3
+edge 3 4
+edge 4 5
+edge 5 0
+edge 0 11
+edge 0 6
+edge 1 6
+edge 1 7
+edge 2 7
+edge 2 8
+edge 3 8
+edge 3 9
+edge 4 9
+edge 4 10
+edge 5 10
+edge 5 11
+edge 6 7
+edge 7 8
+edge 8 9
+edge 9 10
+edge 10 11
+edge 11 6
+edge 6 9
+edge 7 10
+edge 8 11

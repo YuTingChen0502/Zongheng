@@ -25,19 +25,13 @@
 #include "rng.h"
 
 #define MAX_MARCH 128
-#define MAX_OBJECTS 8
 #define MAX_EVENTS 64
 #define NO_PLAYER (-1)
 
-enum ObjectKind { OBJ_NONE = 0, OBJ_RECRUIT = 1, OBJ_FILE = 2 }; /* 人手 / 檔案 */
-
 typedef struct {
-    int8_t owner;            /* territory owner, NO_PLAYER if none (R2.1) */
+    int8_t owner;            /* territory owner, NO_PLAYER if neutral (R2.1) */
     uint16_t units[MAX_P];   /* each player's stack here (R3.1) */
-    uint8_t object;          /* enum ObjectKind */
-    int8_t timer_side;       /* side whose timer is running, NO_PLAYER if none (R2.8) */
-    int32_t timer_ticks;
-    int32_t standoff_since;  /* tick the standoff began, -1 if none (R5.6) */
+    uint16_t neutral_units;  /* neutral garrison units (R2.1) */
 } Region;
 
 /* A side (一方) in a region is an alliance or a player not in one. Sides are named by their
@@ -74,7 +68,8 @@ typedef struct {
     int64_t score[MAX_P];    /* CENTI units */
     uint8_t hand_count[MAX_P]; /* public; card kinds live only in the owner's client */
     bool offline[MAX_P];
-    int32_t next_object_tick;
+    bool eliminated[MAX_P];  /* true once player has 0 castles and 0 units */
+    int32_t exposed_until[MAX_P]; /* R4.7: spotlighted on all clients until this tick */
     uint32_t allow[MAX_P];   /* each leader's allow list, bit k = player k may join (R4.1) */
     int8_t line[MAX_P];      /* who each player is on a secret line with, -1 if free (R6.4) */
     struct {
@@ -94,10 +89,9 @@ typedef struct {
 
 enum EventType {
     EV_NONE = 0,
-    EV_ARRIVE, EV_FIGHT, EV_STANDOFF, EV_DEFECT, EV_CAPTURE,
-    EV_OBJECT_SPAWN, EV_OBJECT_TAKEN, EV_REFILL, EV_ENDGAME, EV_REVEAL_FAIL,
+    EV_ARRIVE, EV_FIGHT, EV_DEFECT, EV_CAPTURE,
+    EV_REFILL, EV_ENDGAME, EV_REVEAL_FAIL,
     EV_INVALID_CMD,          /* a = player, value = op; the command was ignored */
-    EV_ALERT,                /* a = territory owner: someone started timing your territory (R6.3; who is hidden) */
     EV_DEPART,               /* a = player, value = units; destination stays secret (R3.5) */
     EV_JOIN,                 /* a = player, b = leader, value 1 joined / 0 refused (R4.2) */
     EV_LEADER,               /* a = new leader of the alliance in region (R4.5) */
@@ -105,6 +99,7 @@ enum EventType {
     EV_LINE_BUSY,            /* a called b, b (or a) was busy */
     EV_LINE_CLOSE,           /* a hung up on b */
     EV_CARD_USED,            /* a used an intel card (R6.2: public, kind hidden) */
+    EV_ELIMINATED,           /* a = player eliminated (0 castles, 0 units) */
 };
 
 typedef struct {
@@ -130,6 +125,7 @@ typedef struct {
 
 void engine_init(World *w, const Map *m, const Params *p, uint64_t seed);
 void engine_step(World *w, const Map *m, const Params *p, const TickInput *in, Events *out);
+bool engine_match_over(const World *w, const Params *p);
 uint64_t world_fingerprint(const World *w); /* public state only (5.8) */
 
 /* Can this command apply to this world? engine_step calls it on every command first

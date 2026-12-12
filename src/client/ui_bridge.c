@@ -52,7 +52,7 @@ void ui_snapshot(UiSnapshot *s)
             s->ntap++;
         }
     s->replay = false;
-    s->no_fog = false;
+    s->no_fog = G.world.eliminated[G.me];
     memcpy(s->ev, G.ring, sizeof s->ev);
     s->ev_seq = G.ev_seq;
     s->ev_epoch = 0;
@@ -84,12 +84,6 @@ void ui_snapshot(UiSnapshot *s)
     s->can_replay = G.tick_done && G.rec && !G.rec_failed;
     s->local_replay = false;
     s->replay_ticks = G.params.match_ticks;
-    s->mission = G.mission;
-    s->missions_known = G.missions_known && G.world.tick >= G.params.match_ticks;
-    for (int k = 0; k < G.n; k++) {
-        s->missions[k] = G.missions[k];
-        s->mission_done[k] = s->missions_known && mission_done(&G.world, &G.map, G.n, k, &G.missions[k]);
-    }
     s->voice_on = G.voice_rec_pid > 0;
     pthread_mutex_unlock(&G.mx);
 
@@ -103,27 +97,15 @@ void ui_snapshot(UiSnapshot *s)
 bool ui_queue_move(int from, int count, int dest)
 {
     pthread_mutex_lock(&G.mx);
-    bool ok = G.state == C_RUNNING && queue_move(from, count, dest);
+    bool ok = G.state == C_RUNNING && !G.world.eliminated[G.me] && queue_move(from, count, dest);
     pthread_mutex_unlock(&G.mx);
     return ok;
-}
-
-void ui_queue_fire(int region)
-{
-    pthread_mutex_lock(&G.mx);
-    if (G.state == C_RUNNING && G.nqueue < MAX_CMDS - 4) {
-        Cmd *c = &G.queue[G.nqueue++];
-        memset(c, 0, sizeof *c);
-        c->op = CMD_FIRE;
-        c->u.fire.region = (uint8_t)region;
-    }
-    pthread_mutex_unlock(&G.mx);
 }
 
 bool ui_queue_join(int region)
 {
     pthread_mutex_lock(&G.mx);
-    int size, leader = G.state == C_RUNNING ? strongest_other(region, G.me, &size) : NO_PLAYER;
+    int size, leader = (G.state == C_RUNNING && !G.world.eliminated[G.me]) ? strongest_other(region, G.me, &size) : NO_PLAYER;
     if (leader >= 0)
         queue_join(leader, region);
     pthread_mutex_unlock(&G.mx);
@@ -133,7 +115,7 @@ bool ui_queue_join(int region)
 void ui_queue_defect(void)
 {
     pthread_mutex_lock(&G.mx);
-    if (G.state == C_RUNNING) {
+    if (G.state == C_RUNNING && !G.world.eliminated[G.me]) {
         Cmd c;
         memset(&c, 0, sizeof c);
         c.op = CMD_DEFECT;
@@ -145,7 +127,7 @@ void ui_queue_defect(void)
 void ui_toggle_allow(int player)
 {
     pthread_mutex_lock(&G.mx);
-    if (G.state == C_RUNNING && player >= 0 && player < G.n && player != G.me) {
+    if (G.state == C_RUNNING && !G.world.eliminated[G.me] && player >= 0 && player < G.n && player != G.me) {
         Cmd c;
         memset(&c, 0, sizeof c);
         c.op = CMD_ALLOW;
@@ -159,7 +141,7 @@ void ui_toggle_allow(int player)
 void ui_call(int player)
 {
     pthread_mutex_lock(&G.mx);
-    if (G.state == C_RUNNING && player >= 0 && player < G.n && player != G.me) {
+    if (G.state == C_RUNNING && !G.world.eliminated[G.me] && player >= 0 && player < G.n && player != G.me) {
         Cmd c;
         memset(&c, 0, sizeof c);
         c.op = CMD_LINE;
@@ -199,7 +181,7 @@ bool ui_send_line(const char *text)
 bool ui_use_watch(int region)
 {
     pthread_mutex_lock(&G.mx);
-    bool ok = region >= 0 && region < G.map.n && queue_card(CARD_WATCH, region, 0);
+    bool ok = !G.world.eliminated[G.me] && region >= 0 && region < G.map.n && queue_card(CARD_WATCH, region, 0);
     pthread_mutex_unlock(&G.mx);
     return ok;
 }
@@ -207,7 +189,7 @@ bool ui_use_watch(int region)
 bool ui_use_tap(int a, int b)
 {
     pthread_mutex_lock(&G.mx);
-    bool ok = a >= 0 && b >= 0 && a < G.n && b < G.n && a != b && queue_card(CARD_TAP, a, b);
+    bool ok = !G.world.eliminated[G.me] && a >= 0 && b >= 0 && a < G.n && b < G.n && a != b && queue_card(CARD_TAP, a, b);
     pthread_mutex_unlock(&G.mx);
     return ok;
 }
@@ -247,8 +229,6 @@ bool ui_replay_start(void)
     if (ok && !G.replay_mode) {
         G.replay_mode = true;
         pb_restart(G.rec);
-        if (G.missions_known)
-            pb_set_missions(G.rec, G.missions, G.n);
         pb_say(G.rec, TONE_NET, "重播剛才這一局：空白暫停，+/- 調速度，v 切換視角");
         ui_extra_key = replay_key;
         ui_seek = replay_seek;

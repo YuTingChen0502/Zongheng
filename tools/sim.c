@@ -14,7 +14,6 @@
 #include <string.h>
 
 #include "bot_brain.h"
-#include "mission.h"
 #include "engine.h"
 #include "params.h"
 #include "playback.h"
@@ -142,10 +141,7 @@ int main(int argc, char **argv)
     Rng shuffle;
     rng_seed(&shuffle, seed0 ^ 0x5EA75EA7ULL);
     double score[MAX_P] = {0}, wins[MAX_P] = {0}, rank[MAX_P] = {0}, merit[MAX_P] = {0}, units[MAX_P] = {0};
-    double fights = 0, captures = 0, objects = 0, joins = 0, defects = 0, merit_all = 0, score_all = 0;
-    double m_dealt[MISSION_KINDS] = {0}, m_done[MISSION_KINDS] = {0}, m_flips = 0;
-    Rng mrng;
-    rng_seed(&mrng, seed0 ^ 0x3155104EULL);
+    double fights = 0, captures = 0, joins = 0, defects = 0, merit_all = 0, score_all = 0;
     static World w;
     static TickInput in;
     static Seat seat[MAX_P];
@@ -179,7 +175,7 @@ int main(int argc, char **argv)
             seat[k].rng = &rng[k];
             seat[k].p = &p;
         }
-        for (int32_t t = 0; t < p.match_ticks; t++) {
+        for (int32_t t = 0; t < p.match_ticks && !engine_match_over(&w, &p); t++) {
             memset(&in, 0, sizeof in);
             for (int k = 0; k < n; k++) {
                 Seat *s = &seat[k];
@@ -232,28 +228,12 @@ int main(int argc, char **argv)
             merit[seat_of[k]] += st.merit[k] / 100.0;
             units[seat_of[k]] += engine_total_units(&w, k);
             captures += st.captures[k];
-            objects += st.objects[k];
             joins += st.joins[k];
             defects += st.defects[k];
             merit_all += st.merit[k] / 100.0;
             score_all += w.score[k] / 100.0;
         }
         fights += st.fights;
-        /* secret missions (R1.6): the bots do not pursue them, so this is the chance rate; and how often
-         * the bonus changes who wins */
-        Mission ms[MAX_P];
-        mission_deal(&mrng, &m, n, ms);
-        int64_t fin[MAX_P];
-        int best = 0;
-        for (int k = 0; k < n; k++) {
-            bool done = mission_done(&w, &m, n, k, &ms[k]);
-            m_dealt[ms[k].kind]++;
-            m_done[ms[k].kind] += done;
-            fin[k] = w.score[k] + (done ? p.mission_centi : 0);
-            if (fin[k] > fin[best])
-                best = k;
-        }
-        m_flips += fin[best] > w.score[order[0]] && best != order[0] && w.score[best] != w.score[order[0]];
         if (verbose)
             printf("game %d: winner %c with %.2f\n", g, 'A' + order[0], w.score[order[0]] / 100.0);
     }
@@ -276,13 +256,8 @@ int main(int argc, char **argv)
     for (int k = 0; k < n; k++)
         printf(" %c %.1f", 'A' + k, 100.0 * idwins[k] / games);
     printf("\n");
-    printf("per match: fights %.1f, captures %.1f, objects %.1f, joins %.1f, defects %.1f; merit is %.0f%% of all points\n",
-           fights / games, captures / games, objects / games, joins / games, defects / games,
+    printf("per match: fights %.1f, captures %.1f, joins %.1f, defects %.1f; merit is %.0f%% of all points\n",
+           fights / games, captures / games, joins / games, defects / games,
            score_all > 0 ? 100.0 * merit_all / score_all : 0);
-    static const char *mk[MISSION_KINDS] = {"", "hold", "ahead", "wide", "ally"};
-    printf("missions (bonus %d, not pursued by bots): done", p.mission_centi / CENTI);
-    for (int k = 1; k < MISSION_KINDS; k++)
-        printf(" %s %.0f%%", mk[k], m_dealt[k] ? 100.0 * m_done[k] / m_dealt[k] : 0);
-    printf("; bonus changes the winner in %.0f%% of matches\n", 100.0 * m_flips / games);
     return 0;
 }

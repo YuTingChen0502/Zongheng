@@ -31,7 +31,6 @@
 
 #include "bot_brain.h"
 #include "engine.h"
-#include "mission.h"
 #include "frame.h"
 #include "map.h"
 #include "net.h"
@@ -46,8 +45,6 @@ static Playback *PB;
 static long records, dropped;
 static uint64_t log_seed;
 static bool quit;
-static Mission missions[MAX_P];
-static bool have_missions;
 
 static int get(FILE *f, void *p, size_t n) { return fread(p, 1, n, f) == n ? 0 : -1; }
 
@@ -130,15 +127,6 @@ static int load_log(const char *path, char *err, size_t errlen)
             break;
         }
         records++;
-        if ((player & 0xE0) == LOG_MISSION) { /* the secret missions, written at the end (R1.6) */
-            int k = (int)(player & 0x1F);
-            if (k < MAX_P && len == 2) {
-                missions[k].kind = buf[0];
-                missions[k].arg = buf[1];
-                have_missions = true;
-            }
-            continue;
-        }
         /* offline (0x80|p) and online (0x40|p, log v3) markers, or commands; a duplicate is ignored
          * (X sent it, so the content is the same) and garbage is dropped */
         int r = pb_add_record(PB, (uint32_t)tick, (uint8_t)player, buf, (uint16_t)len);
@@ -148,8 +136,6 @@ static int load_log(const char *path, char *err, size_t errlen)
         }
         dropped += r; /* commands for after the end, or garbage: no client ever ran them */
     }
-    if (have_missions)
-        pb_set_missions(PB, missions, nplayers);
     rc = 0;
     goto out;
 trunc:
@@ -191,7 +177,7 @@ static void print_highlights(const Events *ev, int32_t t)
             snprintf(rn, sizeof rn, "-");
         switch (e->type) {
         case EV_FIGHT: printf("  tick %5d  fight in %s, winner %c\n", t, rn, e->a >= 0 ? a : '-'); break;
-        case EV_STANDOFF: printf("  tick %5d  standoff in %s\n", t, rn); break;
+        case EV_ELIMINATED: printf("  tick %5d  %c eliminated\n", t, a); break;
         case EV_DEFECT: printf("  tick %5d  %c defects in %s\n", t, a, rn); break;
         case EV_JOIN: printf("  tick %5d  %c %s %c in %s\n", t, a, e->value ? "joins" : "is refused by", b, rn); break;
         case EV_REVEAL_FAIL: printf("  tick %5d  %c failed a reveal, back to %s\n", t, a, rn); break;
@@ -208,7 +194,7 @@ static int run_check(int32_t until, const char *expect)
     const World *w = pb_world(PB);
     if (highlights)
         printf("highlights:\n");
-    while (w->tick < pb_ticks(PB) && w->tick < until) {
+    while (w->tick < pb_ticks(PB) && w->tick < until && !pb_over(PB)) {
         int32_t t = w->tick;
         pb_step(PB, &ev);
         if (highlights)
@@ -225,13 +211,6 @@ static int run_check(int32_t until, const char *expect)
                 printf("  %c back from tick %d\n", 'A' + k, t);
         }
     print_scores();
-    for (int k = 0; have_missions && k < pb_players(PB); k++) {
-        char text[64];
-        mission_text(pb_map(PB), &missions[k], text, sizeof text);
-        printf("  %c mission: %s -> %s\n", 'A' + k, text,
-               w->tick < pb_ticks(PB) ? "match not over"
-               : mission_done(w, pb_map(PB), pb_players(PB), k, &missions[k]) ? "DONE" : "not done");
-    }
     int32_t gt;
     int gp;
     if (pb_gap(PB, &gt, &gp)) {
@@ -309,16 +288,6 @@ static void on_live_message(uint8_t type, const uint8_t *p, uint16_t len)
                 return;
             }
             off += (size_t)used;
-        }
-        return;
-    case MSG_MISSIONS:
-        if (PB && len == 1 + 2 * p[0] && p[0] == pb_players(PB)) {
-            for (int k = 0; k < p[0]; k++) {
-                missions[k].kind = p[1 + 2 * k];
-                missions[k].arg = p[2 + 2 * k];
-            }
-            have_missions = true;
-            pb_set_missions(PB, missions, p[0]);
         }
         return;
     case MSG_END:

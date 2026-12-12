@@ -19,6 +19,13 @@ int main(void)
     CHECK(map_parse_grid(&m, "1 .\n. . .\n", 1, err, sizeof err) == -1);  /* ragged */
     CHECK(map_parse_grid(&m, "1 .\n. .\n", 2, err, sizeof err) == -1);    /* missing HQ */
 
+    /* Castle graph maps for 4, 6, 7, 8 players load cleanly */
+    CHECK(map_load_grid(&m, "maps/short4.txt", 4, err, sizeof err) == 0 && m.graph && m.n == 9);
+    CHECK(map_load_grid(&m, "maps/short6.txt", 6, err, sizeof err) == 0 && m.graph && m.n == 12);
+    CHECK(map_load_grid(&m, "maps/std6.txt", 6, err, sizeof err) == 0 && m.graph && m.n == 12);
+    CHECK(map_load_grid(&m, "maps/std7.txt", 7, err, sizeof err) == 0 && m.graph && m.n == 13);
+    CHECK(map_load_grid(&m, "maps/std8.txt", 8, err, sizeof err) == 0 && m.graph && m.n == 14);
+
     Params p;
     params_short(&p, 6);
     CHECK(map_load_grid(&m, "maps/grid7.txt", 6, err, sizeof err) == 0);
@@ -30,7 +37,7 @@ int main(void)
     memset(&in, 0, sizeof in);
     engine_init(&a, &m, &p, 42);
     engine_init(&b, &m, &p, 42);
-    CHECK(a.region[0].owner == 0 && a.region[0].units[0] == 3);
+    CHECK(a.region[0].owner == 0 && a.region[0].units[0] == p.start_units);
     for (int t = 0; t < SEC(10); t++) {
         engine_step(&a, &m, &p, &in, &ev);
         engine_step(&b, &m, &p, &in, &ev);
@@ -83,7 +90,7 @@ int main(void)
     b.offline[3] = true;
     CHECK(world_fingerprint(&b) != f0);
     b = a;
-    b.next_object_tick++;
+    b.exposed_until[0]++;
     CHECK(world_fingerprint(&b) != f0);
     /* ...but not private data: a march's destination before reveal. */
     a.march[0].used = true;
@@ -100,7 +107,7 @@ int main(void)
     Cmd *c = bad.cmd[0];
     c[0].op = CMD_DEPART; c[0].u.depart.from = 0; c[0].u.depart.count = 99;  /* more than owned */
     c[1].op = CMD_DEPART; c[1].u.depart.from = 200; c[1].u.depart.count = 1; /* no such region */
-    c[2].op = CMD_FIRE;   c[2].u.fire.region = 24;                             /* no units there */
+    c[2].op = CMD_ALLOW;  c[2].u.allow.add = 1; c[2].u.allow.player = 0;     /* allow yourself */
     c[3].op = CMD_JOIN;   c[3].u.join.leader = 0; c[3].u.join.region = 0;      /* join yourself */
     c[4].op = CMD_LINE;   c[4].u.line.peer = 7;                                /* only 6 players */
     c[5].op = CMD_CARD;                                                        /* empty hand */

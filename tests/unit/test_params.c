@@ -30,8 +30,8 @@ int main(void)
 
     /* partial file, comments, blank lines */
     params_short(&b, 4);
-    CHECK(params_parse(&b, "# note\n\n  march_ticks = 0.5   # fast\nrecruit_units=7\n", err, sizeof err) == 0);
-    CHECK(b.march_ticks == 2 && b.recruit_units == 7);
+    CHECK(params_parse(&b, "# note\n\n  march_ticks = 0.5   # fast\ncity_cap=7\n", err, sizeof err) == 0);
+    CHECK(b.march_ticks == 2 && b.city_cap == 7);
 
     /* errors leave the params unchanged */
     params_short(&b, 4);
@@ -42,10 +42,10 @@ int main(void)
     CHECK(params_parse(&b, "march_ticks = 0.3\n", err, sizeof err) < 0);   /* not a whole tick */
     CHECK(params_parse(&b, "march_ticks = 0\n", err, sizeof err) < 0);     /* below min */
     CHECK(params_parse(&b, "noise_pct = 101\n", err, sizeof err) < 0);     /* above max */
-    CHECK(params_parse(&b, "recruit_units = 1.5\n", err, sizeof err) < 0); /* count with decimals */
-    CHECK(params_parse(&b, "recruit_units = x\n", err, sizeof err) < 0);
-    CHECK(params_parse(&b, "recruit_units 3\n", err, sizeof err) < 0);
-    CHECK(params_parse(&b, "recruit_units = 3 4\n", err, sizeof err) < 0);
+    CHECK(params_parse(&b, "city_cap = 1.5\n", err, sizeof err) < 0);      /* count with decimals */
+    CHECK(params_parse(&b, "city_cap = x\n", err, sizeof err) < 0);
+    CHECK(params_parse(&b, "city_cap 3\n", err, sizeof err) < 0);
+    CHECK(params_parse(&b, "city_cap = 3 4\n", err, sizeof err) < 0);
     CHECK(memcmp(&b, &before, sizeof b) == 0);
 
     /* set clamps */

@@ -82,7 +82,7 @@ void waiting_draw(void)
             DrawRectangleRounded(chip, 0.4f, 6, Fade(player_color(k), k == g.s.me ? 0.95f : 0.6f));
             char lab[32];
             snprintf(lab, sizeof lab, "%c %s", pletter(k), g.s.name[k]);
-            text_fit(lab, chip.x + FS(6), chip.y + FS(7), FS(13), chip.width - FS(10), (Color){15, 18, 26, 255});
+            text_fit(lab, chip.x + FS(6), chip.y + FS(7), FS(13), chip.width - FS(10), C_DARK_TEXT);
         }
     }
     static int last_sec = -1;
@@ -169,6 +169,7 @@ int ui_run(void)
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
     font_init(ui_font);
+    draw_init();
     sfx_init();
     input_reset();
     fx_reset();
@@ -224,6 +225,8 @@ int ui_run(void)
 
         layout_compute();
         g.mouse_taken = false;
+        if (!login && g.s.phase >= 4 && g.s.map.n > 0)
+            map_prepare_3d();
         g.hover = g.s.phase >= 4 ? cell_at(GetMousePosition()) : -1;
         fx_events();
         fx_update(g.dt);
@@ -259,6 +262,8 @@ int ui_run(void)
         }
     }
     sfx_free();
+    map_free();
+    draw_free();
     font_free();
     CloseWindow();
     return 0;
