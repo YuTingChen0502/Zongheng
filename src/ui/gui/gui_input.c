@@ -325,6 +325,11 @@ static void map_key(int ch)
 
 void input_keys(void)
 {
+    if (g.modal == MODAL_PAUSE) {
+        if (IsKeyPressed(KEY_ESCAPE) && g.modal_frame != g.frame)
+            pause_back();
+        return; /* typed characters stay for the settings page's text fields */
+    }
     if (g.modal == MODAL_QUIT) {
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_Y))
             ui_quit();
@@ -404,6 +409,8 @@ void input_keys(void)
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressedRepeat(KEY_DOWN))
         move_cursor(0, 1);
     if (IsKeyPressed(KEY_ESCAPE)) {
+        if (g.src < 0 && g.count == 0 && g.mode == MODE_MAP)
+            open_pause(); /* nothing to cancel: the menu */
         g.src = -1;
         g.count = 0;
     }
@@ -733,6 +740,63 @@ static void quit_confirm(void)
         ui_quit();
 }
 
+/* ---------- pause menu (Esc): the match goes on, this only covers the screen ---------- */
+
+static bool pause_settings;
+
+void open_pause(void)
+{
+    if (g.s.replay || g.s.phase != 4) {
+        ask_quit();
+        return;
+    }
+    g.modal = MODAL_PAUSE;
+    g.modal_frame = g.frame;
+    pause_settings = false;
+}
+
+void pause_back(void)
+{
+    if (pause_settings) {
+        pause_settings = false;
+        config_save();
+    } else {
+        g.modal = MODAL_NONE;
+    }
+}
+
+static void pause_menu(void)
+{
+    float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
+    DrawRectangle(0, 0, (int)W, (int)H, Fade(BLACK, 0.55f));
+    if (pause_settings) {
+        Rectangle box = {W / 2 - FS(430), H / 2 - FS(280), FS(860), FS(560)};
+        panel(box, C_PANEL);
+        draw_ornate_frame(box, Fade(C_EDGE, 0.9f), Fade(C_GOLD, 0.3f));
+        text("設定", box.x + FS(36), box.y + FS(26), FS(28), C_GOLD);
+        if (button((Rectangle){box.x + box.width - FS(132), box.y + FS(24), FS(96), FS(36)}, "返回 Esc", true, false))
+            pause_back();
+        settings_draw((Rectangle){box.x + FS(36), box.y + FS(90), box.width - FS(72), box.height - FS(120)});
+        return;
+    }
+    Rectangle box = {W / 2 - FS(180), H / 2 - FS(170), FS(360), FS(340)};
+    panel(box, C_PANEL);
+    draw_ornate_frame(box, Fade(C_EDGE, 0.9f), Fade(C_GOLD, 0.3f));
+    text_center("選單", (Rectangle){box.x, box.y + FS(22), box.width, FS(30)}, FS(26), C_GOLD);
+    text_center("對局仍在進行，不會暫停", (Rectangle){box.x, box.y + FS(60), box.width, FS(18)}, FS(13), C_FAINT);
+    Rectangle b = {box.x + FS(40), box.y + FS(100), box.width - FS(80), FS(48)};
+    if (button(b, "繼續  Esc", true, true))
+        g.modal = MODAL_NONE;
+    b.y += FS(66);
+    if (button(b, "設定", true, false))
+        pause_settings = true;
+    b.y += FS(66);
+    if (button_colored(b, "離開這一局", C_RED, true)) {
+        g.modal = MODAL_QUIT;
+        g.modal_frame = g.frame;
+    }
+}
+
 void modals_draw(void)
 {
     g.in_modal = true;
@@ -740,6 +804,7 @@ void modals_draw(void)
     case MODAL_MENU: context_menu(); break;
     case MODAL_PICK: picker(); break;
     case MODAL_QUIT: quit_confirm(); break;
+    case MODAL_PAUSE: pause_menu(); break;
     default: break;
     }
     g.in_modal = false;

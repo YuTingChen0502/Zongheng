@@ -148,6 +148,35 @@ int proto_decode_join(const uint8_t *in, size_t len, JoinMsg *m)
     return r_done(&r) ? 0 : -1;
 }
 
+int proto_encode_lobby(uint8_t *out, size_t cap, const LobbyMsg *m)
+{
+    if (m->n > MAX_P)
+        return -1;
+    W w = w_init(out, cap);
+    w_u8(&w, m->seats);
+    w_u8(&w, m->preset);
+    w_u32(&w, m->match_ticks);
+    w_u8(&w, m->n);
+    for (int k = 0; k < m->n; k++)
+        w_str(&w, m->name[k], NAME_LEN);
+    return w.err ? -1 : (int)w.len;
+}
+
+int proto_decode_lobby(const uint8_t *in, size_t len, LobbyMsg *m)
+{
+    R r = r_init(in, len);
+    memset(m, 0, sizeof *m);
+    m->seats = r_u8(&r);
+    m->preset = r_u8(&r);
+    m->match_ticks = r_u32(&r);
+    m->n = r_u8(&r);
+    if (m->n > MAX_P || m->seats > MAX_P)
+        return -1;
+    for (int k = 0; k < m->n; k++)
+        r_str(&r, m->name[k], NAME_LEN);
+    return r_done(&r) ? 0 : -1;
+}
+
 int proto_encode_setup(uint8_t *out, size_t cap, const SetupMsg *m)
 {
     W w = w_init(out, cap);

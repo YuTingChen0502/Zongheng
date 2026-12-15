@@ -3,8 +3,8 @@
  * The window belongs to the main thread (macOS insists); the client's network and tick
  * threads keep running underneath and are only seen through ui_snapshot().
  *
- *   login     no --name: ask for name and server, then ui_connect()
- *   waiting   connecting / lobby / meshing / countdown (phases 0-3)
+ *   menu      no --name: main menu, 開始遊戲 (host or join), 設定 (gui_menu.c), then ui_connect()
+ *   waiting   connecting / lobby (who has joined, the host's 開始) / meshing / countdown (phases 0-3)
  *   match     board, side panel, log, status bar (phase 4; replays too)
  *   results   over the final board (phase 5), with the in-window replay
  */
@@ -51,6 +51,55 @@ static void tick_clock(void)
     g.frac = (float)fmin(1.0, fmax(0.0, (g.now - g.tick_at) * speed / (TICK_MS / 1000.0)));
 }
 
+/* The room before the match (MSG_LOBBY): seats, who is in, the length; the host's 開始 and address. */
+static void lobby_draw(float y)
+{
+    float W = (float)GetScreenWidth();
+    int seats = g.s.lobby_seats;
+    if (seats <= 0) {
+        text_center("人數到齊、或房主按開始就會開局（空位補電腦玩家）", (Rectangle){0, y, W, FS(20)}, FS(14), C_FAINT);
+        return;
+    }
+    char head[96];
+    int minutes = g.s.lobby_ticks ? (int)(g.s.lobby_ticks / TICKS_PER_SEC + 59) / 60
+                                  : g.s.lobby_preset == PRESET_STANDARD ? 15 : 5;
+    snprintf(head, sizeof head, "%d / %d 人  ·  一局 %d 分鐘", g.s.lobby_n, seats, minutes);
+    text_center(head, (Rectangle){0, y - FS(4), W, FS(22)}, FS(17), C_DIM);
+    float cw = FS(120), gap = FS(10);
+    int per_row = seats > 4 ? (seats + 1) / 2 : seats;
+    for (int k = 0; k < seats; k++) {
+        int row = k / per_row, col = k % per_row;
+        int in_row = row == 0 ? per_row : seats - per_row;
+        float x0 = W / 2 - ((float)in_row * cw + (float)(in_row - 1) * gap) / 2;
+        Rectangle c = {x0 + (float)col * (cw + gap), y + FS(30) + (float)row * FS(48), cw, FS(38)};
+        bool taken = k < g.s.lobby_n;
+        bool me = taken && strcmp(g.s.lobby_name[k], g.s.def_name) == 0;
+        DrawRectangleRounded(c, 0.3f, 6, taken ? Fade(me ? C_GOLD : C_PANEL2, me ? 0.9f : 1) : Fade(BLACK, 0.25f));
+        DrawRectangleRoundedLinesEx(c, 0.3f, 6, 1, taken ? C_EDGE : Fade(C_EDGE, 0.4f));
+        text_center(taken ? g.s.lobby_name[k] : "空位", c, FS(15), taken ? (me ? C_DARK_TEXT : C_TEXT) : C_FAINT);
+    }
+    float below = y + FS(30) + (seats > 4 ? 2 : 1) * FS(48) + FS(10);
+    if (host_running()) {
+        char addrs[4][16], line[160];
+        int na = host_addresses(addrs, 4);
+        int n = snprintf(line, sizeof line, "其他人用「加入房間」輸入：");
+        for (int i = 0; i < na && n < (int)sizeof line; i++)
+            n += snprintf(line + n, sizeof line - (size_t)n, "%s%s:%d", i ? "  或  " : "", addrs[i], host_port());
+        if (na == 0)
+            snprintf(line, sizeof line, "這台電腦沒有區網位址：只能本機加入（127.0.0.1:%d）", host_port());
+        text_center(line, (Rectangle){0, below, W, FS(20)}, FS(15), C_TEXT);
+        Rectangle go = {W / 2 - FS(150), below + FS(34), FS(300), FS(48)};
+        bool can = !host_started();
+        const char *lab = host_started() ? "開局中…"
+                          : g.s.lobby_n < seats ? "開始（空位補電腦玩家）  Enter"
+                                                 : "開始  Enter";
+        if (button_colored(go, lab, C_GOLD, can) || (can && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))))
+            host_start_match();
+    } else {
+        text_center("等待房主開始…", (Rectangle){0, below, W, FS(20)}, FS(15), C_FAINT);
+    }
+}
+
 void waiting_draw(void)
 {
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
@@ -73,8 +122,7 @@ void waiting_draw(void)
         text_center(srv, (Rectangle){0, cy + FS(134), W, FS(20)}, FS(14), C_FAINT);
     }
     if (ph == 1)
-        text_center("人數到齊、或 server 輸入 start 就會開局（空位補電腦玩家）", (Rectangle){0, cy + FS(134), W, FS(20)},
-                    FS(14), C_FAINT);
+        lobby_draw(cy + FS(134));
     if (g.s.n > 0) { /* players known once the game is set up */
         float x = W / 2 - (float)g.s.n * FS(70) / 2;
         for (int k = 0; k < g.s.n; k++) {
@@ -102,7 +150,7 @@ void waiting_draw(void)
     }
     if (g.s.conn_error[0] && !g.s.connecting)
         text_center(g.s.conn_error, (Rectangle){0, cy + FS(210), W, FS(20)}, FS(14), C_RED);
-    Rectangle q = {W / 2 - FS(60), H - FS(90), FS(120), FS(38)};
+    Rectangle q = {W / 2 - FS(60), H - FS(70), FS(120), FS(38)};
     if (button_colored(q, "離開 Q", C_RED, true) || IsKeyPressed(KEY_Q))
         ui_quit();
 }
@@ -171,6 +219,8 @@ int ui_run(void)
     font_init(ui_font);
     draw_init();
     sfx_init();
+    config_load();
+    config_apply();
     input_reset();
     fx_reset();
     g.last_tick = -1;
@@ -223,6 +273,8 @@ int ui_run(void)
             force_login = true; /* it failed: let them fix the address */
         bool login = (g.s.need_login || force_login) && g.s.phase == 0 && !g.s.connecting;
 
+        if (IsKeyPressed(KEY_F11))
+            settings_toggle_fullscreen();
         layout_compute();
         g.mouse_taken = false;
         fx_events();
@@ -235,7 +287,7 @@ int ui_run(void)
         ClearBackground(C_BG);
         draw_background();
         if (login)
-            login_draw();
+            menu_draw();
         else if (g.s.phase < 4 || g.s.map.n == 0)
             waiting_draw();
         else
@@ -261,6 +313,8 @@ int ui_run(void)
             }
         }
     }
+    host_stop(); /* our own room closes with the window */
+    config_save();
     sfx_free();
     map_free();
     draw_free();

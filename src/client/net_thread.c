@@ -387,6 +387,10 @@ static void on_server_message(uint8_t type, const uint8_t *p, uint16_t len)
             say("server refused us: %s", G.conn_error);
         return;
     }
+    case MSG_LOBBY:
+        if (G.state != C_WAIT_SETUP || proto_decode_lobby(p, len, &G.lobby) < 0)
+            anomaly("server", type);
+        return;
     case MSG_CARD_KIND:
     case MSG_WATCH_NOTICE:
     case MSG_WATCH_RESULT:

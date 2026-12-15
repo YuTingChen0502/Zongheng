@@ -69,6 +69,29 @@ void fill_with_bots(void)
 
 /* ---------- state transitions ---------- */
 
+/* MSG_LOBBY: who is in the room so far, to everyone in it (bots included; they ignore it). */
+void lobby_send(void)
+{
+    S.lobby_dirty = false;
+    if (S.state != S_WAIT_PLAYERS)
+        return;
+    LobbyMsg m;
+    memset(&m, 0, sizeof m);
+    m.seats = (uint8_t)S.nplayers;
+    m.preset = S.preset;
+    m.match_ticks = S.match_ticks;
+    for (int i = 0; i < MAX_CONN && m.n < MAX_P; i++)
+        if (S.conn[i].fd >= 0 && S.conn[i].joined)
+            memcpy(m.name[m.n++], S.conn[i].name, sizeof m.name[0]);
+    uint8_t buf[256];
+    int len = proto_encode_lobby(buf, sizeof buf, &m);
+    if (len < 0)
+        return;
+    for (int i = 0; i < MAX_CONN; i++)
+        if (S.conn[i].fd >= 0 && S.conn[i].joined)
+            send_to(i, MSG_LOBBY, buf, (uint16_t)len);
+}
+
 void begin_game(void)
 {
     SetupMsg *s = &S.setup;

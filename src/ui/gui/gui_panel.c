@@ -57,8 +57,11 @@ void header_draw(void)
 
     float bx = h.width - FS(14);
     Rectangle q = {bx - FS(70), FS(12), FS(70), FS(32)};
-    if (button_colored(q, "離開", C_RED, true))
-        ask_quit();
+    bool live_match = !g.s.replay && g.s.phase == 4;
+    if (live_match ? button(q, "選單", true, false) : button_colored(q, "離開", C_RED, true))
+        open_pause();
+    if (live_match && mouse_in(q) && ui_live())
+        tooltip("繼續、設定、離開（Esc）");
     Rectangle snd = {q.x - FS(86), FS(12), FS(78), FS(32)};
     if (button(snd, g.muted ? "音效 關" : "音效 開", true, !g.muted))
         g.muted = !g.muted;

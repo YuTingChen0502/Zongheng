@@ -189,6 +189,7 @@ typedef struct {
     bool login;              /* no --name given: the window asks for it first */
     bool connecting, net_started;
     char conn_error[128];
+    LobbyMsg lobby;          /* MSG_LOBBY: who is in the room before the match */
     pthread_t net_th;
     bool net_th_live;        /* net_th was started and not joined yet */
 } Client;
