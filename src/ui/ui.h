@@ -11,7 +11,6 @@
 #include <stdbool.h>
 
 #include "engine.h"
-#include "mission.h"
 
 #define UI_LOG_LINES 32
 #define UI_LOG_LEN 256
@@ -31,7 +30,6 @@ typedef struct {
     int won[MAX_P];            /* fights this player's side survived */
     int64_t merit[MAX_P];      /* 戰功 from those fights, CENTI */
     int captures[MAX_P];
-    int objects[MAX_P];        /* 人手 / 檔案 picked up */
     int departs[MAX_P];        /* marches sent */
     int joins[MAX_P];          /* joined someone's alliance */
     int defects[MAX_P];
@@ -87,26 +85,20 @@ typedef struct {
     int32_t replay_ticks;      /* match length, for the timeline */
     bool replay_paused;
     int replay_speed_x4;       /* playback speed x 4 */
-    /* secret missions (R1.6, P1) */
-    Mission mission;           /* ours; MISSION_NONE until the server tells us (and for spectators) */
-    bool missions_known;       /* the match ended and the server revealed everyone's */
-    Mission missions[MAX_P];
-    bool mission_done[MAX_P];  /* checked on the final world; valid when missions_known */
     /* voice line (R6.4, P1, experimental) */
     bool voice_on;             /* our microphone goes to the other end of our line */
     bool spectator;            /* zh-replay --watch: a live match, not a recording */
 } UiSnapshot;
 
-/* Final points with the mission bonus (R1.6): the ranking at the end. */
+/* Final points: the ranking at the end. */
 static inline int64_t ui_final_score(const UiSnapshot *s, int k)
 {
-    return s->world.score[k] + (s->missions_known && s->mission_done[k] ? s->params.mission_centi : 0);
+    return s->world.score[k];
 }
 
 /* Provided by the client. */
 void ui_snapshot(UiSnapshot *s);
 bool ui_queue_move(int from, int count, int dest);
-void ui_queue_fire(int region);
 /* R4.2: join the strongest other side in `region` (now if we stand there, else when we arrive). */
 bool ui_queue_join(int region);
 void ui_queue_defect(void);              /* R4.7 */

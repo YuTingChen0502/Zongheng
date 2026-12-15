@@ -6,7 +6,7 @@
  * command, by default tools/llm_call.sh, which talks to the Claude API with curl and jq:
  *
  *   move c3 d3 2      send 2 units from c3 to the neighbour d3 (0 = all)
- *   allow B / revoke B, call B / hangup, say TEXT (on our secret line), join d4, defect, fire d4
+ *   allow B / revoke B, call B / hangup, say TEXT (on our secret line), join d4, defect
  *   note TEXT         its reasoning in a sentence, for the log
  *   error TEXT        the call failed: we fall back to the built-in bot until a call works
  *
@@ -17,7 +17,6 @@
 #include <sys/stat.h>
 
 #include "client.h"
-#include "mission.h"
 
 #define LLM_PERIOD_MS 8000
 #define LLM_HEARD 8
@@ -25,14 +24,14 @@
 static const char *system_prompt =
     "你在玩「縱橫」：4–8 人即時外交策略遊戲（類似 Diplomacy），一局幾分鐘，時間到積分最高者贏。\n"
     "規則重點：\n"
-    "- 地圖是方格，座標像 c3（字母是欄，數字是列）。人馬只能走到上下左右相鄰的格子，行軍要幾秒，目的地對別人保密。\n"
-    "- 地：地盤（佔著就每秒得分；別人的人馬待滿幾秒就被佔走）。總：總部。物件「人」加人馬、「檔」給情報卡。\n"
-    "- 同一格不同方的人馬會對峙；有人開火（fire）就交火，人多的一方勝並得戰功。\n"
+    "- 地圖由城池與道路組成（例如 A, B, N1, N2）。人馬只能走到相鄰城池，行軍要幾秒，目的地對別人保密。\n"
+    "- 佔領城池每秒得分且自動產兵；中立城有守軍，打贏守軍即刻佔領並獲得 1 張情報卡。\n"
+    "- 同一城不同方會直接交火，人多的一方勝並得戰功；倒戈直接交火且不拿戰功、全場曝光。\n"
     "- 聯手：對方用 allow 允許你，你 join 那一格就和他同一方（人數合計）。defect 倒戈：離開所有聯手。\n"
     "- 密線：一次只能和一人通話（call 打給他、hangup 掛斷），say 送一句話。別人看得到誰在跟誰講，看不到內容，除非被監聽。\n"
-    "- 你有一個秘密任務，結束時完成會加分。最後階段（收網）得分加倍。\n"
-    "- 迷霧：你只看得到自己人馬附近；地盤歸屬和積分全場公開。\n"
-    "策略提示：搶地盤、別讓人馬閒著、跟落後的人聯手對付領先者、用密線談判（可以騙人）。\n"
+    "- 開局 60 秒內別人的主城有保護，派兵過去會被擋回。最後階段（收網）得分加倍。失去所有城池又沒有人馬就淘汰；只剩一人時提前結束。\n"
+    "- 迷霧：你只看得到自己人馬附近；城池歸屬和積分全場公開。\n"
+    "策略提示：搶城池、別讓人馬閒著、跟落後的人聯手對付領先者、用密線談判（可以騙人）。\n"
     "回覆：依照 JSON 格式給出這一輪要做的動作；moves 的 from 必須是你有人馬的格子、to 必須和 from 相鄰；"
     "count 0 代表全部。沒事做就給空陣列。say 不超過 40 字，用中文。note 用一句話說你的盤算。\n";
 
@@ -64,12 +63,18 @@ bool llm_in_charge(void)
 
 static int region_of(const char *s)
 {
-    if (s[0] < 'a' || s[0] >= 'a' + G.map.w)
-        return -1;
-    int row = atoi(s + 1);
-    if (row < 1 || row > G.map.h)
-        return -1;
-    return (row - 1) * G.map.w + (s[0] - 'a');
+    for (int r = 0; r < G.map.n; r++) {
+        char rn[8];
+        map_region_name(&G.map, r, rn);
+        if (strcmp(rn, s) == 0)
+            return r;
+    }
+    if (G.map.w > 0 && s[0] >= 'a' && s[0] < 'a' + G.map.w) {
+        int row = atoi(s + 1);
+        if (row >= 1 && row <= G.map.h)
+            return (row - 1) * G.map.w + (s[0] - 'a');
+    }
+    return -1;
 }
 
 static int player_of(const char *s)
@@ -90,43 +95,34 @@ static size_t describe(char *out, size_t cap)
     int left = (G.params.match_ticks - w->tick) / TICKS_PER_SEC;
     P("你是 %c（%s），共 %d 位玩家。剩 %d 秒%s。\n", 'A' + G.me, G.setup.name[G.me], G.n, left < 0 ? 0 : left,
       w->tick >= G.params.match_ticks - G.params.endgame_ticks ? "（收網中，得分加倍）" : "");
-    if (G.mission.kind != MISSION_NONE) {
-        char mt[64];
-        mission_text(&G.map, &G.mission, mt, sizeof mt);
-        P("秘密任務：%s（完成加 %d 分）\n", mt, G.params.mission_centi / CENTI);
-    }
     P("積分：");
     for (int k = 0; k < G.n; k++)
-        P("%c %lld%s  ", 'A' + k, (long long)(w->score[k] / CENTI), w->offline[k] ? "（離線）" : "");
-    P("\n地圖（每格：座標 種類/擁有者 人馬；? 是看不到）：\n");
-    for (int row = 0; row < G.map.h; row++) {
-        for (int col = 0; col < G.map.w; col++) {
-            int r = row * G.map.w + col;
-            const Region *g = &w->region[r];
-            char kind[8] = ".";
-            if (G.map.type[r] == REGION_HQ || G.map.type[r] == REGION_NEUTRAL)
-                snprintf(kind, sizeof kind, "%s%c", G.map.type[r] == REGION_HQ ? "總" : "地",
-                         g->owner >= 0 ? 'A' + g->owner : '-');
-            P("%c%d %s", 'a' + col, row + 1, kind);
-            if (g->object)
-                P("%s", g->object == OBJ_RECRUIT ? "人" : "檔");
-            if (!v.visible[r]) {
-                P(" ?");
-            } else {
-                for (int k = 0; k < G.n; k++)
-                    if (g->units[k])
-                        P(" %c%d", 'A' + k, g->units[k]);
-                if (g->standoff_since >= 0)
-                    P(" 對峙");
-            }
-            P(col + 1 < G.map.w ? " | " : "\n");
+        P("%c %lld%s  ", 'A' + k, (long long)(w->score[k] / CENTI),
+          w->eliminated[k] ? "（淘汰）" : w->offline[k] ? "（離線）" : "");
+    P("\n城池（名稱 擁有者 兵力；? 是迷霧）：\n");
+    for (int r = 0; r < G.map.n; r++) {
+        const Region *g = &w->region[r];
+        char rn[8];
+        map_region_name(&G.map, r, rn);
+        P("%s %c", rn, g->owner >= 0 ? 'A' + g->owner : '-');
+        if (!v.visible[r]) {
+            P(" ?");
+        } else {
+            if (g->neutral_units)
+                P(" 守%d", g->neutral_units);
+            for (int k = 0; k < G.n; k++)
+                if (g->units[k])
+                    P(" %c%d", 'A' + k, g->units[k]);
         }
+        P(" | ");
     }
-    P("你在行軍中的人馬：");
+    P("\n你在行軍中的人馬：");
     int nm = 0;
     for (int i = 0; i < MAX_MARCH; i++)
         if (w->march[i].used && w->march[i].player == G.me) {
-            P("%c%d 出發 %d 人  ", 'a' + w->march[i].from % G.map.w, w->march[i].from / G.map.w + 1, w->march[i].count);
+            char fn[8];
+            map_region_name(&G.map, w->march[i].from, fn);
+            P("%s 出發 %d 人  ", fn, w->march[i].count);
             nm++;
         }
     P(nm ? "\n" : "無\n");
@@ -228,14 +224,11 @@ static int act(char *line)
         pthread_mutex_unlock(&G.mx);
         return 1;
     }
-    if (strcmp(line, "join") == 0 || strcmp(line, "fire") == 0) {
+    if (strcmp(line, "join") == 0) {
         int r = region_of(arg);
         if (r < 0)
             return 0;
-        if (line[0] == 'j')
-            return ui_queue_join(r);
-        ui_queue_fire(r);
-        return 1;
+        return ui_queue_join(r);
     }
     if (strcmp(line, "defect") == 0) {
         ui_queue_defect();

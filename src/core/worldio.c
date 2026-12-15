@@ -61,10 +61,7 @@ static void walk(Io *io, World *w)
         F(g->owner);
         for (int k = 0; k < MAX_P; k++)
             F(g->units[k]);
-        F(g->object);
-        F(g->timer_side);
-        F(g->timer_ticks);
-        F(g->standoff_since);
+        F(g->neutral_units);
     }
     for (int i = 0; i < MAX_P; i++) {
         Alliance *a = &w->alliance[i];
@@ -94,12 +91,13 @@ static void walk(Io *io, World *w)
         F(w->score[k]);
         F(w->hand_count[k]);
         io_bool(io, &w->offline[k]);
+        io_bool(io, &w->eliminated[k]);
+        F(w->exposed_until[k]);
         F(w->allow[k]);
         F(w->line[k]);
         F(w->intent[k].leader);
         F(w->intent[k].region);
     }
-    F(w->next_object_tick);
     F(w->rng.s);
 }
 

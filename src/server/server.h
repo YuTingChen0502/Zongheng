@@ -26,7 +26,6 @@
 #include "buf.h"
 #include "engine.h" /* engine_commit only: the server never steps the game */
 #include "frame.h"
-#include "mission.h"
 #include "net.h"
 #include "params.h"
 #include "proto.h"
@@ -151,7 +150,6 @@ typedef struct {
     uint32_t test_corrupt_tick;
     int llm_bots;           /* the first this many bots run with --llm (P2) */
     bool test_voice_bots;   /* test hook: every bot passes --test-voice */
-    Mission mission[MAX_P]; /* secret missions (R1.6): dealt by us, told to each player alone */
 } Server;
 
 extern Server S; /* the match state: only the connection thread (main.c) changes it */
@@ -185,9 +183,6 @@ void on_world_dump(int k, const uint8_t *p, uint16_t len);
 bool replay_log(int32_t tick, World *w);
 
 /* spectate.c */
-void deal_missions(void);
-void send_mission(int p);
-void end_missions(void);
 void to_spectators(uint8_t type, const void *p, uint16_t len);
 void spectators_setup(void);
 void on_spectate(int i, const uint8_t *p, uint16_t len);

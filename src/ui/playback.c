@@ -37,8 +37,6 @@ struct Playback {
     uint32_t ev_seq, ev_epoch;
     UiStats stats;
     bool live;                       /* zh-replay --watch: the log is still growing */
-    bool missions_known;
-    Mission missions[MAX_P];
 };
 
 Playback *pb_new(const Map *m, const Params *p, uint64_t seed, int nplayers)
@@ -106,13 +104,6 @@ int pb_record(Playback *pb, int32_t t, const TickInput *in)
     return 0;
 }
 
-void pb_set_missions(Playback *pb, const Mission *ms, int n)
-{
-    for (int k = 0; k < MAX_P; k++)
-        pb->missions[k] = k < n ? ms[k] : (Mission){0, 0};
-    pb->missions_known = true;
-}
-
 void pb_set_live(Playback *pb, bool live) { pb->live = live; }
 
 /* ---------- running it ---------- */
@@ -153,6 +144,7 @@ void pb_restart(Playback *pb)
 const World *pb_world(const Playback *pb) { return &pb->world; }
 const Map *pb_map(const Playback *pb) { return &pb->map; }
 int32_t pb_ticks(const Playback *pb) { return pb->ticks; }
+bool pb_over(const Playback *pb) { return engine_match_over(&pb->world, &pb->params); }
 int pb_players(const Playback *pb) { return pb->nplayers; }
 bool pb_mark(const Playback *pb, int player, int32_t t, bool online) { return cmdlog_mark(pb->hist, player, t, online); }
 bool pb_was_offline(const Playback *pb, int player) { return cmdlog_was_offline(pb->hist, player); }
@@ -187,7 +179,7 @@ static void rname(const Playback *pb, int r, char out[8])
     if (r < 0 || r >= pb->map.n)
         snprintf(out, 8, "?");
     else
-        snprintf(out, 8, "%c%d", 'a' + r % pb->map.w, r / pb->map.w + 1);
+        map_region_name(&pb->map, r, out);
 }
 
 /* What happened this tick, as a spectator sees it (no fog: this is the record). */
@@ -212,11 +204,8 @@ static void log_events(Playback *pb, const Events *ev, int32_t tick)
             else
                 pb_say(pb, TONE_BAD, "[%d] 交火 %s：同歸於盡", tick, rn);
             break;
-        case EV_STANDOFF: pb_say(pb, TONE_PLAIN, "[%d] %s 對峙", tick, rn); break;
         case EV_CAPTURE: pb_say(pb, TONE_GOOD, "[%d] %c 佔領 %s", tick, a, rn); break;
-        case EV_OBJECT_TAKEN:
-            pb_say(pb, TONE_PLAIN, "[%d] %c 在 %s 取得%s", tick, a, rn, e->value == OBJ_RECRUIT ? "人手" : "檔案");
-            break;
+        case EV_ELIMINATED: pb_say(pb, TONE_BAD, "[%d] %c 全軍覆沒，已淘汰", tick, a); break;
         case EV_ENDGAME: pb_say(pb, TONE_BAD, "[%d] 收網開始，得分加倍", tick); break;
         case EV_REVEAL_FAIL: pb_say(pb, TONE_ALERT, "[%d] %c 揭曉失敗，退回 %s", tick, a, rn); break;
         case EV_JOIN:
@@ -225,9 +214,9 @@ static void log_events(Playback *pb, const Events *ev, int32_t tick)
         case EV_DEFECT: pb_say(pb, TONE_BAD, "[%d] %c 倒戈（%s）", tick, a, rn); break;
         case EV_LINE_OPEN: pb_say(pb, TONE_LINE, "[%d] %c 和 %c 開密線", tick, a, b); break;
         case EV_LINE_CLOSE: pb_say(pb, TONE_LINE, "[%d] %c 掛斷 %c 的密線", tick, a, b); break;
-        case EV_INVALID_CMD:
-            pb_say(pb, TONE_NET, "[%d] %c 的指令 0x%02x 無效，已忽略", tick, a, (unsigned)e->value);
-            break;
+        case EV_HQ_BLOCKED: pb_say(pb, TONE_ALERT, "[%d] %c 被 %c 主城的開局保護擋回", tick, a, b); break;
+        /* EV_INVALID_CMD is not logged: bots hit it all the time (their orders take effect two
+         * ticks later, when the units may be gone), and it drowned the spectator's log. */
         default: break;
         }
     }
@@ -246,7 +235,7 @@ static void seek_now(Playback *pb, int32_t to)
         pb->nlog = 0;
         pb_say(pb, TONE_NET, "倒轉到第 %d 拍", to);
     }
-    while (pb->world.tick < to) {
+    while (pb->world.tick < to && !engine_match_over(&pb->world, &pb->params)) {
         int32_t t = pb->world.tick;
         if (pb->live && !input_ready(pb))
             break; /* a spectator is as far as the server's log: wait for more */
@@ -290,7 +279,7 @@ void pb_snapshot(Playback *pb, UiSnapshot *s)
     } else if (pb->live && !pb->paused) {
         seek_now(pb, pb->ticks); /* as far as the log goes: the players' pace */
         pb->carry_ms = 0;
-    } else if (!pb->paused && pb->world.tick < pb->ticks) {
+    } else if (!pb->paused && !engine_match_over(&pb->world, &pb->params)) {
         pb->carry_ms += dt * speeds_x4[pb->speed] / 4;
         int32_t n = (int32_t)(pb->carry_ms / TICK_MS);
         pb->carry_ms -= (int64_t)n * TICK_MS;
@@ -298,7 +287,7 @@ void pb_snapshot(Playback *pb, UiSnapshot *s)
     }
 
     memset(s, 0, sizeof *s);
-    s->phase = pb->world.tick >= pb->ticks ? 5 : 4;
+    s->phase = engine_match_over(&pb->world, &pb->params) ? 5 : 4;
     s->world = pb->world;
     s->map = pb->map;
     s->params = pb->params;
@@ -338,11 +327,6 @@ void pb_snapshot(Playback *pb, UiSnapshot *s)
     s->replay_paused = pb->paused;
     s->replay_speed_x4 = x4;
     s->spectator = pb->live;
-    s->missions_known = pb->missions_known && pb->world.tick >= pb->ticks;
-    for (int k = 0; k < pb->nplayers; k++) {
-        s->missions[k] = pb->missions[k];
-        s->mission_done[k] = s->missions_known && mission_done(&pb->world, &pb->map, pb->nplayers, k, &pb->missions[k]);
-    }
 }
 
 /* ---------- event ring and statistics ---------- */
@@ -377,7 +361,6 @@ void ui_stats_feed(UiStats *st, const World *w, const Events *ev, int nplayers)
             }
             break;
         case EV_CAPTURE: if (a_ok) st->captures[e->a]++; break;
-        case EV_OBJECT_TAKEN: if (a_ok) st->objects[e->a]++; break;
         case EV_DEPART: if (a_ok) st->departs[e->a]++; break;
         case EV_JOIN: if (a_ok && e->value) st->joins[e->a]++; break;
         case EV_DEFECT: if (a_ok) st->defects[e->a]++; break;

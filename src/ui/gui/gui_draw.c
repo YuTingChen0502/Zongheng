@@ -5,30 +5,34 @@
 
 #include "gui.h"
 
-const Color C_BG = {13, 17, 27, 255};
-const Color C_BG2 = {20, 27, 41, 255};
-const Color C_PANEL = {24, 31, 46, 240};
-const Color C_PANEL2 = {33, 42, 61, 255};
-const Color C_EDGE = {52, 64, 89, 255};
-const Color C_TEXT = {230, 233, 239, 255};
-const Color C_DIM = {150, 160, 180, 255};
-const Color C_FAINT = {92, 103, 126, 255};
-const Color C_GOLD = {242, 193, 78, 255};
-const Color C_RED = {229, 83, 75, 255};
-const Color C_GREEN = {87, 193, 123, 255};
-const Color C_CYAN = {76, 195, 217, 255};
-const Color C_MAGENTA = {198, 120, 221, 255};
-const Color C_BLUE = {76, 139, 245, 255};
+const Color C_BG = {14, 12, 10, 255};
+const Color C_BG2 = {26, 22, 18, 255};
+const Color C_PANEL = {23, 19, 16, 242};
+const Color C_PANEL2 = {36, 30, 24, 255};
+const Color C_EDGE = {112, 92, 62, 255};
+const Color C_BRONZE = {158, 126, 78, 255};
+const Color C_NEUTRAL = {156, 138, 112, 255};
+const Color C_INK = {15, 12, 10, 244};
+const Color C_DARK_TEXT = {18, 15, 11, 255};
+const Color C_TEXT = {238, 231, 216, 255};
+const Color C_DIM = {172, 158, 136, 255};
+const Color C_FAINT = {118, 106, 88, 255};
+const Color C_GOLD = {232, 188, 92, 255};
+const Color C_RED = {216, 76, 68, 255};
+const Color C_GREEN = {94, 184, 126, 255};
+const Color C_CYAN = {86, 188, 196, 255};
+const Color C_MAGENTA = {194, 122, 206, 255};
+const Color C_BLUE = {98, 146, 218, 255};
 
 static const Color pcol[8] = {
-    {235, 87, 87, 255},   /* A red */
-    {80, 200, 120, 255},  /* B green */
-    {242, 193, 78, 255},  /* C yellow */
-    {86, 148, 255, 255},  /* D blue */
-    {200, 120, 230, 255}, /* E purple */
-    {70, 205, 220, 255},  /* F cyan */
-    {226, 230, 238, 255}, /* G white */
-    {245, 140, 70, 255},  /* H orange */
+    {224, 82, 74, 255},   /* A 朱砂紅 */
+    {82, 194, 124, 255},  /* B 翡翠綠 */
+    {240, 194, 78, 255},  /* C 赤金黃 */
+    {86, 152, 238, 255},  /* D 群青藍 */
+    {196, 118, 224, 255}, /* E 紫檀紫 */
+    {74, 204, 208, 255},  /* F 青瓷青 */
+    {234, 228, 214, 255}, /* G 月銀白 */
+    {238, 142, 68, 255},  /* H 琥珀橘 */
 };
 
 Color player_color(int k) { return k >= 0 ? pcol[k % 8] : C_DIM; }
@@ -49,10 +53,10 @@ char pletter(int k) { return (char)('A' + k); }
 
 void gui_region_name(int r, char out[8])
 {
-    if (r < 0 || r >= g.s.map.n || g.s.map.w <= 0)
+    if (r < 0 || r >= g.s.map.n)
         snprintf(out, 8, "?");
     else
-        snprintf(out, 8, "%c%d", 'a' + r % g.s.map.w, r / g.s.map.w + 1);
+        map_region_name(&g.s.map, r, out);
 }
 
 Rectangle rect_inset(Rectangle r, float d) { return (Rectangle){r.x + d, r.y + d, r.width - 2 * d, r.height - 2 * d}; }
@@ -76,37 +80,125 @@ void layout_compute(void)
     float mapsize = fminf(avail_h, W - side_min - 3 * pad);
     if (mapsize < FS(300))
         mapsize = FS(300);
-    int cells = g.s.map.w > g.s.map.h ? g.s.map.w : g.s.map.h;
-    if (cells <= 0)
-        cells = 7;
-    float label = FS(20);
-    g.cell = floorf((mapsize - label) / (float)cells);
-    float mw = g.cell * (float)(g.s.map.w > 0 ? g.s.map.w : 7), mh = g.cell * (float)(g.s.map.h > 0 ? g.s.map.h : 7);
-    g.map = (Rectangle){pad + label, top + label + (avail_h - mh - label) / 2, mw, mh};
-    float sx = g.map.x + mw + pad * 1.5f;
+    if (g.s.map.graph || g.s.map.w <= 0) {
+        g.cell = floorf(mapsize / 7.0f);
+        g.map = (Rectangle){pad, top + (avail_h - mapsize) / 2, mapsize, mapsize};
+    } else {
+        int cells = g.s.map.w > g.s.map.h ? g.s.map.w : g.s.map.h;
+        float label = FS(20);
+        g.cell = floorf((mapsize - label) / (float)cells);
+        float mw = g.cell * (float)g.s.map.w, mh = g.cell * (float)g.s.map.h;
+        g.map = (Rectangle){pad + label, top + label + (avail_h - mh - label) / 2, mw, mh};
+    }
+    float sx = g.map.x + g.map.width + pad * 1.5f;
     float sw = W - sx - pad;
     float log_h = fmaxf(FS(150), avail_h * 0.30f);
     g.side = (Rectangle){sx, top, sw, avail_h - log_h - pad * 0.6f};
     g.log = (Rectangle){sx, g.side.y + g.side.height + pad * 0.6f, sw, log_h};
 }
 
+static Texture2D sand_tex;
+
+void draw_init(void)
+{
+    const int S = 256;
+    Image img = GenImageColor(S, S, BLANK);
+    uint32_t rng = 0x5A4F4E47u; /* fixed seed for deterministic grain */
+    for (int y = 0; y < S; y++) {
+        for (int x = 0; x < S; x++) {
+            rng = rng * 1664525u + 1013904223u;
+            int n = (int)((rng >> 24) & 0xFF);
+            /* subtle horizontal + vertical woven paper/sand fibres */
+            int weave = ((x * 7 + y * 3) % 19 == 0 || (y * 11 + x * 2) % 23 == 0) ? 14 : 0;
+            int lum = 115 + (n - 128) / 3 + weave;
+            if (lum < 60)
+                lum = 60;
+            if (lum > 185)
+                lum = 185;
+            unsigned char r = (unsigned char)lum;
+            unsigned char g_c = (unsigned char)(lum * 86 / 100);
+            unsigned char b = (unsigned char)(lum * 64 / 100);
+            unsigned char a = (unsigned char)(28 + (n % 26));
+            ImageDrawPixel(&img, x, y, (Color){r, g_c, b, a});
+        }
+    }
+    sand_tex = LoadTextureFromImage(img);
+    UnloadImage(img);
+    if (sand_tex.id != 0)
+        SetTextureWrap(sand_tex, TEXTURE_WRAP_REPEAT);
+}
+
+void draw_free(void)
+{
+    if (sand_tex.id != 0) {
+        UnloadTexture(sand_tex);
+        sand_tex.id = 0;
+    }
+}
+
+void draw_sand_texture(Rectangle r, float alpha)
+{
+    if (sand_tex.id == 0 || r.width <= 0 || r.height <= 0)
+        return;
+    Rectangle src = {0, 0, r.width, r.height};
+    DrawTexturePro(sand_tex, src, r, (Vector2){0, 0}, 0.0f, Fade(WHITE, alpha));
+}
+
+void draw_ornate_frame(Rectangle r, Color outer, Color inner)
+{
+    float round = FS(10) / fminf(r.width, r.height) * 2;
+    if (round > 0.25f)
+        round = 0.25f;
+    DrawRectangleRoundedLinesEx(r, round, 8, 1.2f, outer);
+    Rectangle in = rect_inset(r, FS(4));
+    if (in.width > FS(20) && in.height > FS(20)) {
+        float round_in = FS(8) / fminf(in.width, in.height) * 2;
+        if (round_in > 0.25f)
+            round_in = 0.25f;
+        DrawRectangleRoundedLinesEx(in, round_in, 8, 1.0f, inner);
+    }
+    /* four gilded L-shaped corner brackets + tiny diamond accents */
+    float arm = FS(14), off = FS(2.5f);
+    Color corner = Fade(C_GOLD, 0.65f);
+    Vector2 pts[4][3] = {
+        {{r.x + off, r.y + off + arm}, {r.x + off, r.y + off}, {r.x + off + arm, r.y + off}},
+        {{r.x + r.width - off - arm, r.y + off}, {r.x + r.width - off, r.y + off}, {r.x + r.width - off, r.y + off + arm}},
+        {{r.x + off, r.y + r.height - off - arm},
+         {r.x + off, r.y + r.height - off},
+         {r.x + off + arm, r.y + r.height - off}},
+        {{r.x + r.width - off - arm, r.y + r.height - off},
+         {r.x + r.width - off, r.y + r.height - off},
+         {r.x + r.width - off, r.y + r.height - off - arm}},
+    };
+    for (int i = 0; i < 4; i++) {
+        DrawLineEx(pts[i][0], pts[i][1], FS(1.8f), corner);
+        DrawLineEx(pts[i][1], pts[i][2], FS(1.8f), corner);
+        DrawPoly(pts[i][1], 4, FS(2.5f), 0.0f, corner);
+    }
+}
+
 void draw_background(void)
 {
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
     DrawRectangleGradientV(0, 0, (int)W, (int)H, C_BG2, C_BG);
-    /* a slow drifting grid, like a war-room table */
-    float step = FS(48), off = fmodf((float)g.now * FS(4), step);
-    Color line = {255, 255, 255, 7};
-    for (float x = -step + off; x < W; x += step)
-        DrawLineV((Vector2){x, 0}, (Vector2){x, H}, line);
-    for (float y = -step + off; y < H; y += step)
-        DrawLineV((Vector2){0, y}, (Vector2){W, y}, line);
+    draw_sand_texture((Rectangle){0, 0, W, H}, 0.28f);
+    /* subtle vignette around screen edges */
+    float vw = W * 0.14f, vh = H * 0.14f;
+    DrawRectangleGradientH(0, 0, (int)vw, (int)H, Fade(BLACK, 0.35f), Fade(BLACK, 0));
+    DrawRectangleGradientH((int)(W - vw), 0, (int)vw, (int)H, Fade(BLACK, 0), Fade(BLACK, 0.35f));
+    DrawRectangleGradientV(0, (int)(H - vh), (int)W, (int)vh, Fade(BLACK, 0), Fade(BLACK, 0.32f));
 }
 
 void panel(Rectangle r, Color fill)
 {
-    DrawRectangleRounded(r, FS(10) / fminf(r.width, r.height) * 2, 8, fill);
-    DrawRectangleRoundedLinesEx(r, FS(10) / fminf(r.width, r.height) * 2, 8, 1.0f, Fade(C_EDGE, 0.8f));
+    float round = FS(10) / fminf(r.width, r.height) * 2;
+    if (round > 0.25f)
+        round = 0.25f;
+    DrawRectangleRounded(r, round, 8, fill);
+    DrawRectangleRoundedLinesEx(r, round, 8, 1.0f, Fade(C_EDGE, 0.85f));
+    Rectangle in = rect_inset(r, FS(2));
+    if (in.width > FS(12) && in.height > FS(12))
+        DrawRectangleRoundedLinesEx(in, round, 8, 1.0f, Fade(C_GOLD, 0.10f));
 }
 
 bool mouse_in(Rectangle r) { return CheckCollisionPointRec(GetMousePosition(), r); }
@@ -156,8 +248,8 @@ void widgets_frame_end(void)
             r.x = m.x - r.width - FS(8);
         if (r.y + r.height > GetScreenHeight())
             r.y = m.y - r.height - FS(8);
-        DrawRectangleRounded(r, 0.2f, 6, (Color){10, 13, 20, 235});
-        DrawRectangleRoundedLinesEx(r, 0.2f, 6, 1, C_EDGE);
+        DrawRectangleRounded(r, 0.2f, 6, C_INK);
+        DrawRectangleRoundedLinesEx(r, 0.2f, 6, 1, C_BRONZE);
         text_wrap(tip, r.x + FS(8), r.y + FS(6), FS(14), maxw, C_TEXT, true);
         tip[0] = '\0';
     }

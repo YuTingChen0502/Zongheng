@@ -37,7 +37,7 @@ bool queue_move(int from, int count, int dest)
 
 void region_name(int r, char out[8])
 {
-    snprintf(out, 8, "%c%d", 'a' + r % G.map.w, r / G.map.w + 1);
+    map_region_name(&G.map, r, out);
 }
 
 /* Turn this tick's events into log lines, keeping only what this player may know (R6.2).
@@ -64,34 +64,20 @@ static void log_events(const Events *ev, const View *before, const View *after)
             else
                 snprintf(line, sizeof line, "交火 %s：同歸於盡", rn);
             break;
-        case EV_STANDOFF:
-            if (seen)
-                snprintf(line, sizeof line, "%s 對峙中", rn);
-            break;
         case EV_CAPTURE: /* territory ownership is public */
             tone = e->a == G.me ? TONE_GOOD : TONE_PLAIN;
-            snprintf(line, sizeof line, "%c 佔領地盤 %s", who, rn);
+            if (e->a == G.me && e->value == 1)
+                snprintf(line, sizeof line, "你佔領了城池 %s（獲得 1 張情報卡）", rn);
+            else
+                snprintf(line, sizeof line, "%c 佔領了城池 %s", who, rn);
             break;
-        case EV_ALERT:
-            if (e->a == G.me) {
-                tone = TONE_ALERT;
-                snprintf(line, sizeof line, "告急！你的地盤 %s 正被佔領", rn);
-            }
-            break;
-        case EV_OBJECT_SPAWN:
-            snprintf(line, sizeof line, "%s 出現%s", rn, e->value == OBJ_RECRUIT ? "人手" : "檔案");
-            break;
-        case EV_OBJECT_TAKEN: /* that it was taken is public; by whom is not */
-            if (e->a == G.me) {
-                tone = TONE_GOOD;
-                snprintf(line, sizeof line, e->value == OBJ_RECRUIT ? "你在 %s 招到人手" : "你在 %s 拿到檔案", rn);
-            } else {
-                snprintf(line, sizeof line, "%s 的%s被取走", rn, e->value == OBJ_RECRUIT ? "人手" : "檔案");
-            }
+        case EV_ELIMINATED:
+            tone = TONE_BAD;
+            snprintf(line, sizeof line, "%c 全軍覆沒，已淘汰轉為觀戰", who);
             break;
         case EV_REFILL:
             if (e->a == G.me)
-                snprintf(line, sizeof line, "補人 +1（%s）", rn);
+                snprintf(line, sizeof line, "城池產兵 +1（%s）", rn);
             break;
         case EV_ENDGAME:
             tone = TONE_BAD;
@@ -138,6 +124,15 @@ static void log_events(const Events *ev, const View *before, const View *after)
             break;
         case EV_CARD_USED: /* R6.2: public, kind hidden */
             snprintf(line, sizeof line, "%c 用了一張情報卡", who);
+            break;
+        case EV_HQ_BLOCKED: /* R2.10: the marcher and the HQ's owner hear of it */
+            if (e->a == G.me) {
+                tone = TONE_ALERT;
+                snprintf(line, sizeof line, "%c 的主城還在開局保護中，人馬退回出發地", 'A' + e->b);
+            } else if (e->b == G.me) {
+                tone = TONE_GOOD;
+                snprintf(line, sizeof line, "%c 的人馬被你主城的開局保護擋回", who);
+            }
             break;
         case EV_REVEAL_FAIL:
             if (e->a == G.me) {
@@ -355,6 +350,11 @@ void *tick_main(void *arg)
         if (!G.quiet && !G.ui && (t + 1) % TICKS_PER_SEC == 0)
             say("tick %d/%d | fp %016llx | score %lld.%02lld | units %d", t + 1, end, (unsigned long long)fp,
                 (long long)(my_score / CENTI), (long long)(my_score % CENTI), my_units);
+        pthread_mutex_lock(&G.mx);
+        bool over = engine_match_over(&G.world, &G.params);
+        pthread_mutex_unlock(&G.mx);
+        if (over)
+            break;
     }
 
     int len = proto_encode_tick_fp(buf, sizeof buf, (uint32_t)G.cur_tick, fp);

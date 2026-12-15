@@ -1,7 +1,7 @@
 #!/bin/sh
 # llm_call.sh SYSTEM_FILE < PROMPT: ask Claude for one round of moves for the LLM player
 # (src/client/llm.c) and print them one action per line (move/allow/revoke/call/hangup/say/
-# join/defect/fire/note), or "error ..." on failure. Needs curl and jq.
+# join/defect/note), or "error ..." on failure. Needs curl and jq.
 #
 # Credentials: ANTHROPIC_API_KEY, or a Claude Console sign-in from `ant auth login`.
 # ZH_LLM_MODEL (default claude-opus-5-5) and ZH_LLM_EFFORT (default low) tune the call.
@@ -29,7 +29,7 @@ fi
 # Every field required and no extra ones: structured outputs then guarantees the shape.
 schema='{
   "type": "object", "additionalProperties": false,
-  "required": ["note", "moves", "allow", "revoke", "call", "hangup", "say", "join", "defect", "fire"],
+  "required": ["note", "moves", "allow", "revoke", "call", "hangup", "say", "join", "defect"],
   "properties": {
     "note":   {"type": "string", "description": "one sentence: your plan"},
     "moves":  {"type": "array", "items": {"type": "object", "additionalProperties": false,
@@ -41,8 +41,7 @@ schema='{
     "hangup": {"type": "boolean"},
     "say":    {"type": "string", "description": "message on your current secret line, or empty"},
     "join":   {"type": "array", "items": {"type": "string"}, "description": "regions where you join the strongest other side"},
-    "defect": {"type": "boolean"},
-    "fire":   {"type": "array", "items": {"type": "string"}, "description": "regions in a standoff to open fire in"}
+    "defect": {"type": "boolean"}
   }
 }'
 
@@ -79,5 +78,4 @@ jq -r '[.content[] | select(.type == "text") | .text] | join("")' "$tmp/resp" | 
     (if .hangup then "hangup" else empty end),
     (if .say != "" then "say \(.say | gsub("\n"; " "))" else empty end),
     (.join[] | "join \(.)"),
-    (if .defect then "defect" else empty end),
-    (.fire[] | "fire \(.)")' 2>/dev/null || { echo "error the answer was not the expected JSON"; exit 4; }
+    (if .defect then "defect" else empty end)' 2>/dev/null || { echo "error the answer was not the expected JSON"; exit 4; }

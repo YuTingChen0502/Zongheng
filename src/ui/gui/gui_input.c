@@ -25,8 +25,11 @@ void flash(const char *msg)
 
 void input_reset(void)
 {
-    g.cur = g.src = -1;
+    g.cur = g.src = g.drag_src = -1;
     g.count = 0;
+    g.dragging = false;
+    if (g.send_pct != 50 && g.send_pct != 100)
+        g.send_pct = 50;
     g.mode = MODE_MAP;
     g.modal = MODAL_NONE;
     g.draft_len = 0;
@@ -49,19 +52,6 @@ void act_join(int r)
     } else {
         flash("已送出聯手");
     }
-}
-
-void act_fire(int r)
-{
-    if (!playing() || r < 0)
-        return;
-    if (g.s.world.region[r].standoff_since < 0) {
-        flash("這格沒有對峙，不能交火");
-        sfx_play(SFX_ERROR);
-        return;
-    }
-    ui_queue_fire(r);
-    flash("開火！");
 }
 
 void act_watch(int r)
@@ -150,6 +140,18 @@ static void pick_player(int k)
     g.modal = MODAL_NONE;
 }
 
+static int default_send_count(int src)
+{
+    int have = g.s.world.region[src].units[g.s.me];
+    if (have <= 0)
+        return 0;
+    if (g.count > 0 && g.count < have)
+        return g.count;
+    if (g.send_pct == 50 && have > 1)
+        return (have + 1) / 2;
+    return have;
+}
+
 /* select / send, exactly like Enter in ui_curses.c */
 static void select_or_send(int r)
 {
@@ -166,8 +168,7 @@ static void select_or_send(int r)
         g.src = -1;
         g.count = 0;
     } else if (map_adjacent(&g.s.map, g.src, r)) {
-        int have = g.s.world.region[g.src].units[me];
-        int n = g.count > 0 && g.count < have ? g.count : have;
+        int n = default_send_count(g.src);
         if (n > 0 && ui_queue_move(g.src, n, r))
             sfx_play(SFX_SEND);
         g.src = -1;
@@ -177,7 +178,7 @@ static void select_or_send(int r)
         g.count = 0;
         sfx_play(SFX_SELECT);
     } else {
-        flash("只能派到相鄰的格子");
+        flash("只能派到相鄰的城池");
         sfx_play(SFX_ERROR);
     }
 }
@@ -257,11 +258,35 @@ static int letter(int ch)
 
 static void move_cursor(int dx, int dy)
 {
-    int w = g.s.map.w, h = g.s.map.h;
-    if (w <= 0)
+    if (g.s.map.n <= 0)
         return;
-    if (g.cur < 0)
+    if (g.cur < 0 || g.cur >= g.s.map.n) {
         g.cur = g.s.map.hq[g.s.me];
+        return;
+    }
+    if (g.s.map.graph || g.s.map.w <= 0) {
+        float x0 = g.s.map.x[g.cur], y0 = g.s.map.y[g.cur];
+        int best = -1;
+        float best_score = 1e9f;
+        for (int r = 0; r < g.s.map.n; r++) {
+            if (r == g.cur)
+                continue;
+            float vx = g.s.map.x[r] - x0, vy = g.s.map.y[r] - y0;
+            float dot = vx * (float)dx + vy * (float)dy;
+            if (dot <= 0.01f)
+                continue;
+            float dist = vx * vx + vy * vy;
+            float score = dist / dot;
+            if (score < best_score) {
+                best_score = score;
+                best = r;
+            }
+        }
+        if (best >= 0)
+            g.cur = best;
+        return;
+    }
+    int w = g.s.map.w, h = g.s.map.h;
     int cx = g.cur % w + dx, cy = g.cur / w + dy;
     if (cx >= 0 && cx < w && cy >= 0 && cy < h)
         g.cur = cy * w + cx;
@@ -275,7 +300,6 @@ static void map_key(int ch)
     case 'k': move_cursor(0, -1); break;
     case 'j': move_cursor(0, 1); break;
     case 'x': g.src = -1; g.count = 0; break;
-    case 'f': act_fire(g.cur); break;
     case 'a': act_join(g.cur); break;
     case 'd': act_defect(); break;
     case 'p': act_mode(MODE_ALLOW); break;
@@ -283,6 +307,11 @@ static void map_key(int ch)
     case 'e': act_mode(MODE_TAP1); break;
     case 'w': act_watch(g.cur); break;
     case 'm': act_compose(); break;
+    case '/':
+    case '%':
+        g.send_pct = g.send_pct == 50 ? 100 : 50;
+        flash(g.send_pct == 50 ? "預設派兵：50%" : "預設派兵：100%");
+        break;
     case 'v':
         if (!ui_voice())
             flash("語音要先開密線（C），而且電腦要裝 sox");
@@ -386,19 +415,52 @@ void input_keys(void)
 
 void input_board(void)
 {
-    if (!ui_live() || g.mouse_taken || g.s.phase != 4)
+    if (!ui_live() || g.mouse_taken || g.s.phase != 4) {
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            g.drag_src = -1;
+            g.dragging = false;
+        }
         return;
+    }
     int r = g.hover;
-    if (r < 0)
-        return;
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && r >= 0) {
         if (g.s.replay) {
             g.cur = r;
             return;
         }
         g.cur = r;
-        select_or_send(r);
-    } else if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && !g.s.replay) {
+        if (g.s.world.region[r].units[g.s.me] > 0 && !(g.src >= 0 && map_adjacent(&g.s.map, g.src, r))) {
+            g.drag_src = r;
+            g.drag_start = GetMousePosition();
+            g.dragging = false;
+        } else {
+            g.drag_src = -1;
+            g.dragging = false;
+            select_or_send(r);
+        }
+    }
+    if (g.drag_src >= 0 && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+        Vector2 mp = GetMousePosition();
+        float dx = mp.x - g.drag_start.x, dy = mp.y - g.drag_start.y;
+        if (dx * dx + dy * dy > FS(12) * FS(12))
+            g.dragging = true;
+    }
+    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+        if (g.dragging && g.drag_src >= 0 && playing()) {
+            if (r >= 0 && map_adjacent(&g.s.map, g.drag_src, r)) {
+                int n = default_send_count(g.drag_src);
+                if (n > 0 && ui_queue_move(g.drag_src, n, r))
+                    sfx_play(SFX_SEND);
+                g.src = -1;
+                g.count = 0;
+            }
+        } else if (g.drag_src >= 0 && !g.dragging) {
+            select_or_send(g.drag_src);
+        }
+        g.drag_src = -1;
+        g.dragging = false;
+    }
+    if (r >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && !g.s.replay) {
         g.cur = r;
         g.menu_region = r;
         g.menu_pos = GetMousePosition();
@@ -408,7 +470,7 @@ void input_board(void)
     float wheel = GetMouseWheelMove();
     if (wheel != 0 && g.src >= 0) {
         int have = g.s.world.region[g.src].units[g.s.me];
-        int n = g.count > 0 && g.count < have ? g.count : have;
+        int n = default_send_count(g.src);
         n += wheel > 0 ? 1 : -1;
         if (n < 1)
             n = 1;
@@ -439,7 +501,7 @@ static void count_chooser(void)
         r.x = g.map.x;
     if (r.x + w > g.map.x + g.map.width)
         r.x = g.map.x + g.map.width - w;
-    DrawRectangleRounded(r, 0.4f, 8, (Color){10, 13, 20, 235});
+    DrawRectangleRounded(r, 0.4f, 8, C_INK);
     DrawRectangleRoundedLinesEx(r, 0.4f, 8, 1, player_color(g.s.me));
     if (mouse_in(r) && ui_live())
         g.mouse_taken = true;
@@ -463,7 +525,7 @@ static void compose_box(void)
         return;
     int peer = g.s.world.line[g.s.me];
     Rectangle r = {g.map.x, g.map.y + g.map.height - FS(96), g.map.width, FS(92)};
-    DrawRectangleRounded(r, 0.15f, 8, (Color){18, 12, 26, 245});
+    DrawRectangleRounded(r, 0.15f, 8, (Color){24, 15, 22, 245});
     DrawRectangleRoundedLinesEx(r, 0.15f, 8, FS(1.5f), C_MAGENTA);
     if (mouse_in(r) && ui_live())
         g.mouse_taken = true;
@@ -521,7 +583,7 @@ static void prompt_line(void)
     float a = (float)fmin(1.0, (flash_until - g.now) * 2);
     Vector2 m = text_size(msg, FS(16));
     Rectangle r = {g.map.x + g.map.width / 2 - m.x / 2 - FS(16), g.map.y + g.map.height - FS(44), m.x + FS(32), FS(34)};
-    DrawRectangleRounded(r, 0.5f, 8, Fade((Color){10, 13, 20, 255}, 0.88f * a));
+    DrawRectangleRounded(r, 0.5f, 8, Fade(C_INK, 0.90f * a));
     DrawRectangleRoundedLinesEx(r, 0.5f, 8, 1, Fade(c, a));
     text_center(msg, r, FS(16), Fade(c, a));
 }
@@ -552,7 +614,6 @@ static void context_menu(void)
     int me = g.s.me;
     bool own = gr->units[me] > 0;
     bool can_send = g.src >= 0 && g.src != r && map_adjacent(&g.s.map, g.src, r);
-    bool standoff = gr->standoff_since >= 0;
     bool have_watch = false;
     for (int i = 0; i < g.s.nhand; i++)
         have_watch = have_watch || g.s.hand[i] == CARD_WATCH;
@@ -560,34 +621,32 @@ static void context_menu(void)
         const char *label;
         bool on;
     } items[] = {
-        {can_send ? "派兵到這裡" : own ? "選取這格的人馬" : "（這格沒有你的人馬）", can_send || own},
-        {"交火（對峙中）", standoff},
-        {"聯手：加入這格最強的一方", true},
+        {can_send ? "派兵到這座城" : own ? "選取這座城的人馬" : "（這座城沒有你的人馬）", can_send || own},
+        {"聯手：加入這座城最強的一方", true},
         {"用監視卡看這一帶", have_watch},
         {"取消", true},
     };
     int n = (int)(sizeof items / sizeof items[0]);
     char rn[8], title[32];
     gui_region_name(r, rn);
-    snprintf(title, sizeof title, "區域 %s", rn);
+    snprintf(title, sizeof title, "城池 %s", rn);
     float w = FS(250), ih = FS(32), h = FS(34) + ih * (float)n;
     Rectangle box = {g.menu_pos.x, g.menu_pos.y, w, h};
     if (box.x + w > GetScreenWidth())
         box.x = (float)GetScreenWidth() - w - FS(4);
     if (box.y + h > GetScreenHeight())
         box.y = (float)GetScreenHeight() - h - FS(4);
-    DrawRectangleRounded(box, 0.08f, 8, (Color){14, 18, 28, 248});
-    DrawRectangleRoundedLinesEx(box, 0.08f, 8, 1, C_EDGE);
+    DrawRectangleRounded(box, 0.08f, 8, C_INK);
+    DrawRectangleRoundedLinesEx(box, 0.08f, 8, 1, C_BRONZE);
     text(title, box.x + FS(12), box.y + FS(8), FS(14), C_DIM);
     for (int i = 0; i < n; i++) {
         Rectangle it = {box.x + FS(6), box.y + FS(30) + ih * (float)i, w - FS(12), ih - FS(4)};
-        if (button_colored(it, items[i].label, i == 1 ? C_RED : i == 3 ? C_GOLD : C_BLUE, items[i].on)) {
+        if (button_colored(it, items[i].label, i == 2 ? C_GOLD : C_BLUE, items[i].on)) {
             g.modal = MODAL_NONE;
             switch (i) {
             case 0: select_or_send(r); break;
-            case 1: act_fire(r); break;
-            case 2: act_join(r); break;
-            case 3: act_watch(r); break;
+            case 1: act_join(r); break;
+            case 2: act_watch(r); break;
             default: break;
             }
             return;
@@ -628,8 +687,8 @@ static void picker(void)
     int rows = (g.s.n + cols - 1) / cols;
     float pw = (float)cols * (bw + gap) + gap + FS(20), ph = FS(110) + (float)rows * (bh + gap);
     Rectangle box = {W / 2 - pw / 2, H / 2 - ph / 2, pw, ph};
-    DrawRectangleRounded(box, 0.08f, 8, (Color){18, 23, 35, 252});
-    DrawRectangleRoundedLinesEx(box, 0.08f, 8, 1, C_EDGE);
+    DrawRectangleRounded(box, 0.08f, 8, C_PANEL);
+    DrawRectangleRoundedLinesEx(box, 0.08f, 8, 1, C_BRONZE);
     text(title, box.x + FS(20), box.y + FS(16), FS(20), C_TEXT);
     text(hint, box.x + FS(20), box.y + FS(44), FS(13), C_DIM);
     for (int k = 0; k < g.s.n; k++) {
@@ -661,7 +720,7 @@ static void quit_confirm(void)
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
     DrawRectangle(0, 0, (int)W, (int)H, Fade(BLACK, 0.5f));
     Rectangle box = {W / 2 - FS(220), H / 2 - FS(90), FS(440), FS(180)};
-    DrawRectangleRounded(box, 0.1f, 8, (Color){18, 23, 35, 252});
+    DrawRectangleRounded(box, 0.1f, 8, C_PANEL);
     DrawRectangleRoundedLinesEx(box, 0.1f, 8, 1, C_RED);
     text("離開這一局？", box.x + FS(24), box.y + FS(20), FS(22), C_TEXT);
     text_wrap("離開後你算離線：人馬原地不動、行軍退回出發地（R7.4），其他人照常繼續。", box.x + FS(24),

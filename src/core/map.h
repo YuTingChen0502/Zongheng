@@ -6,6 +6,7 @@
 #ifndef ZH_MAP_H
 #define ZH_MAP_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -14,26 +15,30 @@
 #define MAX_ADJ 8 /* neighbours per region: 4 from the grid + room for extra edges */
 
 enum RegionType {
-    REGION_GENERAL = 0, /* 一般區域: objects spawn here */
-    REGION_NEUTRAL = 1, /* 中立地盤 */
-    REGION_HQ = 2,      /* 總部 */
+    REGION_GENERAL = 0, /* legacy grid general region */
+    REGION_NEUTRAL = 1, /* 中立城池 */
+    REGION_HQ = 2,      /* 玩家主城 */
 };
 
 typedef struct {
     int w, h, n;
     int players;
+    bool graph;             /* true for node+edge castle graph maps */
     uint8_t type[MAX_R];
-    int8_t hq_of[MAX_R];  /* original owner of an HQ, else -1 */
-    uint8_t hq[MAX_P];    /* region id of each player's HQ */
+    int8_t hq_of[MAX_R];    /* original owner of an HQ, else -1 */
+    uint8_t hq[MAX_P];      /* region id of each player's HQ */
+    float x[MAX_R], y[MAX_R]; /* normalized 0..1 coordinates */
+    char label[MAX_R][8];   /* short display name */
     uint8_t adj[MAX_R][MAX_ADJ];
     uint8_t nadj[MAX_R];
 } Map;
 
-/* Parse a grid from text. Returns 0, or -1 with a message in err. */
+/* Parse a grid or node+edge graph from text. Returns 0, or -1 with a message in err. */
 int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errlen);
 int map_load_grid(Map *m, const char *path, int players, char *err, size_t errlen);
 int map_adjacent(const Map *m, int a, int b);
 /* Link a and b both ways. Returns 0, or -1 if an id is out of range, a == b, or a region is full. */
 int map_add_edge(Map *m, int a, int b);
+void map_region_name(const Map *m, int r, char out[8]);
 
 #endif

@@ -1,35 +1,226 @@
 highlights:
-  tick    97  fight in f5, winner F
-  tick    98  fight in a5, winner -
-  tick   126  fight in a3, winner A
-  tick   134  A joins D in e1
-  tick   194  fight in a4, winner -
-  tick   203  fight in e1, winner D
-  tick   228  fight in a4, winner -
-  tick   250  fight in a4, winner -
-  tick   306  fight in a5, winner -
-  tick   317  fight in e2, winner -
-  tick   321  fight in d1, winner F
-  tick   444  fight in b1, winner -
-  tick   508  fight in a2, winner A
-  tick   643  fight in a3, winner D
-  tick   748  fight in a4, winner -
+  tick    21  fight in N5, winner F
+  tick    23  fight in N4, winner D
+  tick    24  fight in N3, winner C
+  tick    24  fight in N4, winner E
+  tick    26  fight in N1, winner B
+  tick    28  C joins B in B
+  tick    28  F turned back from A's protected HQ
+  tick    28  fight in N6, winner A
+  tick    37  F joins E in E
+  tick    44  fight in N4, winner -
+  tick    45  fight in N3, winner E
+  tick    50  D joins C in C
+  tick    52  B turned back from A's protected HQ
+  tick    52  fight in N2, winner -
+  tick    54  F joins A in N6
+  tick    71  B joins C in C
+  tick    72  E joins C in C
+  tick    72  fight in N4, winner E
+  tick    74  fight in N2, winner C
+  tick    74  fight in N3, winner D
+  tick    80  fight in N1, winner -
+  tick    95  fight in N4, winner -
+  tick    96  fight in N4, winner A
+  tick    96  fight in N5, winner A
+  tick   102  fight in N1, winner E
+  tick   103  fight in N5, winner F
+  tick   105  D turned back from C's protected HQ
+  tick   105  fight in N1, winner -
+  tick   105  fight in N6, winner -
+  tick   112  fight in N2, winner D
+  tick   116  fight in N2, winner C
+  tick   116  fight in N6, winner C
+  tick   118  fight in N1, winner A
+  tick   122  fight in N4, winner -
+  tick   123  fight in N6, winner C
+  tick   129  E joins D in D
+  tick   129  F joins C in N6
+  tick   129  fight in N1, winner -
+  tick   129  fight in N2, winner F
+  tick   129  fight in N4, winner -
+  tick   129  fight in N6, winner C
+  tick   134  C turned back from D's protected HQ
+  tick   134  C turned back from D's protected HQ
+  tick   134  fight in N3, winner -
+  tick   141  fight in N6, winner A
+  tick   147  C joins B in B
+  tick   148  F turned back from E's protected HQ
+  tick   148  F joins B in B
+  tick   148  fight in N4, winner -
+  tick   150  A turned back from B's protected HQ
+  tick   163  A turned back from B's protected HQ
+  tick   163  A turned back from B's protected HQ
+  tick   163  A turned back from C's protected HQ
+  tick   163  fight in N1, winner -
+  tick   163  fight in N3, winner -
+  tick   163  fight in N5, winner A
+  tick   168  fight in N2, winner A
+  tick   169  fight in N6, winner -
+  tick   170  fight in N2, winner -
+  tick   170  fight in N5, winner A
+  tick   176  F joins E in E
+  tick   176  fight in N2, winner D
+  tick   178  A turned back from F's protected HQ
+  tick   178  A turned back from F's protected HQ
+  tick   178  fight in N3, winner D
+  tick   182  fight in N3, winner -
+  tick   183  fight in N6, winner -
+  tick   187  fight in N2, winner B
+  tick   194  A joins E in N1
+  tick   194  fight in N3, winner -
+  tick   195  fight in N6, winner E
+  tick   196  A turned back from E's protected HQ
+  tick   196  fight in N5, winner E
+  tick   216  fight in N3, winner F
+  tick   223  fight in N3, winner A
+  tick   223  fight in N6, winner -
+  tick   226  E defects in N2
+  tick   226  E defects in N2
+  tick   226  E defects in N3
+  tick   226  fight in N2, winner E
+  tick   226  fight in N3, winner A
+  tick   226  fight in N3, winner E
+  tick   230  C joins E in N2
+  tick   230  C turned back from B's protected HQ
+  tick   237  D joins E in E
+  tick   240  fight in D, winner -
+  tick   242  fight in C, winner B
+  tick   243  E joins D in N4
+  tick   247  A joins F in F
+  tick   248  fight in B, winner E
+  tick   256  fight in C, winner -
+  tick   256  fight in N1, winner D
+  tick   256  fight in N6, winner D
+  tick   257  fight in N1, winner -
+  tick   259  fight in E, winner -
+  tick   259  fight in F, winner -
+  tick   259  fight in N3, winner -
+  tick   260  fight in N2, winner B
+  tick   263  fight in B, winner E
+  tick   266  fight in B, winner E
+  tick   276  fight in N1, winner -
+  tick   277  fight in C, winner C
+  tick   288  fight in N6, winner F
+  tick   290  B joins E in B
+  tick   295  F joins E in B
+  tick   300  fight in N1, winner E
+  tick   301  fight in C, winner D
+  tick   301  fight in E, winner -
+  tick   311  fight in B, winner -
+  tick   312  fight in C, winner D
+  tick   313  fight in E, winner -
+  tick   317  fight in A, winner -
+  tick   321  fight in N6, winner -
+  tick   329  E defects in N6
+  tick   329  E defects in N6
+  tick   329  fight in N6, winner E
+  tick   329  C eliminated
+  tick   332  E defects in N2
+  tick   332  fight in N2, winner E
+  tick   334  E defects in N6
+  tick   334  E defects in N6
+  tick   334  fight in N6, winner E
+  tick   334  F eliminated
+  tick   339  fight in C, winner B
+  tick   344  fight in N2, winner -
+  tick   348  fight in N1, winner E
+  tick   352  fight in N6, winner D
+  tick   353  fight in N3, winner E
+  tick   362  fight in N6, winner -
+  tick   365  fight in A, winner -
+  tick   365  fight in N3, winner E
+  tick   371  fight in N5, winner -
+  tick   374  fight in C, winner E
+  tick   374  fight in N4, winner E
+  tick   387  E joins D in N6
+  tick   387  fight in A, winner E
+  tick   387  fight in N1, winner -
+  tick   391  fight in B, winner -
+  tick   393  fight in D, winner E
+  tick   397  fight in E, winner -
+  tick   397  fight in F, winner D
+  tick   397  fight in N2, winner -
+  tick   397  fight in N4, winner D
+  tick   400  fight in B, winner -
+  tick   400  B eliminated
+  tick   407  fight in N4, winner D
+  tick   407  A eliminated
   tick   840  endgame: points doubled
-  tick   898  A defects in b1
-  tick   898  standoff in b1
-  tick   903  fight in b1, winner D
-  tick   957  fight in c3, winner B
-  tick  1129  fight in d5, winner A
-replay: 6 players, seed 1b5dfc4f6791d5a5, 7194 records, tick 1200/1200, fingerprint e6f37cd2108e7ff9
-  A score 526.12 units 4
-  B score 1762.00 units 6
-  C score 767.00 units 1
-  D score 1806.44 units 2
-  E score 1730.00 units 7
-  F score 652.00 units 1
-  A mission: 結束時身在聯手之中 -> not done
-  B mission: 結束時擁有 4 塊以上地盤 -> DONE
-  C mission: 結束時擁有 4 塊以上地盤 -> not done
-  D mission: 結束時擁有 4 塊以上地盤 -> DONE
-  E mission: 結束時佔有 a5 -> not done
-  F mission: 結束時佔有 f4 -> not done
+  tick   850  E defects in N5
+  tick   850  fight in N5, winner E
+  tick   871  E joins D in F
+  tick   873  fight in N5, winner D
+  tick   888  fight in B, winner E
+  tick   888  fight in N1, winner E
+  tick   888  fight in N3, winner E
+  tick   888  fight in N4, winner E
+  tick   889  D joins E in A
+  tick   910  D defects in F
+  tick   910  D defects in A
+  tick   910  fight in A, winner -
+  tick   910  fight in F, winner E
+  tick   929  D joins E in N3
+  tick   929  fight in F, winner D
+  tick   929  fight in N1, winner D
+  tick   943  fight in N2, winner E
+  tick   943  fight in N5, winner E
+  tick   943  fight in N6, winner E
+  tick   958  D defects in N3
+  tick   958  fight in N3, winner D
+  tick   977  D joins E in N2
+  tick   977  fight in A, winner D
+  tick   977  fight in C, winner D
+  tick   978  E joins D in N3
+  tick   978  fight in F, winner E
+  tick   978  fight in N1, winner E
+  tick   981  D defects in N2
+  tick   981  D defects in N3
+  tick   981  fight in N2, winner D
+  tick   981  fight in N3, winner E
+  tick   986  fight in N4, winner -
+  tick  1002  fight in B, winner D
+  tick  1024  fight in A, winner D
+  tick  1024  fight in C, winner D
+  tick  1024  fight in N6, winner D
+  tick  1030  fight in B, winner E
+  tick  1030  fight in C, winner -
+  tick  1030  fight in F, winner E
+  tick  1030  fight in N1, winner E
+  tick  1035  D joins E in N2
+  tick  1035  fight in D, winner -
+  tick  1043  fight in F, winner D
+  tick  1066  D defects in N2
+  tick  1066  fight in N2, winner D
+  tick  1085  fight in E, winner D
+  tick  1092  D joins E in B
+  tick  1098  fight in A, winner E
+  tick  1098  fight in N2, winner E
+  tick  1103  E defects in B
+  tick  1103  fight in B, winner D
+  tick  1107  fight in D, winner D
+  tick  1107  fight in N2, winner E
+  tick  1136  D joins E in A
+  tick  1136  fight in N2, winner D
+  tick  1136  fight in N3, winner D
+  tick  1136  fight in N5, winner D
+  tick  1140  E defects in A
+  tick  1140  fight in A, winner D
+  tick  1142  fight in B, winner E
+  tick  1142  fight in C, winner E
+  tick  1142  fight in N1, winner E
+  tick  1142  fight in N4, winner E
+  tick  1169  E joins D in N5
+  tick  1169  fight in A, winner E
+  tick  1169  fight in B, winner -
+  tick  1169  fight in C, winner D
+  tick  1169  fight in D, winner E
+  tick  1176  fight in E, winner -
+  tick  1176  fight in N3, winner -
+replay: 6 players, seed 540ef666d039bc36, 7188 records, tick 1200/1200, fingerprint 1cd61187a93c983e
+  A score 364.35 units 0
+  B score 218.13 units 0
+  C score 179.34 units 0
+  D score 2131.79 units 137
+  E score 2806.97 units 156
+  F score 222.86 units 0

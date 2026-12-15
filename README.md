@@ -26,11 +26,11 @@ make gui      # build/zh-gui and build/zh-replay-gui (raylib; `make` builds them
 src/
   core/      rules engine and its pure helpers: no sockets, no clock, no threads
              engine (R1-R7), map, params (seconds -> ticks), rng (splitmix64), sha256, cmdlog,
-             bot_brain (bot decisions), worldio (resync), mission (R1.6)
+             bot_brain (bot decisions), worldio (resync)
   net/       frame (1-byte type + 2-byte length, reassembles partial reads), proto (5.3, 5.9), net (sockets), buf
   server/    zh-server: main (connection thread, 5.10 dispatch), lobby, drop (5.7), rejoin, intel,
-             log_writer (log thread), timer (timer thread), spectate (missions, spectators); shared server.h
-  client/    zh-client / zh-gui: main, net_thread, tick_thread, bot, llm (P2), intel, rejoin, resync, extras (missions, voice),
+             log_writer (log thread), timer (timer thread), spectate (spectators); shared server.h
+  client/    zh-client / zh-gui: main, net_thread, tick_thread, bot, llm (P2), intel, rejoin, resync, extras (voice),
              ui_bridge; shared client.h
   ui/        ui.h (the interface seam), playback (replay core), curses/ (terminal), gui/ (raylib)
 tools/       replay.c (zh-replay, also the spectator), sim.c (zh-sim), llm_call.sh (LLM player), gen_glyphs.sh
@@ -54,9 +54,16 @@ build/zh-server -n 4          # then type `start` to fill empty seats with bots
 build/zh-client --name alice  # in another terminal (80x24 or larger, UTF-8)
 ```
 
-Keys: arrows or `hjkl` move the cursor; `Enter` on your own stack selects it, `Enter` on an
-adjacent cell sends it (type `1`-`9` first to send only that many); `Esc` cancels; `f` fires in a
-standoff; `q` quits. The bottom bar is the network status: tick, who we are waiting for, direct
+The map is a graph of castles joined by roads: everyone starts with one 主城 and there are 5–6
+neutral castles, each held by a neutral garrison. Clear a castle's garrison (or its owner's units)
+and it is yours at once, with an intel card; every castle you own scores each second and grows a
+unit every few seconds. For the first 60 s no one else may enter your 主城 (marches are turned back). A player left with no
+castle and no unit is eliminated and watches the
+rest of the match; the last one standing wins early, otherwise the highest score when time runs out
+(docs/design.md R1–R7).
+
+Keys: arrows or `hjkl` move the cursor; `Enter` on your own castle selects its units, `Enter` on a
+neighbouring castle sends them (type `1`-`9` first to send only that many); `Esc` cancels; `q` quits. The bottom bar is the network status: tick, who we are waiting for, direct
 peer links, the server's delay, the fingerprint check, and the round trip to every other player in
 ms (`B12` = 12 ms to player B, `B-` = no link).
 
@@ -72,7 +79,7 @@ Alliances and secret lines (R4, R6.4):
 |---|---|
 | `p` then a letter | let that player join you (press again to take it back) |
 | `a` | join the strongest other side in the cursor cell; if you are not there yet, march there and you join on arrival |
-| `d` | defect: leave every alliance you are in (your units stay; a standoff starts) |
+| `d` | defect: leave every alliance you are in; your units stay and fight the alliance on the spot, earn no merit, and everyone sees you for a while (R4.7) |
 | `c` then a letter | open a secret line to that player, or hang up if you are already on one with them |
 | `m` | type a line message (`Tab` cycles quick phrases using the cursor cell, `Enter` sends, `Esc` cancels) |
 | `v` | voice line (experimental): turn your microphone on or off while on a line |
@@ -85,14 +92,8 @@ Voice (R6.4, P1, experimental) needs sox (`brew install sox` / `apt install sox`
 the line. Voice is never copied to a tap. `ZH_VOICE_REC` / `ZH_VOICE_PLAY` replace the two commands
 (run by `/bin/sh`; the integration test uses stand-ins).
 
-Secret missions (R1.6, P1): at the start the server tells you, and only you, one mission (side
-panel 任務：…): hold a given territory, finish ahead of a given player, own enough territories, or
-finish inside an alliance. Done at the end = +150 points (short) / +450 (standard) in the final
-ranking only; the in-match score, the spotlight and the fingerprints never include it. At the end
-everyone's mission is revealed and checked against the same final world.
-
-Intel cards (R6.6): hold a stack on a 檔 for a few seconds to draw a card (hand limit 2). The
-server rolls the kind and tells only you; the side panel lists your hand.
+Intel cards (R6.6): every castle you capture gives you a card (hand limit 2). The server rolls the
+kind and tells only you; the side panel lists your hand.
 
 | Key | What |
 |---|---|
@@ -108,7 +109,7 @@ dealt and each watched destination against the march's own commitment.
 ### Graphical client (raylib)
 
 ```sh
-brew install raylib            # macOS; needs raylib 5.5 or newer (on Linux build it from source if the distro is older)
+brew install raylib            # macOS; needs raylib 6.0 or newer (on Linux/WSL build it from source: see below)
 make gui
 build/zh-server -n 4           # then type `start`
 build/zh-gui                   # login form: name and server address
@@ -116,14 +117,33 @@ build/zh-gui --name alice --server 127.0.0.1:7700   # or connect straight away
 build/zh-replay-gui game.zhlog # watch a recorded match in a window
 ```
 
-Everything the terminal keys do works the same (arrows/`hjkl`, `Enter`, `1`-`9`, `Esc`, `f a d p c m w e`, `q`),
+On Ubuntu or Windows (WSL 2 on Windows 11, whose windows open on the desktop), the distro's raylib is
+too old; build 6.2 once (checked on Ubuntu 24.04 and 26.04):
+
+```sh
+sudo apt install -y build-essential cmake git libncurses-dev libx11-dev libxrandr-dev libxinerama-dev \
+  libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev libpulse-dev fonts-noto-cjk
+git clone --depth 1 -b 6.2 https://github.com/raysan5/raylib.git /tmp/raylib && cd /tmp/raylib
+cmake -B build -DBUILD_SHARED_LIBS=ON -DBUILD_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j"$(nproc)" && sudo cmake --install build && sudo ldconfig
+cd - && make gui
+# one line: a server that fills the other seats with bots, and you in a window
+((sleep 3; echo start) | build/zh-server -n 4 >/tmp/server.log 2>&1 &) && build/zh-gui --name me --server 127.0.0.1:7700
+```
+
+Over a LAN from WSL, other machines must reach your client directly: set `networkingMode=mirrored`
+under `[wsl2]` in `%UserProfile%\.wslconfig`, run `wsl --shutdown`, and allow the client through the
+Windows firewall.
+
+Everything the terminal keys do works the same (arrows/`hjkl`, `Enter`, `1`-`9`, `Esc`, `a d p c m w e`, `q`),
 plus the mouse:
 
 | Mouse | What |
 |---|---|
-| left-click your stack, then a neighbour | send it; the `−`/`+`/全部 chooser under the stack or the wheel sets how many |
-| right-click a region | its actions: send, 交火, 聯手, 監視 |
-| side panel buttons | 聯手 / 倒戈 / 允許 / 密線 / 傳話 / 交火 / 監視 / 監聽; player pickers for 允許, 密線, 監聽 |
+| drag from your castle to a neighbour | send units (50% or 100% of them: the 派 button or `/` switches) |
+| left-click your castle, then a neighbour | send it; the `−`/`+`/全部 chooser under the castle or the wheel sets how many |
+| right-click a castle | its actions: send, 聯手, 監視 |
+| side panel buttons | 聯手 / 倒戈 / 允許 / 密線 / 傳話 / 派 50%·100% / 監視 / 監聽; player pickers for 允許, 密線, 監聽 |
 | hand cards | click 監視 to watch the cursor region, 監聽 to choose two players |
 | hover | region details, march destination and arrival time, full log lines |
 
@@ -157,7 +177,7 @@ Changed values show in gold. Buttons: pause, speed, A on autopilot, no fog, rest
 
 Parameter files are `key = value` lines (`#` comments; times in seconds in steps of 0.25, scores in points);
 a file may list only some keys. `params/short.txt` and `params/standard.txt` hold the presets for reference.
-Limits: secret-line messages, intel cards and secret missions need the server, so they do nothing here, and
+Limits: secret-line messages and intel cards need the server, so they do nothing here, and
 `zh-server` does not read parameter files yet (both sides still derive them from the preset).
 
 ### Disconnects (5.7)
@@ -211,10 +231,10 @@ build/zh-server -n 6 --llm-bots 2           # the first 2 bots are played by Cla
 build/zh-client --bot --llm --name claude   # or one LLM player joining by itself
 ```
 
-Every 8 s the player describes what it can see (its own fog-of-war view, scores, its secret
-mission, alliances, recent secret-line messages) and `tools/llm_call.sh` asks Claude (curl + jq,
+Every 8 s the player describes what it can see (its own fog-of-war view, scores, alliances,
+recent secret-line messages) and `tools/llm_call.sh` asks Claude (curl + jq,
 structured output; `ZH_LLM_MODEL` defaults to `claude-opus-5-5`, `ZH_LLM_EFFORT` to `low`) for this
-round's actions: moves, allow/revoke, call/hang up, a line message, join, defect, fire. They go
+round's actions: moves, allow/revoke, call/hang up, a line message, join, defect. They go
 through the same command queue as a human's keys, so it cannot desync anything. If a call fails
 (no credentials, timeout, refusal) the built-in bot plays until the next call works. Each call is
 billed to your Claude account (about 40 calls per player in a 5-minute match).
@@ -231,7 +251,6 @@ A spectator connects to the server, not to the players: the server sends the set
 the command log so far, then every record as it logs it. It never sends commands, so nobody waits
 for it; it runs each tick once every player's input is in, like the players do. Join at any time.
 Space pauses (and catches up again), `v` toggles the fog of one player, Tab picks the player.
-At the end it shows everyone's secret mission.
 
 ## Acceptance demo
 

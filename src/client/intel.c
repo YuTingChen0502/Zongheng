@@ -79,12 +79,12 @@ void apply_watch(View *v, int32_t t)
             v->visible[i] = true;
 }
 
-/* After tick t: claim files we picked up, and hand the server the destination of any of our
- * marches that left a watched region during its window and is still on the way (5.5). */
+/* After tick t: claim cards from castles we just captured, and hand the server the destination
+ * of any of our marches that left a watched region during its window and is still on the way (5.5). */
 void intel_after_step(int32_t t, const Events *ev)
 {
     for (int i = 0; i < ev->n; i++)
-        if (ev->ev[i].type == EV_OBJECT_TAKEN && ev->ev[i].a == G.me && ev->ev[i].value == OBJ_FILE) {
+        if (ev->ev[i].type == EV_CAPTURE && ev->ev[i].a == G.me && ev->ev[i].value == 1) {
             IntelMsg m;
             memset(&m, 0, sizeof m);
             m.tick = (uint32_t)t;

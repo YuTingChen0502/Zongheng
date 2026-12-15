@@ -16,7 +16,7 @@ static void ranking(int *order)
 {
     for (int k = 0; k < g.s.n; k++)
         order[k] = k;
-    for (int i = 1; i < g.s.n; i++) /* final points: missions included (R1.6) */
+    for (int i = 1; i < g.s.n; i++) /* final points (R1.4) */
         for (int j = i; j > 0 && ui_final_score(&g.s, order[j]) > ui_final_score(&g.s, order[j - 1]); j--) {
             int t = order[j];
             order[j] = order[j - 1];
@@ -41,7 +41,7 @@ static void podium(Rectangle r, const int *order, float grow)
         DrawRectangleGradientV((int)col.x, (int)col.y, (int)col.width, (int)col.height, Fade(WHITE, 0.18f), Fade(WHITE, 0));
         char num[4];
         snprintf(num, sizeof num, "%d", rank + 1);
-        text_center(num, (Rectangle){col.x, col.y + FS(6), col.width, FS(40)}, FS(34), (Color){15, 18, 26, 220});
+        text_center(num, (Rectangle){col.x, col.y + FS(6), col.width, FS(40)}, FS(34), Fade(C_DARK_TEXT, 0.86f));
         char sc[24];
         fmt_score(ui_final_score(&g.s, k), sc, sizeof sc);
         float ty = col.y - FS(46);
@@ -57,8 +57,8 @@ static void podium(Rectangle r, const int *order, float grow)
 static void table(Rectangle r, const int *order)
 {
     const UiStats *st = &g.s.stats;
-    static const char *head[] = {"名次", "玩家", "分數", "最多人數", "交火勝", "戰功", "佔領", "物件", "行軍", "聯手", "倒戈", "情報卡", "密線"};
-    float wcol[] = {0.06f, 0.17f, 0.10f, 0.08f, 0.07f, 0.08f, 0.06f, 0.06f, 0.06f, 0.06f, 0.06f, 0.07f, 0.06f};
+    static const char *head[] = {"名次", "玩家", "分數", "最多人數", "交火勝", "戰功", "佔領", "行軍", "聯手", "倒戈", "情報卡", "密線"};
+    float wcol[] = {0.06f, 0.18f, 0.11f, 0.09f, 0.07f, 0.09f, 0.07f, 0.06f, 0.06f, 0.06f, 0.08f, 0.07f};
     int ncol = (int)(sizeof head / sizeof head[0]);
     float row = fminf(FS(26), r.height / (float)(g.s.n + 1));
     float x = r.x;
@@ -71,21 +71,20 @@ static void table(Rectangle r, const int *order)
         float y = r.y + row * (float)(i + 1);
         if (k == g.s.me)
             DrawRectangleRounded((Rectangle){r.x, y - FS(3), r.width, row}, 0.4f, 6, Fade(player_color(k), 0.15f));
-        char cell[13][48];
+        char cell[12][48];
         snprintf(cell[0], 48, "%d", i + 1);
-        snprintf(cell[1], 48, "%c %s%s%s", pletter(k), g.s.name[k], g.s.world.offline[k] ? "（離線）" : "",
-                 g.s.missions_known && g.s.mission_done[k] ? " +任務" : "");
+        snprintf(cell[1], 48, "%c %s%s", pletter(k), g.s.name[k],
+                 g.s.world.eliminated[k] ? "（淘汰）" : g.s.world.offline[k] ? "（離線）" : "");
         fmt_score(ui_final_score(&g.s, k), cell[2], 48);
         snprintf(cell[3], 48, "%d", st->peak_units[k]);
         snprintf(cell[4], 48, "%d", st->won[k]);
         fmt_score(st->merit[k], cell[5], 48);
         snprintf(cell[6], 48, "%d", st->captures[k]);
-        snprintf(cell[7], 48, "%d", st->objects[k]);
-        snprintf(cell[8], 48, "%d", st->departs[k]);
-        snprintf(cell[9], 48, "%d", st->joins[k]);
-        snprintf(cell[10], 48, "%d", st->defects[k]);
-        snprintf(cell[11], 48, "%d", st->cards[k]);
-        snprintf(cell[12], 48, "%d", st->lines[k]);
+        snprintf(cell[7], 48, "%d", st->departs[k]);
+        snprintf(cell[8], 48, "%d", st->joins[k]);
+        snprintf(cell[9], 48, "%d", st->defects[k]);
+        snprintf(cell[10], 48, "%d", st->cards[k]);
+        snprintf(cell[11], 48, "%d", st->lines[k]);
         x = r.x;
         for (int c = 0; c < ncol; c++) {
             Color col = c == 1 ? player_color(k) : c == 2 ? C_TEXT : C_DIM;
@@ -98,7 +97,7 @@ static void table(Rectangle r, const int *order)
 static void chart(Rectangle r)
 {
     const UiStats *st = &g.s.stats;
-    panel(r, (Color){16, 21, 32, 255});
+    panel(r, (Color){17, 14, 11, 255});
     text("分數走勢", r.x + FS(14), r.y + FS(10), FS(15), C_DIM);
     Rectangle plot = {r.x + FS(58), r.y + FS(40), r.width - FS(76), r.height - FS(76)};
     int32_t total = g.s.params.match_ticks > 0 ? g.s.params.match_ticks : 1;
@@ -198,7 +197,8 @@ void results_draw(void)
     DrawRectangle(0, 0, (int)W, (int)H, Fade(BLACK, 0.55f * a));
     Rectangle box = {FS(40), g.header.height + FS(16), W - FS(80), H - g.header.height - FS(32) - g.bar.height};
     box.y += (1 - a) * FS(30);
-    panel(box, (Color){20, 26, 39, 250});
+    panel(box, C_PANEL);
+    draw_ornate_frame(box, Fade(C_EDGE, 0.9f), Fade(C_GOLD, 0.28f));
     if (mouse_in(box))
         g.mouse_taken = true;
 

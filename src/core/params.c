@@ -17,30 +17,23 @@ void params_standard(Params *p, int players)
 {
     memset(p, 0, sizeof *p);
     p->players = players;
-    p->start_units = 3;
+    p->start_units = 6;
+    p->neutral_units = 4;
     p->match_ticks = SEC(15 * 60);
     p->endgame_ticks = SEC(3 * 60);
     p->endgame_mult = 2;
-    p->capture_ticks = SEC(10);
     p->territory_centi = 1 * CENTI;
-    p->object_interval = SEC(20);
-    p->ratio_recruit = 2;
-    p->ratio_file = 1;
-    p->max_objects = 5;
-    p->recruit_ticks = SEC(8);
-    p->recruit_units = 2;
-    p->file_ticks = SEC(3);
-    p->refill_interval = SEC(20);
-    p->hq_floor = 3;
-    p->march_ticks = SEC(10);
-    p->standoff_ticks = SEC(15);
+    p->spawn_interval = SEC(6);
+    p->city_cap = 20;
+    p->march_ticks = SEC(7);
     p->merit_coeff = 30;
+    p->defect_expose_ticks = SEC(20);
+    p->hq_protect_ticks = SEC(60);
     p->idle_ticks = SEC(30);
     p->hand_max = 2;
     p->watch_ticks = SEC(20);
     p->tap_ticks = SEC(60);
     p->noise_pct = 50;
-    p->mission_centi = 450 * CENTI;
     common_net(p);
 }
 
@@ -48,30 +41,23 @@ void params_short(Params *p, int players)
 {
     memset(p, 0, sizeof *p);
     p->players = players;
-    p->start_units = 3;
+    p->start_units = 6;
+    p->neutral_units = 4;
     p->match_ticks = SEC(5 * 60);
     p->endgame_ticks = SEC(90);
     p->endgame_mult = 2;
-    p->capture_ticks = SEC(5);
     p->territory_centi = 1 * CENTI;
-    p->object_interval = SEC(10);
-    p->ratio_recruit = 2;
-    p->ratio_file = 1;
-    p->max_objects = 5;
-    p->recruit_ticks = SEC(4);
-    p->recruit_units = 2;
-    p->file_ticks = SEC(2);
-    p->refill_interval = SEC(10);
-    p->hq_floor = 3;
-    p->march_ticks = SEC(5);
-    p->standoff_ticks = SEC(10);
+    p->spawn_interval = SEC(4);
+    p->city_cap = 20;
+    p->march_ticks = SEC(4);
     p->merit_coeff = 30;
+    p->defect_expose_ticks = SEC(15);
+    p->hq_protect_ticks = SEC(60);
     p->idle_ticks = SEC(30);
     p->hand_max = 2;
     p->watch_ticks = SEC(15);
     p->tap_ticks = SEC(30);
     p->noise_pct = 50;
-    p->mission_centi = 150 * CENTI;
     common_net(p);
 }
 
@@ -82,20 +68,14 @@ void params_short(Params *p, int players)
 
 const ParamField params_fields[] = {
     F(march_ticks, "行軍時間", PF_TICKS, 1, SEC(120), 1, false),
-    F(recruit_ticks, "招兵所需時間", PF_TICKS, 1, SEC(120), 1, false),
-    F(recruit_units, "每次招兵數", PF_COUNT, 1, 50, 1, false),
-    F(refill_interval, "總部補兵間隔", PF_TICKS, 1, SEC(300), 4, false),
-    F(hq_floor, "總部補兵下限", PF_COUNT, 0, 50, 1, false),
+    F(spawn_interval, "城池產兵間隔", PF_TICKS, 1, SEC(300), 2, false),
+    F(city_cap, "單城駐軍上限", PF_COUNT, 1, 100, 1, false),
     F(start_units, "開局兵數", PF_COUNT, 1, 50, 1, true),
-    F(capture_ticks, "佔領所需時間", PF_TICKS, 1, SEC(120), 1, false),
-    F(file_ticks, "取檔所需時間", PF_TICKS, 1, SEC(120), 1, false),
-    F(object_interval, "物件生成間隔", PF_TICKS, 1, SEC(300), 4, false),
-    F(max_objects, "場上物件上限", PF_COUNT, 0, 8 /* engine.h MAX_OBJECTS */, 1, false),
-    F(ratio_recruit, "人手生成比重", PF_COUNT, 0, 20, 1, false),
-    F(ratio_file, "檔案生成比重", PF_COUNT, 0, 20, 1, false),
-    F(standoff_ticks, "對峙時限", PF_TICKS, 1, SEC(300), 4, false),
+    F(neutral_units, "中立守軍數", PF_COUNT, 0, 50, 1, true),
     F(merit_coeff, "戰功係數", PF_COUNT, 0, 500, 5, false),
-    F(territory_centi, "領土每秒得分", PF_CENTI, 0, 100 * CENTI, 25, false),
+    F(defect_expose_ticks, "倒戈曝光時長", PF_TICKS, 0, SEC(120), SEC(1), false),
+    F(hq_protect_ticks, "主城開局保護", PF_TICKS, 0, SEC(600), SEC(5), false),
+    F(territory_centi, "城池每秒得分", PF_CENTI, 0, 100 * CENTI, 25, false),
     F(match_ticks, "對局長度", PF_TICKS, SEC(10), SEC(3600), SEC(30), false),
     F(endgame_ticks, "收網時長", PF_TICKS, 0, SEC(3600), SEC(10), false),
     F(endgame_mult, "收網得分倍率", PF_COUNT, 1, 10, 1, false),
@@ -104,7 +84,6 @@ const ParamField params_fields[] = {
     F(watch_ticks, "監視時長", PF_TICKS, 1, SEC(600), SEC(5), false),
     F(tap_ticks, "監聽時長", PF_TICKS, 1, SEC(600), SEC(5), false),
     F(noise_pct, "監聽雜音機率", PF_PCT, 0, 100, 5, false),
-    F(mission_centi, "秘密任務加分", PF_CENTI, 0, 10000 * CENTI, 10 * CENTI, false),
 };
 const int params_nfields = (int)(sizeof params_fields / sizeof params_fields[0]);
 

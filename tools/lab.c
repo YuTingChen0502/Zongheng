@@ -11,7 +11,7 @@
  * when it set out (engine.c depart()), so a new 行軍時間 applies to marches sent after the change.
  * Panel values can be saved as a "key = value" file (params.h: params_format / params_parse).
  *
- * Not here: secret-line messages, intel cards and secret missions need the server.
+ * Not here: secret-line messages and intel cards need the server.
  */
 #include <getopt.h>
 #include <inttypes.h>
@@ -172,12 +172,10 @@ static void log_events(const Events *ev, int32_t t)
             else
                 say(TONE_BAD, "[%d] 交火 %s：同歸於盡", t, rn);
             break;
-        case EV_STANDOFF: say(TONE_PLAIN, "[%d] %s 對峙", t, rn); break;
         case EV_CAPTURE: say(TONE_GOOD, "[%d] %c 佔領 %s", t, a, rn); break;
-        case EV_OBJECT_TAKEN:
-            say(TONE_PLAIN, "[%d] %c 在 %s 取得%s", t, a, rn, e->value == OBJ_RECRUIT ? "人手" : "檔案");
-            break;
+        case EV_ELIMINATED: say(TONE_BAD, "[%d] %c 全軍覆沒淘汰", t, a); break;
         case EV_ENDGAME: say(TONE_BAD, "[%d] 收網開始，得分加倍", t); break;
+        case EV_HQ_BLOCKED: say(TONE_ALERT, "[%d] %c 被 %c 主城的開局保護擋回", t, a, b); break;
         case EV_REVEAL_FAIL: say(TONE_ALERT, "[%d] %c 揭曉失敗，退回 %s", t, a, rn); break;
         case EV_JOIN: say(TONE_PLAIN, "[%d] %c %s %c 的聯手（%s）", t, a, e->value ? "加入" : "被拒於", b, rn); break;
         case EV_DEFECT: say(TONE_BAD, "[%d] %c 倒戈（%s）", t, a, rn); break;
@@ -317,15 +315,6 @@ bool ui_queue_move(int from, int count, int dest)
         return false;
     L.queue[L.nqueue++] = c;
     return true;
-}
-
-void ui_queue_fire(int region)
-{
-    Cmd c;
-    memset(&c, 0, sizeof c);
-    c.op = CMD_FIRE;
-    c.u.fire.region = (uint8_t)region;
-    queue(&c);
 }
 
 bool ui_queue_join(int region)

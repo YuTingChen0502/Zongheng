@@ -23,15 +23,15 @@ void engine_init(World *w, const Map *m, const Params *p, uint64_t seed)
     rng_seed(&w->rng, seed);
     for (int r = 0; r < MAX_R; r++) {
         w->region[r].owner = NO_PLAYER;
-        w->region[r].timer_side = NO_PLAYER;
-        w->region[r].standoff_since = -1;
+        if (r < m->n && m->type[r] == REGION_NEUTRAL)
+            w->region[r].neutral_units = (uint16_t)p->neutral_units;
     }
     for (int k = 0; k < p->players; k++) {
         int hq = m->hq[k];
         w->region[hq].owner = (int8_t)k;               /* R1.2 */
         w->region[hq].units[k] = (uint16_t)p->start_units;
+        w->region[hq].neutral_units = 0;
     }
-    w->next_object_tick = p->object_interval;
     for (int k = 0; k < MAX_P; k++) {
         w->line[k] = -1;
         w->intent[k].leader = NO_PLAYER;
@@ -54,7 +54,7 @@ static bool has_march(const World *w, int player, uint16_t depart_id)
 
 bool engine_cmd_valid(const World *w, const Map *m, const Params *p, int player, const Cmd *c)
 {
-    if (!valid_player(p, player) || w->offline[player])
+    if (!valid_player(p, player) || w->offline[player] || w->eliminated[player])
         return false;
     switch (c->op) {
     case CMD_DEPART:
@@ -72,8 +72,6 @@ bool engine_cmd_valid(const World *w, const Map *m, const Params *p, int player,
         return valid_player(p, c->u.allow.player) && c->u.allow.player != player;
     case CMD_DEFECT:
         return true; /* defecting while not in an alliance is a harmless no-op for the rules */
-    case CMD_FIRE:
-        return valid_region(m, c->u.fire.region) && w->region[c->u.fire.region].units[player] > 0;
     case CMD_LINE:
         return valid_player(p, c->u.line.peer) && c->u.line.peer != player;
     case CMD_CARD:
@@ -81,6 +79,42 @@ bool engine_cmd_valid(const World *w, const Map *m, const Params *p, int player,
     default:
         return false;
     }
+}
+
+bool engine_match_over(const World *w, const Params *p)
+{
+    if (w->tick >= p->match_ticks)
+        return true;
+    if (p->players <= 1)
+        return false;
+    int alive = 0;
+    for (int k = 0; k < p->players; k++)
+        if (!w->eliminated[k])
+            alive++;
+    return alive <= 1;
+}
+
+int engine_hq_protected(const World *w, const Map *m, const Params *p, int r)
+{
+    if (r < 0 || r >= m->n || w->tick >= p->hq_protect_ticks || m->type[r] != REGION_HQ)
+        return NO_PLAYER;
+    int owner = m->hq_of[r];
+    return owner >= 0 && w->region[r].owner == owner ? owner : NO_PLAYER;
+}
+
+/* R2.10: may player k's march land in dest? Only the owner of a protected HQ, or someone the
+ * owner's side lets join on arrival (R4.2). Others are turned back to where they set out. */
+static bool hq_lets_in(const World *w, const Map *m, const Params *p, int k, int dest)
+{
+    int owner = engine_hq_protected(w, m, p, dest);
+    if (owner == NO_PLAYER || owner == k)
+        return true;
+    if (w->region[dest].units[k] && engine_side_of(w, dest, k) == engine_side_of(w, dest, owner))
+        return true; /* already in the owner's alliance there: reinforcements */
+    if (w->intent[k].region != dest || w->intent[k].leader < 0 || engine_alliance_at(w, dest, k) >= 0)
+        return false;
+    int side = engine_side_of(w, dest, w->intent[k].leader);
+    return side >= 0 && side != k && w->region[dest].units[side] && ((w->allow[side] >> k) & 1);
 }
 
 /* Drop every command that cannot apply, judged on the world at the start of the tick.
@@ -134,6 +168,8 @@ static int mult_now(const World *w, const Params *p) { return in_endgame(w, p) ?
 
 static bool region_empty(const Region *g)
 {
+    if (g->neutral_units)
+        return false;
     for (int k = 0; k < MAX_P; k++)
         if (g->units[k])
             return false;
@@ -280,9 +316,17 @@ static bool try_join(World *w, int r, int k, int side, Events *out)
     return true;
 }
 
+/* Per-tick scratch passed between the R7.2 steps. */
+typedef struct {
+    bool fight[MAX_R];             /* attack arrival, defection, or forced clash */
+    uint16_t peace[MAX_R][MAX_P];  /* marching defectors sit out wave 1, fight wave 2 (R4.7) */
+    uint32_t defector_mask[MAX_R]; /* players who defected in/at region r this tick (no merit) */
+    const TickInput *in;           /* reveals are processed in step 2 */
+} Scratch;
+
 /* R4.7 defection: k's units leave every alliance and stay where they are. Marching
  * members defect on arrival (marked here, handled in step 2). */
-static void defect(World *w, int k, Events *out)
+static void defect(World *w, const Params *p, int k, Scratch *sc, Events *out)
 {
     for (int a = 0; a < MAX_P; a++) {
         Alliance *al = &w->alliance[a];
@@ -297,8 +341,14 @@ static void defect(World *w, int k, Events *out)
             continue;
         }
         bool hit = false;
+        int r = al->region;
         if (al->leader == k) {
-            emit(out, EV_DEFECT, al->region, k, NO_PLAYER, 0);
+            emit(out, EV_DEFECT, r, k, NO_PLAYER, 0);
+            w->exposed_until[k] = w->tick + p->defect_expose_ticks;
+            if (sc) {
+                sc->fight[r] = true;
+                sc->defector_mask[r] |= 1u << k;
+            }
             succeed(w, a, out); /* R4.5: the leader defecting hands the alliance over */
             continue;
         }
@@ -309,7 +359,12 @@ static void defect(World *w, int k, Events *out)
                 break;
             }
         if (hit) {
-            emit(out, EV_DEFECT, al->region, k, al->leader, 0);
+            emit(out, EV_DEFECT, r, k, al->leader, 0);
+            w->exposed_until[k] = w->tick + p->defect_expose_ticks;
+            if (sc) {
+                sc->fight[r] = true;
+                sc->defector_mask[r] |= 1u << k;
+            }
             if (al->nmembers == 0) {
                 memset(al, 0, sizeof *al);
                 al->march = -1;
@@ -340,12 +395,7 @@ static void line_cmd(World *w, int k, const Cmd *c, Events *out)
     }
 }
 
-/* Per-tick scratch passed between the R7.2 steps. */
-typedef struct {
-    bool fight[MAX_R];             /* attack arrival, ordered fire, standoff timeout */
-    uint16_t peace[MAX_R][MAX_P];  /* units that arrived peacefully this tick: not in this tick's fight (R5.2) */
-    const TickInput *in;           /* reveals are processed in step 2 */
-} Scratch;
+/* secret-line command */
 
 static int free_march(const World *w)
 {
@@ -414,7 +464,7 @@ static void step_commands(World *w, const Map *m, const Params *p, Scratch *sc, 
 {
     (void)m;
     const TickInput *in = sc->in;
-    static const uint8_t order[] = {CMD_ALLOW, CMD_DEFECT, CMD_JOIN, CMD_LINE, CMD_CARD, CMD_DEPART, CMD_FIRE};
+    static const uint8_t order[] = {CMD_ALLOW, CMD_DEFECT, CMD_JOIN, CMD_LINE, CMD_CARD, CMD_DEPART};
     for (size_t o = 0; o < sizeof order; o++) {
         for (int k = 0; k < p->players; k++) {
             for (int i = 0; i < in->ncmd[k]; i++) {
@@ -429,7 +479,7 @@ static void step_commands(World *w, const Map *m, const Params *p, Scratch *sc, 
                         w->allow[k] &= ~(1u << c->u.allow.player);
                     break;
                 case CMD_DEFECT:
-                    defect(w, k, out);
+                    defect(w, p, k, sc, out);
                     break;
                 case CMD_JOIN: { /* R4.2: same region joins now; otherwise on arrival there */
                     int r = c->u.join.region;
@@ -453,12 +503,6 @@ static void step_commands(World *w, const Map *m, const Params *p, Scratch *sc, 
                 case CMD_DEPART:
                     depart(w, p, k, c, out);
                     break;
-                case CMD_FIRE: { /* R5.1: only meaningful in a standoff */
-                    int only, r = c->u.fire.region;
-                    if (w->region[r].units[k] > 0 && sides_in(w, r, p->players, &only) >= 2)
-                        sc->fight[r] = true;
-                    break;
-                }
                 }
             }
         }
@@ -490,36 +534,35 @@ static int reveal_dest(const World *w, const Map *m, const Scratch *sc, const Ma
     return mv->from;
 }
 
-/* One player's units land in `dest` (R3.6). `group_side` >= 0 for a travelling alliance. */
-static void land(World *w, const Params *p, Scratch *sc, int k, int count, int dest, bool peaceful, Events *out)
+/* One player's units land in `dest` (R3.6). */
+static void land(World *w, const Params *p, Scratch *sc, int k, int count, int dest, bool defected, Events *out)
 {
     Region *g = &w->region[dest];
-    int only;
     bool own = g->units[k] > 0;
     bool empty = region_empty(g);
     bool joined = false;
 
-    /* 2. peaceful arrival: a pending join intent for this region, or a defection in transit */
-    if (!own && !peaceful && w->intent[k].region == dest && w->intent[k].leader >= 0 && !empty) {
+    /* pending join intent: if refused, falls through to attack arrival */
+    if (!own && !defected && w->intent[k].region == dest && w->intent[k].leader >= 0 && !empty) {
         int side = engine_side_of(w, dest, w->intent[k].leader);
         g->units[k] = (uint16_t)(g->units[k] + count);
         joined = try_join(w, dest, k, side, out);
         if (!joined)
             g->units[k] = (uint16_t)(g->units[k] - count);
-        peaceful = true;
     }
     if (w->intent[k].region == dest)
         w->intent[k].leader = NO_PLAYER;
     if (!joined)
         g->units[k] = (uint16_t)(g->units[k] + count);
 
-    if (peaceful) {
-        sc->peace[dest][k] = (uint16_t)(sc->peace[dest][k] + count); /* sits out this tick's fight */
-    } else if (!own && !empty) {
+    if (defected) {
+        w->exposed_until[k] = w->tick + p->defect_expose_ticks;
+        emit(out, EV_DEFECT, dest, k, NO_PLAYER, 0);
+        sc->defector_mask[dest] |= 1u << k;
+        sc->peace[dest][k] = (uint16_t)(sc->peace[dest][k] + count); /* sits out wave 1, fights wave 2 */
+    } else if ((!own && !empty && !joined) || g->neutral_units > 0) {
         sc->fight[dest] = true;                                      /* 4. 進攻抵達 */
     }
-    (void)p;
-    (void)only;
     emit(out, EV_ARRIVE, dest, k, NO_PLAYER, count);
 }
 
@@ -539,6 +582,18 @@ static void step_arrivals(World *w, const Map *m, const Params *p, Scratch *sc, 
                 if (w->alliance[x].used && w->alliance[x].region == MARCHING && w->alliance[x].march == i)
                     a = x;
 
+            int owner = engine_hq_protected(w, m, p, dest); /* R2.10: protected HQ */
+            if (owner != NO_PLAYER && dest != mv->from) {
+                bool in = a < 0 ? hq_lets_in(w, m, p, k, dest) : k == owner && !mv->defected;
+                for (int j = 0; a >= 0 && j < MAX_MARCH && !in; j++)
+                    in = w->march[j].used && w->march[j].follow == i && w->march[j].player == owner &&
+                         !w->march[j].defected;
+                if (!in) {
+                    emit(out, EV_HQ_BLOCKED, dest, k, owner, mv->count);
+                    dest = mv->from;
+                }
+            }
+
             if (a < 0) {
                 land(w, p, sc, k, mv->count, dest, mv->defected, out);
                 memset(mv, 0, sizeof *mv);
@@ -553,13 +608,12 @@ static void step_arrivals(World *w, const Map *m, const Params *p, Scratch *sc, 
             for (int j = 0; j < MAX_MARCH; j++)
                 if (w->march[j].used && w->march[j].follow == i && !w->march[j].defected)
                     in_group[w->march[j].player] = true;
-            bool others = false;
+            bool others = w->region[dest].neutral_units > 0;
             for (int q = 0; q < p->players; q++)
                 if (w->region[dest].units[q] && !in_group[q])
                     others = true;
 
-            /* units go down; defectors land peacefully beside the group (R4.7) */
-            int lead_units = 0;
+            /* units go down; marching defectors sit out wave 1 and fight wave 2 (R4.7) */
             for (int j = 0; j < MAX_MARCH; j++) {
                 March *fv = &w->march[j];
                 if (!fv->used || (j != i && fv->follow != i))
@@ -567,15 +621,16 @@ static void step_arrivals(World *w, const Map *m, const Params *p, Scratch *sc, 
                 int q = fv->player;
                 int a_there = engine_alliance_at(w, dest, q);
                 if (a_there >= 0 && a_there != a)
-                    defect(w, q, out); /* cannot be in two alliances in one region */
+                    defect(w, p, q, sc, out); /* cannot be in two alliances in one region */
                 w->region[dest].units[q] = (uint16_t)(w->region[dest].units[q] + fv->count);
-                if (fv->defected)
+                if (fv->defected) {
+                    w->exposed_until[q] = w->tick + p->defect_expose_ticks;
+                    emit(out, EV_DEFECT, dest, q, NO_PLAYER, 0);
+                    sc->defector_mask[dest] |= 1u << q;
                     sc->peace[dest][q] = (uint16_t)(sc->peace[dest][q] + fv->count);
-                if (q == al->leader)
-                    lead_units = fv->count;
+                }
                 emit(out, EV_ARRIVE, dest, q, NO_PLAYER, fv->count);
             }
-            (void)lead_units;
 
             /* rebuild membership from the non-defected travellers, keeping join order */
             Alliance old = *al;
@@ -638,11 +693,13 @@ static int side_players(const World *w, int r, int s, int players, int *order)
     return n;
 }
 
-/* R5.3-R5.5: every side loses as many units as the second-largest side has. */
-static void resolve_fight(World *w, const Params *p, int r, const Scratch *sc, Events *out)
+/* R5.3-R5.5: every side (including neutral garrison) loses as many units as the second-largest side has. */
+static void resolve_fight(World *w, const Params *p, int r, const uint16_t peace[MAX_P], uint32_t defector_mask,
+                          Events *out)
 {
+    Region *g = &w->region[r];
     int count[MAX_P];
-    side_counts(w, r, p->players, sc->peace[r], count);
+    side_counts(w, r, p->players, peace, count);
     int first = 0, second = 0;
     for (int s = 0; s < p->players; s++) {
         if (count[s] > first) {
@@ -652,11 +709,19 @@ static void resolve_fight(World *w, const Params *p, int r, const Scratch *sc, E
             second = count[s];
         }
     }
+    int neutral = g->neutral_units;
+    if (neutral > first) {
+        second = first;
+        first = neutral;
+    } else if (neutral > second) {
+        second = neutral;
+    }
+
     int survivor = NO_PLAYER;
     int order[MAX_P], n;
     int64_t at_fire[MAX_P] = {0}; /* each player's fighting units at fire time */
     for (int k = 0; k < p->players; k++)
-        at_fire[k] = w->region[r].units[k] - sc->peace[r][k];
+        at_fire[k] = w->region[r].units[k] - (peace ? peace[k] : 0);
 
     for (int s = 0; s < p->players; s++) {
         if (!count[s])
@@ -673,172 +738,125 @@ static void resolve_fight(World *w, const Params *p, int r, const Scratch *sc, E
         for (int i = 0; i < n; i++)
             w->region[r].units[order[i]] = (uint16_t)(w->region[r].units[order[i]] - share[i]);
     }
+    if (neutral > 0) {
+        int nloss = neutral < second ? neutral : second;
+        g->neutral_units = (uint16_t)(neutral - nloss);
+    }
 
-    /* R5.5 merit for the surviving side, per wiped-out enemy side: coeff * e * min(1, e / s),
-     * at fire-time counts, in 0.01 units truncated; shared by fire-time units. Endgame doubles it. */
+    /* R5.5 merit for the surviving player side (neutral garrison yields 0 merit;
+     * a fight triggered by defection yields 0 merit as penalty). */
     if (survivor != NO_PLAYER) {
-        int64_t s = count[survivor], merit = 0;
-        for (int e_side = 0; e_side < p->players; e_side++) {
-            if (e_side == survivor || !count[e_side])
-                continue;
-            int64_t e = count[e_side];
-            merit += e >= s ? (int64_t)p->merit_coeff * CENTI * e
-                            : (int64_t)p->merit_coeff * CENTI * e * e / s;
-        }
-        merit *= mult_now(w, p);
         n = side_players(w, r, survivor, p->players, order);
-        int64_t wgt[MAX_P], share[MAX_P];
-        for (int i = 0; i < n; i++)
-            wgt[i] = at_fire[order[i]] > 0 ? at_fire[order[i]] : 0;
-        split(merit, n, order, wgt, s, NULL, share);
-        for (int i = 0; i < n; i++)
-            w->score[order[i]] += share[i];
+        int64_t s = count[survivor], merit = 0;
+        if (defector_mask == 0) {
+            for (int e_side = 0; e_side < p->players; e_side++) {
+                if (e_side == survivor || !count[e_side])
+                    continue;
+                int64_t e = count[e_side];
+                merit += e >= s ? (int64_t)p->merit_coeff * CENTI * e
+                                : (int64_t)p->merit_coeff * CENTI * e * e / s;
+            }
+            merit *= mult_now(w, p);
+        }
+        if (merit > 0) {
+            int64_t wgt[MAX_P], share[MAX_P];
+            for (int i = 0; i < n; i++)
+                wgt[i] = at_fire[order[i]] > 0 ? at_fire[order[i]] : 0;
+            split(merit, n, order, wgt, s, NULL, share);
+            for (int i = 0; i < n; i++)
+                w->score[order[i]] += share[i];
+        }
         emit(out, EV_FIGHT, r, survivor, NO_PLAYER, (int32_t)merit);
     } else {
         emit(out, EV_FIGHT, r, NO_PLAYER, NO_PLAYER, 0);
     }
-    w->region[r].standoff_since = -1;
     tidy_alliances(w, out);
 }
 
-/* R7.2 step 3: attack arrivals, fire orders, and standoff timeouts. */
+/* R7.2 step 3: resolve all fights immediately (wave 1 excludes marching defectors; wave 2 settles any remaining clash). */
 static void step_fights(World *w, const Map *m, const Params *p, Scratch *sc, Events *out)
 {
     tidy_alliances(w, out);
+    static const uint16_t zero_peace[MAX_P] = {0};
     for (int r = 0; r < m->n; r++) {
         Region *g = &w->region[r];
         int count[MAX_P];
-        int fighting = side_counts(w, r, p->players, sc->peace[r], count);
+        int fighting = side_counts(w, r, p->players, sc->peace[r], count) + (g->neutral_units > 0 ? 1 : 0);
         if (sc->fight[r] && fighting >= 2)
-            resolve_fight(w, p, r, sc, out);
-        else if (g->standoff_since >= 0 && w->tick - g->standoff_since >= p->standoff_ticks && fighting >= 2)
-            resolve_fight(w, p, r, sc, out); /* R5.1: standoff ran out */
-
-        /* whatever is left: two or more sides without a fight is a standoff (R5.6) */
+            resolve_fight(w, p, r, sc->peace[r], sc->defector_mask[r], out);
         int only;
-        if (sides_in(w, r, p->players, &only) >= 2) {
-            if (g->standoff_since < 0) {
-                g->standoff_since = w->tick;
-                emit(out, EV_STANDOFF, r, NO_PLAYER, NO_PLAYER, 0);
-            }
-        } else {
-            g->standoff_since = -1;
-        }
+        int total_sides = sides_in(w, r, p->players, &only) + (g->neutral_units > 0 ? 1 : 0);
+        if (total_sides >= 2)
+            resolve_fight(w, p, r, zero_peace, sc->defector_mask[r], out);
     }
 }
 
-/* R2.9: where a refill unit appears. Own HQ if no other side is there, else an own
- * territory nobody stands in, else a random empty region. */
-static int refill_spot(World *w, const Map *m, const Params *p, int k)
+/* R7.2 step 4: instant capture (+intel card), per-castle spawn, territory points, elimination. */
+static void step_economy(World *w, const Map *m, const Params *p, Events *out)
 {
-    int hq = m->hq[k];
-    bool others = false;
-    for (int q = 0; q < p->players; q++)
-        if (w->region[hq].units[q] && engine_side_of(w, hq, q) != engine_side_of(w, hq, k))
-            others = true;
-    if (w->region[hq].owner == k && !others)
-        return hq;
-    for (int r = 0; r < m->n; r++)
-        if (w->region[r].owner == k && region_empty(&w->region[r]))
-            return r;
-    int cand[MAX_R], nc = 0;
-    for (int r = 0; r < m->n; r++)
-        if (region_empty(&w->region[r]))
-            cand[nc++] = r;
-    return nc ? cand[rng_below(&w->rng, (uint32_t)nc)] : -1;
-}
-
-/* R7.2 step 4: capture, objects, refill, territory points. Spoils go to the leader (R4.6). */
-static void step_timers_and_score(World *w, const Map *m, const Params *p, Events *out)
-{
+    /* 1. instant capture when a castle has 0 neutral garrison and 1 player side */
     for (int r = 0; r < m->n; r++) {
         Region *g = &w->region[r];
         int side;
-        if (sides_in(w, r, p->players, &side) != 1)
-            continue; /* R2.8: timers run only while one side holds the region alone; else paused */
-
-        int need = 0;
+        if (g->neutral_units > 0 || sides_in(w, r, p->players, &side) != 1)
+            continue;
         bool owner_inside = g->owner != NO_PLAYER && in_side(w, r, side, g->owner);
-        if (m->type[r] != REGION_GENERAL && !owner_inside)
-            need = p->capture_ticks;                      /* R2.2: teammates never take your territory */
-        else if (g->object == OBJ_RECRUIT)
-            need = p->recruit_ticks;                      /* R2.6 */
-        else if (g->object == OBJ_FILE && w->hand_count[side] < p->hand_max)
-            need = p->file_ticks;                         /* R2.7: no timing with a full hand */
-        if (!need)
+        if (owner_inside)
             continue;
-
-        if (g->timer_side != side) { /* R2.8: a different side (or a new leader) restarts from zero */
-            g->timer_side = (int8_t)side;
-            g->timer_ticks = 0;
-            if (need == p->capture_ticks && g->owner != NO_PLAYER && m->type[r] != REGION_GENERAL)
-                emit(out, EV_ALERT, r, g->owner, NO_PLAYER, 0); /* R6.3 */
+        g->owner = (int8_t)side;
+        int got_card = 0;
+        if (w->hand_count[side] < p->hand_max) {
+            w->hand_count[side]++;
+            got_card = 1;
         }
-        if (++g->timer_ticks < need)
-            continue;
-
-        if (m->type[r] != REGION_GENERAL && !owner_inside) {
-            g->owner = (int8_t)side;
-            emit(out, EV_CAPTURE, r, side, NO_PLAYER, 0);
-        } else if (g->object == OBJ_RECRUIT) {
-            g->units[side] = (uint16_t)(g->units[side] + p->recruit_units);
-            emit(out, EV_OBJECT_TAKEN, r, side, NO_PLAYER, OBJ_RECRUIT);
-            g->object = OBJ_NONE;
-        } else {
-            w->hand_count[side]++; /* the card's kind comes privately from the server (5.4) */
-            emit(out, EV_OBJECT_TAKEN, r, side, NO_PLAYER, OBJ_FILE);
-            g->object = OBJ_NONE;
-        }
-        g->timer_side = NO_PLAYER;
-        g->timer_ticks = 0;
+        emit(out, EV_CAPTURE, r, side, NO_PLAYER, got_card);
     }
 
-    /* R2.9 refill: below the floor, one unit per interval */
-    if ((w->tick + 1) % p->refill_interval == 0) {
-        for (int k = 0; k < p->players; k++) {
-            int floor_ = w->region[m->hq[k]].owner == k ? p->hq_floor : 1;
-            if (engine_total_units(w, k) >= floor_)
+    /* 2. per-castle auto-spawn up to city_cap when uncontested */
+    if (p->spawn_interval > 0 && (w->tick + 1) % p->spawn_interval == 0) {
+        for (int r = 0; r < m->n; r++) {
+            Region *g = &w->region[r];
+            int o = g->owner;
+            if (o < 0 || o >= p->players || g->neutral_units > 0)
                 continue;
-            int r = refill_spot(w, m, p, k);
-            if (r < 0)
-                continue;
-            w->region[r].units[k]++;
-            emit(out, EV_REFILL, r, k, NO_PLAYER, 1);
+            bool enemy_present = false;
+            for (int k = 0; k < p->players; k++)
+                if (k != o && g->units[k] > 0)
+                    enemy_present = true;
+            if (!enemy_present && g->units[o] < p->city_cap) {
+                g->units[o]++;
+                emit(out, EV_REFILL, r, o, NO_PLAYER, 1);
+            }
         }
     }
 
-    /* R2.4 territory points, paid once per second (every TICKS_PER_SEC ticks) */
+    /* 3. territory points, paid once per second (every TICKS_PER_SEC ticks) */
     if ((w->tick + 1) % TICKS_PER_SEC == 0) {
         int mult = mult_now(w, p);
         for (int r = 0; r < m->n; r++) {
             int o = w->region[r].owner;
-            if (o != NO_PLAYER && m->type[r] != REGION_GENERAL)
+            if (o != NO_PLAYER)
                 w->score[o] += (int64_t)p->territory_centi * mult;
         }
     }
-}
 
-/* R7.2 step 5: R2.5 object spawn, on the shared RNG. The interval halves in the endgame (R1.3). */
-static void step_spawn(World *w, const Map *m, const Params *p, Events *out)
-{
-    if (w->tick + 1 < w->next_object_tick)
-        return;
-    int interval = in_endgame(w, p) ? p->object_interval / 2 : p->object_interval;
-    w->next_object_tick = w->tick + 1 + (interval > 0 ? interval : 1);
-
-    int count = 0, cand[MAX_R], nc = 0;
-    for (int r = 0; r < m->n; r++) {
-        if (w->region[r].object)
-            count++;
-        else if (m->type[r] == REGION_GENERAL && region_empty(&w->region[r]))
-            cand[nc++] = r; /* 無人: no units and no object */
+    /* 4. elimination check: 0 castles and 0 total units */
+    for (int k = 0; k < p->players; k++) {
+        if (w->eliminated[k])
+            continue;
+        int owned = 0;
+        for (int r = 0; r < m->n; r++)
+            if (w->region[r].owner == k)
+                owned++;
+        if (owned == 0 && engine_total_units(w, k) == 0) {
+            w->eliminated[k] = true;
+            if (w->line[k] >= 0) {
+                w->line[w->line[k]] = -1;
+                w->line[k] = -1;
+            }
+            emit(out, EV_ELIMINATED, -1, k, NO_PLAYER, 0);
+        }
     }
-    if (count >= p->max_objects || nc == 0)
-        return;
-    int r = cand[rng_below(&w->rng, (uint32_t)nc)];
-    uint32_t roll = rng_below(&w->rng, (uint32_t)(p->ratio_recruit + p->ratio_file));
-    w->region[r].object = roll < (uint32_t)p->ratio_recruit ? OBJ_RECRUIT : OBJ_FILE;
-    emit(out, EV_OBJECT_SPAWN, r, NO_PLAYER, NO_PLAYER, w->region[r].object);
 }
 
 void engine_step(World *w, const Map *m, const Params *p, const TickInput *in, Events *out)
@@ -867,8 +885,7 @@ void engine_step(World *w, const Map *m, const Params *p, const TickInput *in, E
     step_commands(w, m, p, &sc, out);
     step_arrivals(w, m, p, &sc, out);
     step_fights(w, m, p, &sc, out);
-    step_timers_and_score(w, m, p, out);
-    step_spawn(w, m, p, out);
+    step_economy(w, m, p, out);
     w->tick++;
 }
 
@@ -893,10 +910,7 @@ uint64_t world_fingerprint(const World *w)
         const Region *g = &w->region[r];
         fnv(&h, &g->owner, sizeof g->owner);
         fnv(&h, g->units, sizeof g->units);
-        fnv(&h, &g->object, sizeof g->object);
-        fnv(&h, &g->timer_side, sizeof g->timer_side);
-        fnv(&h, &g->timer_ticks, sizeof g->timer_ticks);
-        fnv(&h, &g->standoff_since, sizeof g->standoff_since);
+        fnv(&h, &g->neutral_units, sizeof g->neutral_units);
     }
     for (int i = 0; i < MAX_MARCH; i++) {
         const March *mv = &w->march[i];
@@ -926,7 +940,8 @@ uint64_t world_fingerprint(const World *w)
     fnv(&h, w->score, sizeof w->score);
     fnv(&h, w->hand_count, sizeof w->hand_count);
     fnv(&h, w->offline, sizeof w->offline);
-    fnv(&h, &w->next_object_tick, sizeof w->next_object_tick);
+    fnv(&h, w->eliminated, sizeof w->eliminated);
+    fnv(&h, w->exposed_until, sizeof w->exposed_until);
     fnv(&h, w->allow, sizeof w->allow);
     fnv(&h, w->line, sizeof w->line);
     for (int k = 0; k < MAX_P; k++) {
@@ -945,20 +960,28 @@ void make_view(const World *w, const Map *m, int player, View *out)
     out->world = w;
     out->player = player;
 
-    /* R6.1: regions with your units, plus their neighbours. Marching units give no vision (R3.3). */
-    for (int r = 0; r < m->n; r++) {
-        if (w->region[r].units[player] == 0)
-            continue;
-        out->visible[r] = true;
-        for (int i = 0; i < m->nadj[r]; i++)
-            out->visible[m->adj[r][i]] = true;
+    if (player >= 0 && player < m->players && w->eliminated[player]) {
+        for (int r = 0; r < m->n; r++)
+            out->visible[r] = true;
+    } else {
+        /* R6.1: regions with your units or owned by you, plus their neighbours. */
+        for (int r = 0; r < m->n; r++) {
+            if (w->region[r].units[player] == 0 && w->region[r].owner != player)
+                continue;
+            out->visible[r] = true;
+            for (int i = 0; i < m->nadj[r]; i++)
+                out->visible[m->adj[r][i]] = true;
+        }
     }
 
-    /* 被盯上 (glossary): every player tied for the top score */
-    int64_t best = w->score[0];
-    for (int k = 1; k < m->players; k++)
-        if (w->score[k] > best)
-            best = w->score[k];
+    /* 被盯上: alive score leader(s) OR players currently exposed after defecting */
+    int64_t best = INT64_MIN;
     for (int k = 0; k < m->players; k++)
-        out->spotlit[k] = w->score[k] == best;
+        if (!w->eliminated[k] && w->score[k] > best)
+            best = w->score[k];
+    for (int k = 0; k < m->players; k++) {
+        bool top = !w->eliminated[k] && best != INT64_MIN && w->score[k] == best;
+        bool exposed = w->tick < w->exposed_until[k];
+        out->spotlit[k] = top || exposed;
+    }
 }

@@ -44,6 +44,59 @@ void header_draw(void)
             DrawRectangleRounded(tag, 0.5f, 6, Fade(C_RED, 0.75f + 0.25f * sinf((float)g.now * 5)));
             text_center(eg_text, tag, FS(15), WHITE);
         }
+        /* global castle spawn countdown pill (left of the clock) */
+        if (g.s.phase == 4 && p->spawn_interval > 0) {
+            float iv = (float)p->spawn_interval;
+            float elapsed = (float)(w->tick % p->spawn_interval) + g.frac;
+            if (elapsed < 0.0f)
+                elapsed = 0.0f;
+            if (elapsed > iv)
+                elapsed = iv;
+            float s_prog = elapsed / iv;
+            float rem_s = fmaxf(0.0f, (iv - elapsed) / (float)TICKS_PER_SEC);
+            int rem_ceil = (int)ceilf(rem_s);
+            if (rem_ceil < 1)
+                rem_ceil = 1;
+            bool soon = rem_s <= 1.0f;
+            bool just_popped = (w->tick > 0 && elapsed < 0.7f * (float)TICKS_PER_SEC);
+            float beat = soon ? (0.5f + 0.5f * sinf((float)g.now * 16.0f)) : 0.0f;
+
+            char sbuf[32];
+            if (just_popped)
+                snprintf(sbuf, sizeof sbuf, "產兵 +1");
+            else
+                snprintf(sbuf, sizeof sbuf, "產兵 %ds", rem_ceil);
+
+            float pw = FS(106), ph = FS(28);
+            Rectangle pill = {cx - FS(150) - pw - FS(16), FS(14), pw, ph};
+            if (pill.x > FS(196)) {
+                Color me_c = player_color(g.s.me);
+                Color acc = just_popped ? C_GOLD : soon ? ColorLerp(me_c, C_GOLD, 0.7f) : me_c;
+                Color bg = just_popped ? ColorLerp(C_INK, C_GOLD, 0.24f) : Fade(C_INK, 0.90f);
+                DrawRectangleRounded(pill, 0.5f, 8, bg);
+                DrawRectangleRoundedLinesEx(pill, 0.5f, 8, just_popped || soon ? FS(1.6f) : 1.0f,
+                                            Fade(acc, just_popped ? 0.95f : soon ? (0.70f + 0.30f * beat) : 0.75f));
+
+                /* circular countdown dial on the left of the pill */
+                Vector2 dc = {pill.x + FS(16), pill.y + ph * 0.5f};
+                float dr = FS(8.5f);
+                DrawRing(dc, dr - FS(2.4f), dr, 0, 360, 24, Fade(C_EDGE, 0.45f));
+                DrawRing(dc, dr - FS(2.4f), dr, -90.0f, -90.0f + 360.0f * s_prog, 24,
+                         just_popped ? C_GOLD : ColorLerp(acc, WHITE, beat * 0.35f));
+
+                Rectangle tr = {pill.x + FS(28), pill.y, pill.width - FS(32), pill.height};
+                Color tc = just_popped ? C_GOLD : soon ? ColorLerp(C_TEXT, C_GOLD, 0.65f + 0.35f * beat) : C_TEXT;
+                text_center(sbuf, tr, FS(13), tc);
+
+                if (mouse_in(pill) && ui_live()) {
+                    char tip[96];
+                    snprintf(tip, sizeof tip, "每 %.0f 秒未滿編城池自動產兵 +1（下次：%.1f 秒）",
+                             iv / (float)TICKS_PER_SEC, rem_s);
+                    tooltip(tip);
+                    g.mouse_taken = true;
+                }
+            }
+        }
     }
 
     float bx = h.width - FS(14);
@@ -71,7 +124,7 @@ static int score_order(int *order)
 {
     for (int k = 0; k < g.s.n; k++)
         order[k] = k;
-    for (int i = 1; i < g.s.n; i++) /* by score, ties by id (R1.4); missions count at the end (R1.6) */
+    for (int i = 1; i < g.s.n; i++) /* by score, ties by id (R1.4) */
         for (int j = i; j > 0 && ui_final_score(&g.s, order[j]) > ui_final_score(&g.s, order[j - 1]); j--) {
             int t = order[j];
             order[j] = order[j - 1];
@@ -103,10 +156,13 @@ static float scoreboard(float x, float y, float w)
         text(rank, x + FS(6), y + FS(3), FS(14), C_FAINT);
         DrawCircleV((Vector2){x + FS(30), y + row / 2 - FS(1)}, FS(7), player_color(k));
         char lt[4] = {pletter(k), 0};
-        text_center(lt, (Rectangle){x + FS(23), y + FS(1), FS(14), row - FS(4)}, FS(11), (Color){15, 18, 26, 255});
-        text_fit(g.s.name[k], x + FS(44), y + FS(3), FS(15), w * 0.42f, wd->offline[k] ? C_FAINT : C_TEXT);
-        float tx = x + FS(44) + w * 0.44f;
-        if (wd->offline[k])
+        text_center(lt, (Rectangle){x + FS(23), y + FS(1), FS(14), row - FS(4)}, FS(11), C_DARK_TEXT);
+        text_fit(g.s.name[k], x + FS(44), y + FS(3), FS(15), w * 0.40f,
+                 (wd->offline[k] || wd->eliminated[k]) ? C_FAINT : C_TEXT);
+        float tx = x + FS(44) + w * 0.41f;
+        if (wd->eliminated[k])
+            text("淘汰", tx, y + FS(4), FS(12), C_RED);
+        else if (wd->offline[k])
             text("離線", tx, y + FS(4), FS(12), C_RED);
         else if (wd->line[k] >= 0)
             text("密線", tx, y + FS(4), FS(12), C_MAGENTA);
@@ -114,8 +170,8 @@ static float scoreboard(float x, float y, float w)
             text("允", tx + FS(30), y + FS(4), FS(12), C_GREEN);
         char sc[24];
         fmt_score(ui_final_score(&g.s, k), sc, sizeof sc);
-        if (g.s.missions_known && g.s.mission_done[k]) {
-            text_right("任", x + w - FS(8), y + FS(3), FS(13), C_GREEN);
+        if (wd->tick < wd->exposed_until[k]) {
+            text_right("曝", x + w - FS(8), y + FS(3), FS(13), C_RED);
             text_right(sc, x + w - FS(26), y + FS(3), FS(15), C_TEXT);
         } else if (g.v.spotlit[k] && wd->score[k] > 0) {
             text_right("★", x + w - FS(8), y + FS(2), FS(15), C_GOLD);
@@ -144,7 +200,7 @@ static float me_block(float x, float y, float w)
     Rectangle chip = {x, y, FS(30), FS(30)};
     DrawRectangleRounded(chip, 0.3f, 6, pc);
     char lt[4] = {pletter(me), 0};
-    text_center(lt, chip, FS(18), (Color){15, 18, 26, 255});
+    text_center(lt, chip, FS(18), C_DARK_TEXT);
     text_fit(g.s.name[me], x + FS(40), y, FS(17), w * 0.5f, C_TEXT);
     char units[48];
     snprintf(units, sizeof units, "總人數 %d", engine_total_units(wd, me));
@@ -174,14 +230,6 @@ static float me_block(float x, float y, float w)
     if (hc == 0)
         text_right("手牌：無", x + w, y + FS(8), FS(13), C_FAINT);
     y += FS(38);
-
-    if (g.s.mission.kind != MISSION_NONE) { /* R1.6: only we see it */
-        char mt[64], b[96];
-        mission_text(&g.s.map, &g.s.mission, mt, sizeof mt);
-        snprintf(b, sizeof b, "秘密任務：%s（+%d 分）", mt, g.s.params.mission_centi / CENTI);
-        text(b, x, y, FS(13), C_GREEN);
-        y += FS(18);
-    }
 
     /* active intel */
     if (g.s.watch_until > wd->tick) {
@@ -243,20 +291,21 @@ static float me_block(float x, float y, float w)
 static float actions(float x, float y, float w)
 {
     y = section("行動（滑鼠或快捷鍵）", x, y, w);
-    bool live = g.s.phase == 4 && !g.s.replay;
+    bool live = g.s.phase == 4 && !g.s.replay && !g.s.world.eliminated[g.s.me];
     int cur = g.cur;
     bool in_line = g.s.world.line[g.s.me] >= 0;
+    const char *pct_label = g.send_pct == 50 ? "派 50%" : "派 100%";
     struct {
         const char *label, *tip;
         Color tint;
     } b[8] = {
-        {"聯手 A", "加入游標格裡最強的另一方；人不在那裡就先派過去，抵達時聯手（R4.2）", C_GREEN},
-        {"倒戈 D", "離開所有聯手：人馬留在原地，立刻形成對峙（R4.7）", C_RED},
+        {"聯手 A", "加入游標城裡最強的另一方；人不在那裡就先派過去，抵達時聯手（R4.2）", C_GREEN},
+        {"倒戈 D", "離開所有聯手並立刻開火：不拿戰功且全場曝光（R4.7）", C_RED},
         {"允許 P", "選一位玩家，允許/取消他加入你（R4.1）", C_GREEN},
         {"密線 C", "打密線給一位玩家，或掛斷目前的密線（R6.4）；通話中按 V 開語音（需要 sox）", C_MAGENTA},
         {"傳話 M", "在密線上傳一句話（直接送到對方，不經過 server）", C_MAGENTA},
-        {"交火 F", "在游標格的對峙中開火（R5.3）", C_RED},
-        {"監視 W", "用一張監視卡看游標格和它的鄰格", C_GOLD},
+        {pct_label, "切換預設派兵比例：50% 或 100%（快捷鍵 /）", C_CYAN},
+        {"監視 W", "用一張監視卡看游標城和它的鄰城", C_GOLD},
         {"監聽 E", "用一張監聽卡聽兩位玩家的密線", C_GOLD},
     };
     float bw = (w - FS(6) * 3) / 4, bh = FS(34);
@@ -270,7 +319,10 @@ static float actions(float x, float y, float w)
             case 2: act_mode(MODE_ALLOW); break;
             case 3: act_mode(MODE_CALL); break;
             case 4: act_compose(); break;
-            case 5: act_fire(cur); break;
+            case 5:
+                g.send_pct = g.send_pct == 50 ? 100 : 50;
+                flash(g.send_pct == 50 ? "預設派兵：50%" : "預設派兵：100%");
+                break;
             case 6: act_watch(cur); break;
             case 7: act_mode(MODE_TAP1); break;
             }
@@ -362,8 +414,8 @@ void log_draw(void)
 void bar_draw(void)
 {
     Rectangle b = g.bar;
-    DrawRectangleRec(b, (Color){9, 12, 19, 255});
-    DrawLineEx((Vector2){0, b.y}, (Vector2){b.width, b.y}, 1, Fade(C_EDGE, 0.8f));
+    DrawRectangleRec(b, (Color){11, 9, 8, 252});
+    DrawLineEx((Vector2){0, b.y}, (Vector2){b.width, b.y}, 1, Fade(C_BRONZE, 0.7f));
     float y = b.y + (b.height - FS(14)) / 2 - FS(1);
     if (g.s.replay || g.s.replay_status[0]) { /* a replay, or zh-lab (no network to show) */
         text_fit(g.s.replay_status, FS(12), y, FS(14), b.width - FS(24), C_CYAN);
@@ -424,8 +476,8 @@ void transport_draw(void)
     if (!g.s.replay)
         return;
     Rectangle t = g.transport;
-    DrawRectangleRec(t, (Color){12, 16, 25, 250});
-    DrawLineEx((Vector2){0, t.y}, (Vector2){t.width, t.y}, 1, Fade(C_EDGE, 0.8f));
+    DrawRectangleRec(t, (Color){16, 13, 11, 250});
+    DrawLineEx((Vector2){0, t.y}, (Vector2){t.width, t.y}, 1, Fade(C_BRONZE, 0.7f));
     float x = FS(14), y = t.y + FS(12), bh = FS(34);
     struct {
         const char *label;

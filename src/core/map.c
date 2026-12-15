@@ -20,12 +20,16 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
         return fail(err, errlen, "player count out of range", 0);
 
     int line = 0, row = 0, seen_hq[MAX_P] = {0};
-    int edges[MAX_R * MAX_ADJ][3], nedges = 0; /* a, b, source line: applied after the grid */
+    int edges[MAX_R * MAX_ADJ][3], nedges = 0; /* a, b, source line: applied after the grid/nodes */
+    bool seen_node[MAX_R] = {false};
+    int max_node_id = -1, neutral_seq = 0;
     const char *p = text;
     while (*p) {
         line++;
         const char *eol = strchr(p, '\n');
         size_t len = eol ? (size_t)(eol - p) : strlen(p);
+        while (len > 0 && (p[len - 1] == '\r' || p[len - 1] == ' ' || p[len - 1] == '\t'))
+            len--;
         int col = 0;
         if (len >= 5 && strncmp(p, "edge ", 5) == 0) {
             int a, b;
@@ -42,7 +46,61 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
             edges[nedges][1] = b;
             edges[nedges][2] = line;
             nedges++;
+        } else if (len >= 5 && strncmp(p, "node ", 5) == 0) {
+            if (row > 0)
+                return fail(err, errlen, "cannot mix grid rows and node lines", line);
+            m->graph = true;
+            char tmp[128];
+            size_t n = len < sizeof tmp - 1 ? len : sizeof tmp - 1;
+            memcpy(tmp, p, n);
+            tmp[n] = '\0';
+            int id = -1, x = -1, y = -1;
+            char sym = 0, lab[16] = {0};
+            int got = sscanf(tmp, "node %d %c %d %d %7s", &id, &sym, &x, &y, lab);
+            if (got < 4)
+                return fail(err, errlen, "node needs id, symbol, x, y", line);
+            if (id < 0 || id >= MAX_R)
+                return fail(err, errlen, "node id out of range", line);
+            if (seen_node[id])
+                return fail(err, errlen, "duplicate node id", line);
+            if (x < 0 || x > 1000 || y < 0 || y > 1000)
+                return fail(err, errlen, "node coordinates must be 0..1000", line);
+            seen_node[id] = true;
+            if (id > max_node_id)
+                max_node_id = id;
+            uint8_t t;
+            if (sym == 'T' || sym == 'C') {
+                t = REGION_NEUTRAL;
+                neutral_seq++;
+            } else if (sym >= '1' && sym <= '8') {
+                int k = sym - '1';
+                if (k < players) {
+                    if (seen_hq[k])
+                        return fail(err, errlen, "duplicate HQ digit", line);
+                    seen_hq[k] = 1;
+                    t = REGION_HQ;
+                    m->hq_of[id] = (int8_t)k;
+                    m->hq[k] = (uint8_t)id;
+                } else {
+                    t = REGION_NEUTRAL;
+                    neutral_seq++;
+                }
+            } else {
+                return fail(err, errlen, "unknown node symbol", line);
+            }
+            m->type[id] = t;
+            m->x[id] = (float)x / 1000.0f;
+            m->y[id] = (float)y / 1000.0f;
+            if (got == 5) {
+                snprintf(m->label[id], sizeof m->label[id], "%s", lab);
+            } else if (t == REGION_HQ) {
+                snprintf(m->label[id], sizeof m->label[id], "%c", 'A' + m->hq_of[id]);
+            } else {
+                snprintf(m->label[id], sizeof m->label[id], "N%d", neutral_seq);
+            }
         } else if (len > 0 && p[0] != '#') {
+            if (m->graph)
+                return fail(err, errlen, "cannot mix node lines and grid rows", line);
             for (size_t i = 0; i < len; i++) {
                 char c = p[i];
                 if (c == ' ' || c == '\t' || c == '\r')
@@ -88,23 +146,35 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
             break;
         p = eol + 1;
     }
-    m->h = row;
-    m->n = m->w * m->h;
-    if (m->n == 0)
-        return fail(err, errlen, "empty map", line);
+
+    if (m->graph) {
+        m->n = max_node_id + 1;
+        if (m->n <= 0)
+            return fail(err, errlen, "empty map", line);
+        for (int r = 0; r < m->n; r++)
+            if (!seen_node[r])
+                return fail(err, errlen, "non-contiguous node ids", line);
+    } else {
+        m->h = row;
+        m->n = m->w * m->h;
+        if (m->n == 0)
+            return fail(err, errlen, "empty map", line);
+        for (int r = 0; r < m->n; r++) {
+            int y = r / m->w, x = r % m->w;
+            m->x[r] = ((float)x + 0.5f) / (float)m->w;
+            m->y[r] = ((float)y + 0.5f) / (float)m->h;
+            snprintf(m->label[r], sizeof m->label[r], "%c%u", 'a' + x, (unsigned)(y + 1) % 100u);
+            int cand[4][2] = {{y - 1, x}, {y + 1, x}, {y, x - 1}, {y, x + 1}};
+            for (int i = 0; i < 4; i++) {
+                int cy = cand[i][0], cx = cand[i][1];
+                if (cy >= 0 && cy < m->h && cx >= 0 && cx < m->w)
+                    m->adj[r][m->nadj[r]++] = (uint8_t)(cy * m->w + cx);
+            }
+        }
+    }
     for (int k = 0; k < players; k++)
         if (!seen_hq[k])
             return fail(err, errlen, "map has fewer HQs than players", line);
-
-    for (int r = 0; r < m->n; r++) {
-        int y = r / m->w, x = r % m->w;
-        int cand[4][2] = {{y - 1, x}, {y + 1, x}, {y, x - 1}, {y, x + 1}};
-        for (int i = 0; i < 4; i++) {
-            int cy = cand[i][0], cx = cand[i][1];
-            if (cy >= 0 && cy < m->h && cx >= 0 && cx < m->w)
-                m->adj[r][m->nadj[r]++] = (uint8_t)(cy * m->w + cx);
-        }
-    }
     for (int i = 0; i < nedges; i++)
         if (map_add_edge(m, edges[i][0], edges[i][1]) < 0)
             return fail(err, errlen, "bad edge (unknown id, self-loop or region full)", edges[i][2]);
@@ -153,4 +223,17 @@ int map_adjacent(const Map *m, int a, int b)
         if (m->adj[a][i] == b)
             return 1;
     return 0;
+}
+
+void map_region_name(const Map *m, int r, char out[8])
+{
+    if (r >= 0 && r < m->n && m->label[r][0]) {
+        snprintf(out, 8, "%s", m->label[r]);
+        return;
+    }
+    if (m->w > 0 && r >= 0 && r < m->n) {
+        snprintf(out, 8, "%c%u", 'a' + r % m->w, (unsigned)(r / m->w + 1) % 100u);
+        return;
+    }
+    snprintf(out, 8, "C%d", r);
 }

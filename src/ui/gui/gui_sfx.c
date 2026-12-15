@@ -148,11 +148,6 @@ static void f_win(Buf *b)
     note(b, 0.6f, 0.9f, 1046.5f, 1046.5f, SINE, 0.15f, 0.01f, 0.35f);
 }
 static void f_error(Buf *b) { note(b, 0, 0.14f, 220, 170, SQUARE, 0.12f, 0.003f, 0.06f); }
-static void f_standoff(Buf *b)
-{
-    note(b, 0, 0.09f, 330, 330, SQUARE, 0.12f, 0.003f, 0.05f);
-    note(b, 0.1f, 0.12f, 311, 311, SQUARE, 0.12f, 0.003f, 0.06f);
-}
 
 void sfx_init(void)
 {
@@ -169,7 +164,6 @@ void sfx_init(void)
         [SFX_ALERT] = {0.45f, f_alert},     [SFX_LINE] = {0.3f, f_line},      [SFX_MSG] = {0.22f, f_msg},
         [SFX_CARD] = {0.36f, f_card},       [SFX_ENDGAME] = {1.25f, f_endgame}, [SFX_COUNT] = {0.09f, f_count},
         [SFX_GO] = {0.36f, f_go},           [SFX_WIN] = {1.55f, f_win},       [SFX_ERROR] = {0.15f, f_error},
-        [SFX_STANDOFF] = {0.23f, f_standoff},
     };
     for (int i = 0; i < SFX_N; i++)
         snd[i] = make(def[i].len, def[i].fill);

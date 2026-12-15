@@ -51,8 +51,6 @@ enum MsgType {
     MSG_RESYNC = 0x32,        /* resync: tick u32 | a correct world at that tick; take it and recompute */
     MSG_RELAY = 0x30,         /* backup relay (5.7): player u8 | that player's tick-command payload */
     MSG_REFUSED = 0x2F,       /* why the server turns us away (UTF-8 text); the connection closes next */
-    MSG_MISSION = 0x33,       /* your secret mission (R1.6, P1): kind u8 | arg u8; only you get it */
-    MSG_MISSIONS = 0x34,      /* at the end, everyone's missions: n u8 | n x (kind u8 | arg u8) */
 
     /* player <-> player */
     MSG_HELLO = 0x40,         /* hello: player id u8 | mesh epoch u8 (SetupMsg.epoch) */
@@ -63,14 +61,13 @@ enum MsgType {
     MSG_VOICE = 0x45,         /* voice line (R6.4, P1, experimental): seq u16 | 8 kHz 8-bit mu-law audio */
 };
 
-/* the 8 in-tick commands (5.3) */
+/* the in-tick commands (5.3) */
 enum CmdOp {
     CMD_DEPART = 0x01, /* depart */
     CMD_REVEAL = 0x02, /* reveal */
     CMD_JOIN = 0x03,   /* join alliance */
     CMD_ALLOW = 0x04,  /* allow list */
     CMD_DEFECT = 0x05, /* defect */
-    CMD_FIRE = 0x06,   /* fire */
     CMD_LINE = 0x07,   /* open/close secret line */
     CMD_CARD = 0x08,   /* use card (kind not included) */
 };
@@ -86,7 +83,6 @@ typedef struct {
         struct { uint16_t depart_id; uint8_t dest; uint8_t nonce[NONCE_LEN]; } reveal;
         struct { uint8_t leader; uint8_t region; } join;
         struct { uint8_t add; uint8_t player; } allow;
-        struct { uint8_t region; } fire;
         struct { uint8_t open; uint8_t peer; } line;
     } u;
 } Cmd;
@@ -101,7 +97,7 @@ int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, 
 
 /* ---- control messages (player <-> server, peer hello) ---- */
 
-#define PROTO_VERSION 9  /* bump on any wire-format change; the server refuses mismatched clients */
+#define PROTO_VERSION 11 /* bump on any wire-format change; the server refuses mismatched clients */
 #define NAME_LEN 16       /* max player name bytes, not counting the terminator */
 #define MAP_TEXT_MAX 4096
 
@@ -186,7 +182,6 @@ int proto_decode_rejoin(const uint8_t *in, size_t len, RejoinMsg *m); /* -1 unle
 #define LOG_REC_HDR 7
 #define LOG_OFFLINE 0x80
 #define LOG_ONLINE 0x40
-#define LOG_MISSION 0x20 /* tick 0, player LOG_MISSION | p, payload kind u8 | arg u8: written at the end (R1.6) */
 
 int proto_encode_log_rec(uint8_t *out, size_t cap, uint32_t tick, uint8_t player, const uint8_t *payload,
                          uint16_t len);

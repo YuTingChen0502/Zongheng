@@ -108,7 +108,6 @@ void begin_game(void)
     }
     s->seed = seed;
     rng_seed(&S.card_rng, seed ^ ((uint64_t)now_ms() << 17) ^ 0xC2B2AE3D27D4EB4FULL); /* not derivable by clients */
-    deal_missions();
 
     int k = 0; /* player ids follow join order, which is the order of the conn table */
     for (int i = 0; i < MAX_CONN && k < S.nplayers; i++) {
@@ -276,8 +275,6 @@ void maybe_start(void)
     uint8_t b[2] = {COUNTDOWN_MS >> 8, COUNTDOWN_MS & 0xff};
     broadcast(MSG_START, b, sizeof b);
     to_spectators(MSG_START, b, sizeof b);
-    for (int p = 0; p < S.nplayers; p++)
-        send_mission(p);
     printf("[server] everyone meshed; match starts in %d ms\n", COUNTDOWN_MS);
     set_state(S_RUNNING);
 }
@@ -449,7 +446,6 @@ void maybe_end(void)
     }
     printf("[server] all %d online players finished; final fingerprints %s (%016llx)\n", reported,
            agree ? "AGREE" : "DISAGREE", (unsigned long long)ref);
-    end_missions();
     uint8_t ok = agree ? 1 : 0;
     broadcast(MSG_END, &ok, 1);
     to_spectators(MSG_END, &ok, 1);

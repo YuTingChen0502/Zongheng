@@ -1,51 +1,56 @@
-[server] listening on port 37573, waiting for 4 players
-[server] spawned bot1 (pid 22408)
-[server] spawned bot2 (pid 22409)
-[server] spawned bot3 (pid 22410)
-[server] spawned bot4 (pid 22411)
+[server] listening on port 46233, waiting for 4 players
+[server] spawned bot1 (pid 1395)
+[server] spawned bot2 (pid 1396)
+[server] spawned bot3 (pid 1397)
+[server] spawned bot4 (pid 1398)
 [server] bot1 joined (1/4)
 [server] bot2 joined (2/4)
-[server] bot4 joined (3/4)
-[server] bot3 joined (4/4)
-[server] game set up: 4 players, map maps/short4.txt, seed 0e90a7b13aa83864, log build/itest-relay.zhlog
+[server] bot3 joined (3/4)
+[server] bot4 joined (4/4)
+[server] game set up: 4 players, map maps/short4.txt, seed c3f74968d8a02e63, log build/itest-relay.zhlog
 [server] state WAIT_PLAYERS -> MESHING
 [server] player 0 (bot1) meshed
+[server] player 2 (bot3) meshed
+[server] player 3 (bot4) meshed
 [server] player 1 (bot2) meshed
-[server] player 3 (bot3) meshed
-[server] player 2 (bot4) meshed
 [server] everyone meshed; match starts in 3000 ms
 [server] state MESHING -> RUNNING
+[server] player 2 taps 0<->3 until tick 143
+[server] player 0 taps 1<->2 until tick 150
+[server] player 1 watches region 3 until tick 98
+[server] player 2 watches region 3 until tick 115
 [bot3] lost peer 0 (bot1): test: link cut
-[bot1] lost peer 3 (bot3): connection closed
+[bot1] lost peer 2 (bot3): connection closed
 [bot3] tick 62: waiting for player 0 (bot1), reporting a stall
-[server] player 3 is stuck at tick 62 waiting for player 0
-[server] backup relay: player 3 lost its link to player 0, who is still here; relaying player 0's commands to player 3 (3 tick(s) at once)
+[server] player 2 is stuck at tick 62 waiting for player 0
+[server] backup relay: player 2 lost its link to player 0, who is still here; relaying player 0's commands to player 2 (3 tick(s) at once)
 [bot3] 與 bot1 的直連斷了，改由 server 備援轉送他的指令
-[bot1] tick 62: waiting for player 3 (bot3), reporting a stall
-[server] player 0 is stuck at tick 62 waiting for player 3
-[server] backup relay: player 0 lost its link to player 3, who is still here; relaying player 3's commands to player 0 (6 tick(s) at once)
+[bot1] tick 62: waiting for player 2 (bot3), reporting a stall
+[server] player 0 is stuck at tick 62 waiting for player 2
 [bot1] 與 bot3 的直連斷了，改由 server 備援轉送他的指令
-[server] player 0 watches region 0 until tick 174
-[bot3] finished at tick 160, fingerprint ceae5c8b41e03580, score 128.00, fights 0 joins 0 defects 0 lines 2 cards 0 intel 0 voice 0/0
-[bot4] finished at tick 160, fingerprint ceae5c8b41e03580, score 136.00, fights 0 joins 0 defects 0 lines 2 cards 0 intel 0 voice 0/0
-[server] player 3 finished at tick 160, fingerprint ceae5c8b41e03580
-[server] player 2 finished at tick 160, fingerprint ceae5c8b41e03580
-[bot2] finished at tick 160, fingerprint ceae5c8b41e03580, score 132.00, fights 0 joins 0 defects 0 lines 2 cards 0 intel 0 voice 0/0
-[bot1] finished at tick 160, fingerprint ceae5c8b41e03580, score 164.00, fights 0 joins 0 defects 0 lines 2 cards 1 intel 0 voice 0/0
-[server] player 0 finished at tick 160, fingerprint ceae5c8b41e03580
-[server] player 1 finished at tick 160, fingerprint ceae5c8b41e03580
-[server] all 4 online players finished; final fingerprints AGREE (ceae5c8b41e03580)
-[server] mission A: 結束時積分贏過 C -> DONE
-[server] mission B: 結束時擁有 5 塊以上地盤 -> not done
-[server] mission C: 結束時佔有 b4 -> DONE
-[server] mission D: 結束時身在聯手之中 -> not done
-[bot1] missions revealed at tick 160; mine DONE
-[bot2] missions revealed at tick 160; mine not done
-[bot4] missions revealed at tick 160; mine DONE
-[bot3] missions revealed at tick 160; mine not done
-[bot1] match over; server says fingerprints agree
-[bot4] match over; server says fingerprints agree
-[bot2] match over; server says fingerprints agree
-[bot3] match over; server says fingerprints agree
+[server] backup relay: player 0 lost its link to player 2, who is still here; relaying player 2's commands to player 0 (6 tick(s) at once)
+[server] player 1 taps 0<->3 until tick 214
+[server] player 3 taps 1<->2 until tick 217
+[server] player 2 taps 0<->3 until tick 234
+[server] player 1 watches region 7 until tick 182
+[server] player 1 watches region 7 until tick 183
+[server] player 2 watches region 7 until tick 194
+[server] player 1 taps 0<->3 until tick 266
+[server] player 1 watches region 2 until tick 210
+[server] player 3 watches region 7 until tick 218
+[server] player 0 taps 1<->2 until tick 279
+[bot3] finished at tick 160, fingerprint 918d37f3d9b35130, score 308.00, fights 23 joins 4 defects 3 lines 2 cards 4 intel 35 voice 0/0
+[bot4] finished at tick 160, fingerprint 918d37f3d9b35130, score 261.00, fights 23 joins 4 defects 3 lines 2 cards 2 intel 5 voice 0/0
+[server] player 2 finished at tick 160, fingerprint 918d37f3d9b35130
+[server] player 3 finished at tick 160, fingerprint 918d37f3d9b35130
+[bot1] finished at tick 160, fingerprint 918d37f3d9b35130, score 92.00, fights 23 joins 4 defects 3 lines 2 cards 2 intel 14 voice 0/0
+[bot2] finished at tick 160, fingerprint 918d37f3d9b35130, score 268.00, fights 23 joins 4 defects 3 lines 2 cards 6 intel 44 voice 0/0
+[server] player 0 finished at tick 160, fingerprint 918d37f3d9b35130
+[server] player 1 finished at tick 160, fingerprint 918d37f3d9b35130
+[server] all 4 online players finished; final fingerprints AGREE (918d37f3d9b35130)
 [server] state RUNNING -> ENDED
+[bot2] match over; server says fingerprints agree
+[bot1] match over; server says fingerprints agree
+[bot3] match over; server says fingerprints agree
+[bot4] match over; server says fingerprints agree
 server exit 0

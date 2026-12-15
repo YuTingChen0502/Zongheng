@@ -27,9 +27,6 @@ static int encode_cmd(W *w, const Cmd *c)
         w_u8(w, c->u.allow.add);
         w_u8(w, c->u.allow.player);
         break;
-    case CMD_FIRE:
-        w_u8(w, c->u.fire.region);
-        break;
     case CMD_LINE:
         w_u8(w, c->u.line.open);
         w_u8(w, c->u.line.peer);
@@ -68,9 +65,6 @@ static int decode_cmd(R *r, Cmd *c)
         c->u.allow.player = r_u8(r);
         if (c->u.allow.add > 1)
             return -1;
-        break;
-    case CMD_FIRE:
-        c->u.fire.region = r_u8(r);
         break;
     case CMD_LINE:
         c->u.line.open = r_u8(r);

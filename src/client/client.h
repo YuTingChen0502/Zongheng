@@ -24,7 +24,6 @@
 #include "cmdlog.h"
 #include "engine.h"
 #include "frame.h"
-#include "mission.h"
 #include "net.h"
 #include "params.h"
 #include "playback.h"
@@ -155,11 +154,6 @@ typedef struct {
     int32_t copy_until[MAX_P]; /* our line with this player is tapped: copy it to the server until then */
     int stat_cards, stat_intel; /* cards used; watch results and tapped lines received */
 
-    /* secret missions (R1.6, P1) */
-    Mission mission;             /* ours, MISSION_NONE until the server tells us */
-    Mission missions[MAX_P];     /* everyone's, revealed at the end */
-    bool missions_known;
-
     /* voice line (R6.4, P1, experimental; extras.c) */
     pid_t voice_rec_pid, voice_play_pid; /* -1 when not running */
     int voice_rec_fd, voice_play_fd;
@@ -245,8 +239,6 @@ void on_rejoin(const uint8_t *p, uint16_t len);
 void on_cmd_log(const uint8_t *p, uint16_t len);
 
 /* extras.c */
-void on_mission(const uint8_t *p, uint16_t len);
-void on_missions(const uint8_t *p, uint16_t len);
 bool voice_toggle(void);
 void voice_read(void);
 void on_voice(int from, const uint8_t *p, uint16_t len);

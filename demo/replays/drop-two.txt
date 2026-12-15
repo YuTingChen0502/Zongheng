@@ -1,27 +1,68 @@
 highlights:
+  tick    19  fight in N3, winner D
+  tick    19  fight in N5, winner E
+  tick    23  fight in N2, winner C
+  tick    23  fight in N5, winner F
+  tick    24  fight in N1, winner A
+  tick    48  fight in N2, winner F
+  tick    48  fight in N5, winner C
+  tick    50  C joins B in B
+  tick    50  fight in N2, winner C
+  tick    52  D turned back from C's protected HQ
+  tick    54  F joins E in E
+  tick    54  fight in N6, winner -
+  tick    59  D joins E in E
+  tick    61  fight in N6, winner B
   tick    63  B offline from here (5.7)
-  tick    63  F offline from here (5.7)
-  tick    73  F failed a reveal, back to d5
-  tick    77  B failed a reveal, back to d1
-  tick    78  fight in d1, winner -
-  tick    81  F failed a reveal, back to f5
-  tick    81  fight in f5, winner D
-  tick    82  fight in d5, winner F
-  tick   123  fight in e5, winner D
-  tick   124  fight in b5, winner C
-  tick   134  fight in a3, winner E
-replay: 6 players, seed 2f436c13a5ddb8e8, 762 records, tick 160/160, fingerprint 47ba6b7fa891f8ac
+  tick    63  C offline from here (5.7)
+  tick    68  A joins B in B
+  tick    68  fight in N2, winner A
+  tick    69  C failed a reveal, back to N5
+  tick    69  fight in N5, winner -
+  tick    71  C failed a reveal, back to C
+  tick    71  C failed a reveal, back to N2
+  tick    71  fight in N2, winner -
+  tick    72  D turned back from E's protected HQ
+  tick    77  B failed a reveal, back to B
+  tick    77  B defects in B
+  tick    77  B defects in B
+  tick    77  fight in B, winner B
+  tick    81  F defects in N5
+  tick    81  E joins B in N6
+  tick    81  fight in N5, winner E
+  tick    81  fight in N5, winner -
+  tick    85  F joins B in N6
+  tick    86  A joins B in B
+  tick    91  fight in N4, winner -
+  tick    94  fight in N4, winner -
+  tick    97  fight in N2, winner -
+  tick    99  D turned back from C's protected HQ
+  tick   101  E defects in N6
+  tick   101  fight in N6, winner B
+  tick   110  fight in N6, winner -
+  tick   125  D turned back from C's protected HQ
+  tick   125  D joins B in B
+  tick   126  fight in N6, winner -
+  tick   128  D turned back from C's protected HQ
+  tick   129  F joins E in E
+  tick   129  fight in N3, winner C
+  tick   130  A joins F in F
+  tick   134  F defects in E
+  tick   134  F defects in F
+  tick   134  fight in E, winner -
+  tick   134  fight in F, winner F
+  tick   134  fight in N2, winner -
+  tick   134  fight in N4, winner -
+  tick   135  A defects in B
+  tick   135  fight in B, winner B
+  tick   147  A turned back from F's protected HQ
+  tick   159  E joins D in D
+replay: 6 players, seed e9fab417615c525b, 756 records, tick 160/160, fingerprint b95b0026b5e24811
   B offline from tick 63
-  F offline from tick 63
-  A score 224.00 units 4
-  B score 180.00 units 3 (offline)
-  C score 158.00 units 2
-  D score 232.00 units 3
-  E score 222.00 units 1
-  F score 178.00 units 1 (offline)
-  A mission: 結束時擁有 4 塊以上地盤 -> DONE
-  B mission: 結束時擁有 4 塊以上地盤 -> not done
-  C mission: 結束時積分贏過 D -> not done
-  D mission: 結束時身在聯手之中 -> not done
-  E mission: 結束時擁有 4 塊以上地盤 -> not done
-  F mission: 結束時佔有 f5 -> not done
+  C offline from tick 63
+  A score 192.00 units 3
+  B score 124.00 units 3 (offline)
+  C score 228.00 units 15 (offline)
+  D score 174.00 units 11
+  E score 104.00 units 4
+  F score 297.00 units 10
