@@ -114,24 +114,6 @@ static void sparkle(int r, Color c, int n)
     }
 }
 
-static void spawn_motes(int r, Color a, Color b, int n, bool strong)
-{
-    float spread = strong ? 0.55f : 0.42f;
-    for (int i = 0; i < n; i++) {
-        Particle *p = &part[npart_next++ % NPART];
-        float ang = frand() * 6.2832f;
-        float rad = (0.12f + frand() * 0.38f) * spread;
-        p->region = r;
-        p->off = (Vector2){cosf(ang) * rad, sinf(ang) * rad * 0.55f - 0.05f};
-        p->v = (Vector2){cosf(ang) * (0.10f + frand() * 0.18f), -(strong ? 0.55f : 0.42f) - frand() * 0.55f};
-        p->max = p->life = (strong ? 0.80f : 0.60f) + frand() * 0.45f;
-        p->size = (strong ? 0.024f : 0.018f) + frand() * (strong ? 0.036f : 0.024f);
-        p->grav = -0.25f; /* buoyant upward lift */
-        p->drag = 1.6f;
-        p->c = ColorLerp(a, b, frand());
-    }
-}
-
 static void ring_at(int r, Color c, float r0, float r1, float life, float thick)
 {
     int best = -1;
@@ -288,18 +270,8 @@ static void event(const Event *e)
         spawn_t[r] = 1.0f;
         spawn_c[r] = pa;
         spawn_mine[r] = mine;
-        if (mine) {
-            Color glow = ColorLerp(pa, C_GOLD, 0.35f);
-            ring_at(r, glow, 0.32f, 1.35f, 0.85f, 0.085f);
-            ring_at(r, WHITE, 0.16f, 0.92f, 0.48f, 0.045f);
-            spawn_motes(r, pa, C_GOLD, 22, true);
-            floater_ex(r, "+1 人", C_GOLD, 0.20f, true, true, ColorLerp(pa, C_GOLD, 0.45f));
-            sfx_play(SFX_SPAWN);
-        } else {
-            ring_at(r, pa, 0.26f, 0.96f, 0.60f, 0.055f);
-            spawn_motes(r, pa, WHITE, 10, false);
-            floater_ex(r, "+1", ColorLerp(pa, WHITE, 0.30f), 0.16f, true, true, pa);
-        }
+        if (mine)
+            floater(r, "+1", C_GREEN, 0.16f);
         break;
     case EV_ARRIVE:
         if (!(vis || mine))

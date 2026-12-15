@@ -579,7 +579,7 @@ static void draw_castle_3d(int r)
                      Fade(pc_fx, p_fx * 0.7f));
     }
 
-    /* query active spawn/reinforce pulse for ground wave & sentry hop */
+    /* ground completion pulse when a new unit spawns */
     Color sp_c = C_GOLD;
     bool sp_mine = false;
     float sp_t = fx_spawn_fx(r, &sp_c, &sp_mine);
@@ -587,11 +587,11 @@ static void draw_castle_3d(int r)
         float u = 1.0f - sp_t;
         float ease = 1.0f - (1.0f - u) * (1.0f - u);
         Color hi = sp_mine ? ColorLerp(sp_c, C_GOLD, 0.45f) : ColorLerp(sp_c, WHITE, 0.25f);
-        float max_mul = sp_mine ? 2.15f : 1.75f;
-        float r_out = rad * (1.05f + ease * (max_mul - 1.05f));
-        float ring_w = rad * (sp_mine ? 0.28f : 0.18f) * (1.0f - u * 0.55f);
-        draw_ring_3d((Vector3){c.x, 0.046f, c.z}, fmaxf(rad * 0.85f, r_out - ring_w), r_out, 0.0f, 360.0f, 28,
-                     Fade(hi, sp_t * (sp_mine ? 0.90f : 0.65f)));
+        float max_mul = sp_mine ? 1.65f : 1.45f;
+        float r_out = rad * (1.08f + ease * (max_mul - 1.08f));
+        float ring_w = rad * (sp_mine ? 0.20f : 0.14f) * (1.0f - u * 0.55f);
+        draw_ring_3d((Vector3){c.x, 0.046f, c.z}, fmaxf(rad * 0.90f, r_out - ring_w), r_out, 0.0f, 360.0f, 28,
+                     Fade(hi, sp_t * (sp_mine ? 0.85f : 0.55f)));
     }
 
     /* watched rotating gilded compass arcs */
@@ -624,21 +624,13 @@ static void draw_castle_3d(int r)
             float g_sc = base_rad_3d() * 0.78f;
             float g_y = is_hq ? 0.22f : 0.46f;
             float g_orbit = is_hq ? rad * 0.94f : rad * 0.42f;
-            float sp_u = 1.0f - sp_t;
-            float hop_p = (sp_t > 0.0f && sp_u < 0.55f) ? sp_u / 0.55f : 0.0f;
-            float hop_arc = hop_p > 0.0f ? sinf(hop_p * 3.1415926f) : 0.0f;
             for (int g_idx = 0; g_idx < n_guards; g_idx++) {
                 float a_rad = is_hq ? (1.15f + (float)g_idx * 0.65f - 0.5f * (float)(n_guards - 1) * 0.65f)
                                     : (0.85f + (float)g_idx * (2.0f * 3.14159f / (float)n_guards));
-                bool newest = (g_idx == n_guards - 1);
-                float lift = hop_arc * (newest ? 0.28f : 0.14f) * (sp_mine ? 1.15f : 0.85f);
-                float sc_mul = 1.0f + hop_arc * (newest ? 0.42f : 0.20f);
-                Vector3 gp = {c.x + cosf(a_rad) * g_orbit, g_y + lift, c.z + sinf(a_rad) * g_orbit};
+                Vector3 gp = {c.x + cosf(a_rad) * g_orbit, g_y, c.z + sinf(a_rad) * g_orbit};
                 Color gc = n_factions > 0 ? guard_cols[g_idx % n_factions] : C_NEUTRAL;
-                if (hop_arc > 0.0f)
-                    gc = ColorLerp(gc, WHITE, hop_arc * (newest ? 0.45f : 0.20f));
                 float gyaw = atan2f(cosf(a_rad), sinf(a_rad)) * RAD2DEG;
-                draw_soldier_3d(gp, gyaw, g_sc * sc_mul, gc, hop_p * 6.2832f, g_idx == 0);
+                draw_soldier_3d(gp, gyaw, g_sc, gc, 0.0f, g_idx == 0);
             }
         }
     }
@@ -714,56 +706,6 @@ static void draw_marches_3d(void)
             draw_soldier_3d(sp, yaw_deg, s_sc, pc, phase, u == 0);
         }
     }
-}
-
-static void draw_spawn_fx_3d(void)
-{
-    const Map *m = &g.s.map;
-    bool any = false;
-    for (int r = 0; r < m->n; r++) {
-        if (fx_spawn_fx(r, NULL, NULL) > 0.0f) {
-            any = true;
-            break;
-        }
-    }
-    if (!any)
-        return;
-
-    rlDrawRenderBatchActive();
-    rlDisableDepthMask();
-    BeginBlendMode(BLEND_ADDITIVE);
-    for (int r = 0; r < m->n; r++) {
-        Color sp_c = C_GOLD;
-        bool sp_mine = false;
-        float sp_t = fx_spawn_fx(r, &sp_c, &sp_mine);
-        if (sp_t <= 0.0f)
-            continue;
-        Vector3 c = castle_pos_3d(r, 0.0f);
-        float rad = castle_rad_3d(r);
-        bool is_hq = m->type[r] == REGION_HQ;
-        float u = 1.0f - sp_t;
-        float ease = 1.0f - (1.0f - u) * (1.0f - u);
-        Color hi = sp_mine ? ColorLerp(sp_c, C_GOLD, 0.45f) : ColorLerp(sp_c, WHITE, 0.25f);
-
-        /* rising glowing halo sweeping from plinth to roof */
-        float top_h = is_hq ? 1.42f : 0.92f;
-        float hy = 0.08f + ease * top_h;
-        float hr = rad * (1.20f - 0.32f * ease);
-        draw_ring_3d((Vector3){c.x, hy, c.z}, hr * 0.80f, hr * 1.06f, 0.0f, 360.0f, 28,
-                     Fade(ColorLerp(hi, WHITE, 0.45f), sp_t * (sp_mine ? 0.88f : 0.58f)));
-
-        /* brief vertical beacon column on initial spawn pop */
-        if (u < 0.72f) {
-            float bt = 1.0f - u / 0.72f;
-            float col_r = rad * (sp_mine ? 0.76f : 0.56f) * (0.45f + 0.55f * bt);
-            float col_h = (is_hq ? 1.85f : 1.32f) * (0.65f + 0.35f * ease);
-            DrawCylinderEx((Vector3){c.x, 0.06f, c.z}, (Vector3){c.x, col_h, c.z}, col_r, col_r * 0.50f, 16,
-                           Fade(hi, bt * (sp_mine ? 0.36f : 0.22f)));
-        }
-    }
-    rlDrawRenderBatchActive();
-    EndBlendMode();
-    rlEnableDepthMask();
 }
 
 void map_prepare_3d(void)
@@ -849,9 +791,6 @@ void map_prepare_3d(void)
     /* 3D marches */
     draw_marches_3d();
 
-    /* 3D translucent additive spawn halos & light pillars */
-    draw_spawn_fx_3d();
-
     EndMode3D();
     EndTextureMode();
 }
@@ -912,61 +851,19 @@ static void draw_castle_hud(int r)
         }
         char num[16];
         snprintf(num, sizeof num, "%d", total_vis);
-        Color sp_c = C_GOLD;
-        bool sp_mine = false;
-        float sp_t = fx_spawn_fx(r, &sp_c, &sp_mine);
-        float sp_u = 1.0f - sp_t;
-        float pop = (sp_t > 0.0f && sp_u < 0.45f)
-                        ? 1.0f + (sp_mine ? 0.34f : 0.20f) * sinf((sp_u / 0.45f) * 3.1415926f)
-                        : 1.0f;
-        float flash = sp_t > 0.0f ? sp_t * sp_t : 0.0f;
-        float bw = fmaxf(badge_r * 2.1f, text_size(num, fsz).x + FS(14)) * pop;
-        float bh = badge_r * 1.75f * pop;
+        float bw = fmaxf(badge_r * 2.1f, text_size(num, fsz).x + FS(14));
+        float bh = badge_r * 1.75f;
         Rectangle cap = {top.x - bw * 0.5f, top.y - bh * 0.5f, bw, bh};
-        if (sp_t > 0.0f) {
-            Color halo_c = sp_mine ? ColorLerp(sp_c, C_GOLD, 0.50f) : ColorLerp(sp_c, WHITE, 0.30f);
-            float ex = FS(3) + sp_u * FS(sp_mine ? 16 : 10);
-            Rectangle halo = {cap.x - ex, cap.y - ex * 0.8f, cap.width + ex * 2.0f, cap.height + ex * 1.6f};
-            DrawRectangleRoundedLinesEx(halo, 0.5f, 8, FS(sp_mine ? 2.4f : 1.6f), Fade(halo_c, sp_t * 0.85f));
-        }
-        Color cap_bg = flash > 0.0f ? ColorLerp(C_INK, ColorLerp(sp_c, C_GOLD, 0.45f), flash * (sp_mine ? 0.48f : 0.30f))
-                                    : C_INK;
-        Color cap_bd = flash > 0.0f ? ColorLerp(owner_c, sp_mine ? C_GOLD : WHITE, flash * 0.85f) : owner_c;
-        float cap_lw = FS(1.5f) + flash * FS(sp_mine ? 1.8f : 1.0f);
-        DrawRectangleRounded(cap, 0.5f, 8, cap_bg);
-        DrawRectangleRoundedLinesEx(cap, 0.5f, 8, cap_lw, cap_bd);
+        DrawRectangleRounded(cap, 0.5f, 8, C_INK);
+        DrawRectangleRoundedLinesEx(cap, 0.5f, 8, FS(1.5f), owner_c);
         Color num_col = total_vis > 0 ? C_TEXT : C_DIM;
         if (gr->neutral_units > 0 && total_vis == gr->neutral_units)
             num_col = (Color){222, 210, 188, 255};
-        if (flash > 0.0f)
-            num_col = ColorLerp(num_col, sp_mine ? C_GOLD : WHITE, flash * 0.85f);
         text_center(num, cap, fsz, num_col);
-        float below_y = cap.y + cap.height + FS(2.5f);
-        if (castle_spawning(r)) {
-            float rem_s = 0.0f;
-            float prog = spawn_cycle_progress(&rem_s);
-            bool mine_c = gr->owner == g.s.me;
-            bool soon = rem_s <= 1.0f;
-            float bar_w = fmaxf(FS(28), bw * 0.92f);
-            float bar_h = FS(mine_c ? 4.5f : 3.5f);
-            Rectangle track = {top.x - bar_w * 0.5f, below_y, bar_w, bar_h};
-            DrawRectangleRounded(track, 1.0f, 4, Fade(C_INK, 0.88f));
-            if (prog > 0.01f) {
-                float pulse = soon ? (0.5f + 0.5f * sinf((float)g.now * 16.0f)) : 0.0f;
-                Color fill_c = mine_c ? ColorLerp(owner_c, C_GOLD, soon ? 0.70f : 0.25f) : owner_c;
-                if (soon)
-                    fill_c = ColorLerp(fill_c, WHITE, pulse * (mine_c ? 0.45f : 0.25f));
-                Rectangle fill = {track.x, track.y, fmaxf(bar_h, track.width * prog), track.height};
-                DrawRectangleRounded(fill, 1.0f, 4, Fade(fill_c, mine_c ? 0.96f : 0.72f));
-            }
-            DrawRectangleRoundedLinesEx(track, 1.0f, 4, 1.0f,
-                                        Fade(soon && mine_c ? C_GOLD : C_EDGE, mine_c ? 0.85f : 0.55f));
-            below_y += bar_h + FS(2.5f);
-        }
         if (allied_count >= 2) {
             float afsz = fmaxf(FS(10), fsz * 0.52f);
             float aw = text_size(ally_tag, afsz).x + FS(10);
-            Rectangle acap = {top.x - aw * 0.5f, below_y, aw, afsz + FS(4)};
+            Rectangle acap = {top.x - aw * 0.5f, cap.y + cap.height + FS(2), aw, afsz + FS(4)};
             DrawRectangleRounded(acap, 0.4f, 6, C_INK);
             text_center(ally_tag, acap, afsz, C_GOLD);
         }
