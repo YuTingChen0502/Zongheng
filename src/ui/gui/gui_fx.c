@@ -36,11 +36,16 @@ typedef struct {
     Color c;
 } RingFx;
 
-typedef struct { char s[160]; Color c; float life; } Toast;
+typedef struct {
+    char s[176], base[160];
+    int times;
+    Color c;
+    float life;
+} Toast;
 
-#define NPART 1200
+#define NPART  1200
 #define NFLOAT 64
-#define NRING 96
+#define NRING  96
 #define NTOAST 5
 
 static Particle part[NPART];
@@ -141,9 +146,14 @@ static void floater_ex(int r, const char *s, Color c, float size, bool hud_top, 
         } else if (flt[i].life < flt[best].life) {
             best = i;
         }
+    /* a second text on the same castle while the first is still rising goes above it, not on top of it */
+    int stack = 0;
+    for (int i = 0; i < NFLOAT; i++)
+        if (i != best && flt[i].life > flt[i].max * 0.35f && flt[i].region == r)
+            stack++;
     Floater *f = &flt[best];
     f->region = r;
-    f->off = (Vector2){0.0f, hud_top ? -0.22f : -0.15f};
+    f->off = (Vector2){0.0f, (hud_top ? -0.22f : -0.15f) - 0.24f * (float)stack};
     f->max = f->life = pill ? 1.45f : 1.6f;
     f->rise = pill ? 0.52f : 0.45f;
     snprintf(f->s, sizeof f->s, "%s", s);
@@ -154,15 +164,23 @@ static void floater_ex(int r, const char *s, Color c, float size, bool hud_top, 
     f->pill = pill;
 }
 
-static void floater(int r, const char *s, Color c, float size)
-{
-    floater_ex(r, s, c, size, true, false, c);
-}
+static void floater(int r, const char *s, Color c, float size) { floater_ex(r, s, c, size, true, false, c); }
 
 void fx_toast(const char *msg, Color c)
 {
+    /* the same message again while it is still up: count it instead of stacking a copy */
+    for (int i = 0; i < NTOAST; i++) {
+        if (toast[i].life > 0 && strcmp(toast[i].base, msg) == 0) {
+            toast[i].times++;
+            snprintf(toast[i].s, sizeof toast[i].s, "%s ×%d", msg, toast[i].times);
+            toast[i].life = 4.0f;
+            return;
+        }
+    }
     memmove(&toast[1], &toast[0], sizeof toast[0] * (NTOAST - 1));
     snprintf(toast[0].s, sizeof toast[0].s, "%s", msg);
+    snprintf(toast[0].base, sizeof toast[0].base, "%s", msg);
+    toast[0].times = 1;
     toast[0].c = c;
     toast[0].life = 4.0f;
 }
@@ -231,7 +249,10 @@ static void event(const Event *e)
         fx_pulse(r, C_RED);
         shake(FS(7), 0.35f);
         if (e->a >= 0) {
-            snprintf(b, sizeof b, "%c 勝 +%d.%02d", pletter(e->a), e->value / CENTI, e->value % CENTI);
+            if (e->value > 0)
+                snprintf(b, sizeof b, "%c 勝 +%d.%02d", pletter(e->a), e->value / CENTI, e->value % CENTI);
+            else
+                snprintf(b, sizeof b, "%c 勝", pletter(e->a));
             floater(r, b, pa, 0.2f);
         } else {
             floater(r, "同歸於盡", C_RED, 0.2f);
@@ -330,10 +351,7 @@ static void event(const Event *e)
             snprintf(b, sizeof b, "密線接通：與 %c %s", pletter(mine ? e->b : e->a), g.s.name[mine ? e->b : e->a]);
             fx_toast(b, C_MAGENTA);
             sfx_play(SFX_LINE);
-        } else {
-            snprintf(b, sizeof b, "%c 和 %c 開了密線", pletter(e->a), pletter(e->b));
-            fx_toast(b, Fade(C_MAGENTA, 0.7f));
-        }
+        } /* other people's lines are in the log; a toast for each would bury the ones about us */
         break;
     case EV_LINE_CLOSE:
         if (mine || e->b == me) {
@@ -347,12 +365,8 @@ static void event(const Event *e)
             sfx_play(SFX_ERROR);
         }
         break;
-    case EV_CARD_USED: /* public: someone used a card, never which kind or on what */
-        if (!mine) {
-            snprintf(b, sizeof b, "%c 使用了一張情報卡", pletter(e->a));
-            fx_toast(b, C_GOLD);
-        }
-        sfx_play(SFX_CARD);
+    case EV_CARD_USED:      /* public: someone used a card, never which kind or on what */
+        sfx_play(SFX_CARD); /* someone else's card is a log line, not a toast */
         break;
     case EV_REVEAL_FAIL:
         if (mine) {
@@ -501,8 +515,8 @@ void fx_draw_board(void)
 
 void fx_draw_overlay(void)
 {
-    /* toasts: stacked under the header, centred over the board */
-    float y = g.map.y + FS(8);
+    /* toasts: stacked in the board's top-left corner, clear of the castles in the middle */
+    float y = g.map.y + FS(10);
     for (int i = 0; i < NTOAST; i++) {
         Toast *t = &toast[i];
         if (t->life <= 0)
@@ -510,9 +524,9 @@ void fx_draw_overlay(void)
         float a = fminf(1, t->life / 0.5f);
         float slide = t->life > 3.7f ? (t->life - 3.7f) / 0.3f : 0;
         Vector2 m = text_size(t->s, FS(15));
-        Rectangle r = {g.map.x + g.map.width / 2 - m.x / 2 - FS(16), y - slide * FS(20), m.x + FS(32), FS(30)};
-        DrawRectangleRounded(r, 0.5f, 8, Fade(C_INK, 0.90f * a));
-        DrawRectangleRoundedLinesEx(r, 0.5f, 8, 1, Fade(t->c, a));
+        Rectangle r = {g.map.x + FS(10) - slide * FS(20), y, m.x + FS(28), FS(30)};
+        DrawRectangleRounded(r, 0.25f, 6, Fade(C_INK, 0.92f * a));
+        DrawRectangleRec((Rectangle){r.x, r.y + FS(6), FS(3), r.height - FS(12)}, Fade(t->c, a));
         text_center(t->s, r, FS(15), Fade(t->c, a));
         y += FS(36);
     }
@@ -521,7 +535,8 @@ void fx_draw_overlay(void)
         float a = fminf(1, fminf(t / 0.5f, (3.2f - t) / 0.3f));
         float W = (float)GetScreenWidth();
         float cy = g.map.y + g.map.height * 0.42f;
-        DrawRectangleGradientH(0, (int)(cy - FS(44)), (int)(W / 2), (int)FS(88), Fade(banner_c, 0), Fade(banner_c, 0.75f * a));
+        DrawRectangleGradientH(0, (int)(cy - FS(44)), (int)(W / 2), (int)FS(88), Fade(banner_c, 0),
+                               Fade(banner_c, 0.75f * a));
         DrawRectangleGradientH((int)(W / 2), (int)(cy - FS(44)), (int)(W / 2), (int)FS(88), Fade(banner_c, 0.75f * a),
                                Fade(banner_c, 0));
         float size = FS(44) * (1 + 0.1f * fmaxf(0, (t - 2.9f) / 0.3f));

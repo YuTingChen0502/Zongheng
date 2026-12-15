@@ -162,7 +162,9 @@ void draw_ornate_frame(Rectangle r, Color outer, Color inner)
     Color corner = Fade(C_GOLD, 0.65f);
     Vector2 pts[4][3] = {
         {{r.x + off, r.y + off + arm}, {r.x + off, r.y + off}, {r.x + off + arm, r.y + off}},
-        {{r.x + r.width - off - arm, r.y + off}, {r.x + r.width - off, r.y + off}, {r.x + r.width - off, r.y + off + arm}},
+        {{r.x + r.width - off - arm, r.y + off},
+         {r.x + r.width - off, r.y + off},
+         {r.x + r.width - off, r.y + off + arm}},
         {{r.x + off, r.y + r.height - off - arm},
          {r.x + off, r.y + r.height - off},
          {r.x + off + arm, r.y + r.height - off}},
@@ -195,10 +197,7 @@ void panel(Rectangle r, Color fill)
     if (round > 0.25f)
         round = 0.25f;
     DrawRectangleRounded(r, round, 8, fill);
-    DrawRectangleRoundedLinesEx(r, round, 8, 1.0f, Fade(C_EDGE, 0.85f));
-    Rectangle in = rect_inset(r, FS(2));
-    if (in.width > FS(12) && in.height > FS(12))
-        DrawRectangleRoundedLinesEx(in, round, 8, 1.0f, Fade(C_GOLD, 0.10f));
+    DrawRectangleRoundedLinesEx(r, round, 8, 1.0f, Fade(C_EDGE, 0.35f));
 }
 
 bool mouse_in(Rectangle r) { return CheckCollisionPointRec(GetMousePosition(), r); }
@@ -214,12 +213,11 @@ bool button_colored(Rectangle r, const char *label, Color tint, bool enabled)
     bool hot = enabled && reach && mouse_in(r);
     if (reach && mouse_in(r))
         g.mouse_taken = true;
-    Color fill = enabled ? ColorLerp(C_PANEL2, tint, hot ? 0.45f : 0.22f) : Fade(C_PANEL2, 0.5f);
+    /* flat: a tinted fill, no outline; the hover brightens it */
+    Color fill = enabled ? ColorLerp(C_PANEL2, tint, hot ? 0.42f : 0.20f) : Fade(C_PANEL2, 0.45f);
     if (hot && IsMouseButtonDown(MOUSE_BUTTON_LEFT))
         fill = ColorLerp(fill, BLACK, 0.2f);
-    float round = 0.35f;
-    DrawRectangleRounded(r, round, 8, fill);
-    DrawRectangleRoundedLinesEx(r, round, 8, 1.0f, enabled ? Fade(tint, hot ? 0.9f : 0.5f) : Fade(C_EDGE, 0.5f));
+    DrawRectangleRounded(r, 0.18f, 6, fill);
     text_center(label, r, FS(15), enabled ? C_TEXT : C_FAINT);
     if (hot)
         want_pointer = true;
