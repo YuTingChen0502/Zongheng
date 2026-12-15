@@ -12,11 +12,16 @@ void header_draw(void)
     const World *w = &g.s.world;
     const Params *p = &g.s.params;
     Rectangle h = g.header;
-    DrawRectangleRec(h, Fade(BLACK, 0.25f));
-    DrawLineEx((Vector2){0, h.height}, (Vector2){h.width, h.height}, 1, Fade(C_EDGE, 0.8f));
-    text("縱橫", FS(18), FS(10), FS(30), C_GOLD);
-    if (g.s.replay)
-        text(g.s.local_replay ? "重播：剛才這一局" : "重播", FS(92), FS(20), FS(14), C_DIM);
+    DrawRectangleRec(h, C_HEADER_BG);
+    DrawLineEx((Vector2){0, h.height}, (Vector2){h.width, h.height}, theme_is_gufeng() ? FS(1.4f) : 1.0f,
+               Fade(C_EDGE, 0.85f));
+    text("縱橫", FS(18), FS(10), FS(30), theme_is_gufeng() ? C_TEXT : C_GOLD);
+    float sub_x = FS(92);
+    if (theme_is_gufeng()) {
+        draw_seal_stamp((Rectangle){FS(86), FS(14), FS(24), FS(24)}, "弈", C_SEAL);
+        sub_x = FS(118);
+    }
+    text(g.s.replay ? (g.s.local_replay ? "重播：剛才這一局" : "重播") : "即時外交策略", sub_x, FS(20), FS(14), C_DIM);
 
     if (g.s.phase >= 4 && p->match_ticks > 0) {
         int left = (p->match_ticks - w->tick) / TICKS_PER_SEC;
@@ -40,7 +45,7 @@ void header_draw(void)
         }
         /* match progress, endgame stretch in red */
         Rectangle bar = {cx - FS(150), FS(44), FS(300), FS(5)};
-        DrawRectangleRounded(bar, 1, 4, Fade(WHITE, 0.08f));
+        DrawRectangleRounded(bar, 1, 4, C_TRACK_BG);
         float eg = fmaxf(0, 1.0f - (float)p->endgame_ticks / (float)p->match_ticks);
         DrawRectangleRounded((Rectangle){bar.x + bar.width * eg, bar.y, bar.width * (1 - eg), bar.height}, 1, 4,
                              Fade(C_RED, 0.35f));
@@ -50,7 +55,8 @@ void header_draw(void)
             char eg_text[48];
             snprintf(eg_text, sizeof eg_text, "收網中 得分 ×%d", p->endgame_mult);
             Rectangle tag = {cx + m.x / 2 + FS(16), FS(12), text_size(eg_text, FS(15)).x + FS(20), FS(26)};
-            DrawRectangleRounded(tag, 0.5f, 6, Fade(C_RED, 0.75f + 0.25f * sinf((float)g.now * 5)));
+            DrawRectangleRounded(tag, theme_is_gufeng() ? 0.16f : 0.5f, 6,
+                                 Fade(C_RED, 0.80f + 0.20f * sinf((float)g.now * 5)));
             text_center(eg_text, tag, FS(15), WHITE);
         }
     }
@@ -64,6 +70,8 @@ void header_draw(void)
         g.muted = !g.muted;
     if (mouse_in(snd) && ui_live())
         tooltip("切換音效（S）");
+    Rectangle thm = {snd.x - FS(86), FS(12), FS(78), FS(32)};
+    draw_theme_button(thm);
 }
 
 /* ---------- side panel ---------- */
@@ -407,7 +415,7 @@ void log_draw(void)
 void bar_draw(void)
 {
     Rectangle b = g.bar;
-    DrawRectangleRec(b, (Color){11, 9, 8, 252});
+    DrawRectangleRec(b, C_BAR_BG);
     DrawLineEx((Vector2){0, b.y}, (Vector2){b.width, b.y}, 1, Fade(C_BRONZE, 0.7f));
     float y = b.y + (b.height - FS(14)) / 2 - FS(1);
     if (g.s.replay || g.s.replay_status[0]) { /* a replay, or zh-lab (no network to show) */
@@ -475,7 +483,7 @@ void transport_draw(void)
     if (!g.s.replay)
         return;
     Rectangle t = g.transport;
-    DrawRectangleRec(t, (Color){16, 13, 11, 250});
+    DrawRectangleRec(t, C_TRANSPORT_BG);
     DrawLineEx((Vector2){0, t.y}, (Vector2){t.width, t.y}, 1, Fade(C_BRONZE, 0.7f));
     float x = FS(14), y = t.y + FS(12), bh = FS(34);
     struct {
@@ -511,7 +519,7 @@ void transport_draw(void)
     int32_t total = g.s.replay_ticks > 0 ? g.s.replay_ticks : 1;
     Rectangle line = {x, y + bh / 2 - FS(4), t.width - x - FS(110), FS(8)};
     Rectangle hit = {line.x, y, line.width, bh};
-    DrawRectangleRounded(line, 1, 6, Fade(WHITE, 0.08f));
+    DrawRectangleRounded(line, 1, 6, C_TRACK_BG);
     float eg = fmaxf(0, 1.0f - (float)g.s.params.endgame_ticks / (float)total);
     DrawRectangleRounded((Rectangle){line.x + line.width * eg, line.y, line.width * (1 - eg), line.height}, 1, 6,
                          Fade(C_RED, 0.3f));
