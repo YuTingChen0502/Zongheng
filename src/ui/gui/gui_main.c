@@ -225,11 +225,11 @@ int ui_run(void)
 
         layout_compute();
         g.mouse_taken = false;
+        fx_events();
+        fx_update(g.dt);
         if (!login && g.s.phase >= 4 && g.s.map.n > 0)
             map_prepare_3d();
         g.hover = g.s.phase >= 4 ? cell_at(GetMousePosition()) : -1;
-        fx_events();
-        fx_update(g.dt);
 
         BeginDrawing();
         ClearBackground(C_BG);

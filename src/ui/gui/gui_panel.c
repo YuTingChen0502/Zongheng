@@ -44,6 +44,59 @@ void header_draw(void)
             DrawRectangleRounded(tag, 0.5f, 6, Fade(C_RED, 0.75f + 0.25f * sinf((float)g.now * 5)));
             text_center(eg_text, tag, FS(15), WHITE);
         }
+        /* global castle spawn countdown pill (left of the clock) */
+        if (g.s.phase == 4 && p->spawn_interval > 0) {
+            float iv = (float)p->spawn_interval;
+            float elapsed = (float)(w->tick % p->spawn_interval) + g.frac;
+            if (elapsed < 0.0f)
+                elapsed = 0.0f;
+            if (elapsed > iv)
+                elapsed = iv;
+            float s_prog = elapsed / iv;
+            float rem_s = fmaxf(0.0f, (iv - elapsed) / (float)TICKS_PER_SEC);
+            int rem_ceil = (int)ceilf(rem_s);
+            if (rem_ceil < 1)
+                rem_ceil = 1;
+            bool soon = rem_s <= 1.0f;
+            bool just_popped = (w->tick > 0 && elapsed < 0.7f * (float)TICKS_PER_SEC);
+            float beat = soon ? (0.5f + 0.5f * sinf((float)g.now * 16.0f)) : 0.0f;
+
+            char sbuf[32];
+            if (just_popped)
+                snprintf(sbuf, sizeof sbuf, "產兵 +1");
+            else
+                snprintf(sbuf, sizeof sbuf, "產兵 %ds", rem_ceil);
+
+            float pw = FS(106), ph = FS(28);
+            Rectangle pill = {cx - FS(150) - pw - FS(16), FS(14), pw, ph};
+            if (pill.x > FS(196)) {
+                Color me_c = player_color(g.s.me);
+                Color acc = just_popped ? C_GOLD : soon ? ColorLerp(me_c, C_GOLD, 0.7f) : me_c;
+                Color bg = just_popped ? ColorLerp(C_INK, C_GOLD, 0.24f) : Fade(C_INK, 0.90f);
+                DrawRectangleRounded(pill, 0.5f, 8, bg);
+                DrawRectangleRoundedLinesEx(pill, 0.5f, 8, just_popped || soon ? FS(1.6f) : 1.0f,
+                                            Fade(acc, just_popped ? 0.95f : soon ? (0.70f + 0.30f * beat) : 0.75f));
+
+                /* circular countdown dial on the left of the pill */
+                Vector2 dc = {pill.x + FS(16), pill.y + ph * 0.5f};
+                float dr = FS(8.5f);
+                DrawRing(dc, dr - FS(2.4f), dr, 0, 360, 24, Fade(C_EDGE, 0.45f));
+                DrawRing(dc, dr - FS(2.4f), dr, -90.0f, -90.0f + 360.0f * s_prog, 24,
+                         just_popped ? C_GOLD : ColorLerp(acc, WHITE, beat * 0.35f));
+
+                Rectangle tr = {pill.x + FS(28), pill.y, pill.width - FS(32), pill.height};
+                Color tc = just_popped ? C_GOLD : soon ? ColorLerp(C_TEXT, C_GOLD, 0.65f + 0.35f * beat) : C_TEXT;
+                text_center(sbuf, tr, FS(13), tc);
+
+                if (mouse_in(pill) && ui_live()) {
+                    char tip[96];
+                    snprintf(tip, sizeof tip, "每 %.0f 秒未滿編城池自動產兵 +1（下次：%.1f 秒）",
+                             iv / (float)TICKS_PER_SEC, rem_s);
+                    tooltip(tip);
+                    g.mouse_taken = true;
+                }
+            }
+        }
     }
 
     float bx = h.width - FS(14);
