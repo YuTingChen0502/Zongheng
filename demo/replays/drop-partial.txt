@@ -1,14 +1,41 @@
 highlights:
-  tick    61  fight in c1, winner A
-  tick   103  D offline from here (5.7)
-  tick   108  fight in c4, winner D
-replay: 4 players, seed bb0e06e6ffdb29d9, 580 records, tick 160/160, fingerprint 4eaafd41e03a2e29
-  D offline from tick 103
-  A score 162.00 units 3
-  B score 124.00 units 5
-  C score 168.00 units 3
-  D score 146.00 units 4 (offline)
-  A mission: 結束時身在聯手之中 -> not done
-  B mission: 結束時身在聯手之中 -> not done
-  C mission: 結束時積分贏過 B -> DONE
-  D mission: 結束時身在聯手之中 -> not done
+  tick    19  fight in N2, winner B
+  tick    19  fight in N3, winner D
+  tick    22  fight in N1, winner A
+  tick    27  B joins C in C
+  tick    31  C defects in C
+  tick    31  fight in C, winner -
+  tick    32  D joins C in C
+  tick    35  fight in A, winner A
+  tick    41  fight in B, winner C
+  tick    42  D defects in C
+  tick    42  fight in C, winner D
+  tick    43  fight in C, winner D
+  tick    52  D joins A in A
+  tick    64  fight in N2, winner C
+  tick    68  fight in N5, winner -
+  tick    71  fight in C, winner -
+  tick    93  fight in B, winner C
+  tick    95  fight in N2, winner A
+  tick    98  B joins A in A
+  tick    98  fight in N1, winner A
+  tick   103  C offline from here (5.7)
+  tick   103  D defects in N1
+  tick   103  fight in N1, winner D
+  tick   111  fight in N4, winner -
+  tick   116  C failed a reveal, back to B
+  tick   118  fight in B, winner C
+  tick   122  fight in B, winner C
+  tick   122  fight in D, winner A
+  tick   124  fight in B, winner -
+  tick   126  C eliminated
+  tick   153  fight in D, winner D
+  tick   153  fight in N4, winner -
+  tick   153  fight in N5, winner D
+  tick   153  B eliminated
+replay: 4 players, seed cd93810e27f4df63, 576 records, tick 160/160, fingerprint 278b29db507e21fe
+  C offline from tick 103
+  A score 286.34 units 5
+  B score 64.66 units 0
+  C score 234.00 units 0 (offline)
+  D score 331.00 units 18

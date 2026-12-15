@@ -1,0 +1,45 @@
+highlights:
+  tick    19  fight in N2, winner C
+  tick    20  fight in N2, winner B
+  tick    29  B joins A in A
+  tick    32  C joins D in D
+  tick    38  fight in C, winner D
+  tick    39  fight in C, winner D
+  tick    43  A defects in A
+  tick    43  fight in A, winner A
+  tick    43  fight in N2, winner -
+  tick    68  fight in N2, winner D
+  tick    73  D defects in C
+  tick    73  fight in C, winner D
+  tick    73  C eliminated
+  tick    75  D joins A in A
+  tick    80  fight in C, winner B
+  tick    85  fight in N3, winner A
+  tick    93  fight in N3, winner -
+  tick   100  fight in B, winner A
+  tick   100  fight in C, winner A
+  tick   105  fight in D, winner D
+  tick   130  fight in N1, winner B
+  tick   148  A joins D in B
+  tick   148  fight in C, winner A
+  tick   161  fight in D, winner D
+  tick   161  fight in N2, winner D
+  tick   161  fight in N3, winner D
+  tick   162  B joins D in A
+  tick   165  fight in N1, winner -
+  tick   166  B defects in A
+  tick   166  fight in A, winner B
+  tick   176  fight in N2, winner -
+  tick   180  fight in A, winner D
+  tick   183  fight in N1, winner A
+  tick   185  fight in N1, winner -
+  tick   185  fight in N4, winner -
+  tick   200  A defects in A
+  tick   200  fight in A, winner -
+  tick   226  fight in A, winner B
+  tick   234  fight in N5, winner A
+replay: 4 players, seed 3850c6f502e7fe24, 952 records, tick 240/240, fingerprint ace284cd9be75742
+  A score 355.00 units 14
+  B score 272.00 units 2
+  C score 20.00 units 0
+  D score 667.00 units 17

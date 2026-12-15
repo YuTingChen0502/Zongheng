@@ -227,7 +227,7 @@ static int run_check(int32_t until, const char *expect)
 
 /* ---------- live: a spectator (5.12, P1) ----------
  * The server sends the setup (without addresses), the command log so far, then every record as
- * it logs it, and at the end the missions and MSG_END. We only send heartbeats. */
+ * it logs it, and at the end MSG_END. We only send heartbeats. */
 
 static int srv_fd = -1;
 static FrameReader srv_rd;
@@ -380,7 +380,6 @@ void ui_snapshot(UiSnapshot *s)
 
 /* The replay sends nothing: every command already happened. */
 bool ui_queue_move(int from, int count, int dest) { (void)from; (void)count; (void)dest; return false; }
-void ui_queue_fire(int region) { (void)region; }
 bool ui_queue_join(int region) { (void)region; return false; }
 void ui_queue_defect(void) {}
 void ui_toggle_allow(int player) { (void)player; }

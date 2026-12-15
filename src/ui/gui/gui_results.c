@@ -16,7 +16,7 @@ static void ranking(int *order)
 {
     for (int k = 0; k < g.s.n; k++)
         order[k] = k;
-    for (int i = 1; i < g.s.n; i++) /* final points: missions included (R1.6) */
+    for (int i = 1; i < g.s.n; i++) /* final points (R1.4) */
         for (int j = i; j > 0 && ui_final_score(&g.s, order[j]) > ui_final_score(&g.s, order[j - 1]); j--) {
             int t = order[j];
             order[j] = order[j - 1];

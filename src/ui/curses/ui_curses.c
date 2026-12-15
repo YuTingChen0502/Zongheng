@@ -245,7 +245,7 @@ static void draw_side(int src, int count)
     int order[MAX_P];
     for (int k = 0; k < snap.n; k++)
         order[k] = k;
-    for (int i = 1; i < snap.n; i++) /* insertion sort by score, ties by id (R1.4); missions count at the end */
+    for (int i = 1; i < snap.n; i++) /* insertion sort by score, ties by id (R1.4) */
         for (int j = i; j > 0 && ui_final_score(&snap, order[j]) > ui_final_score(&snap, order[j - 1]); j--) {
             int t = order[j];
             order[j] = order[j - 1];
@@ -339,7 +339,7 @@ static void draw_side(int src, int count)
     }
     y++;
     static const char *help[] = {
-        "方向鍵/hjkl 游標",  "Enter 選人馬/出發", "1-9 人數  Esc 取消", "f 交火    a 聯手",
+        "方向鍵/hjkl 游標",  "Enter 選人馬/出發", "1-9 人數  Esc 取消", "a 聯手",
         "d 倒戈 p+字母 允許", "c+字母 密線/掛斷",  "m 傳話 v 語音 q 離開",  "w 監視 e+兩字母監聽",
     };
     static const char *replay_help[] = {

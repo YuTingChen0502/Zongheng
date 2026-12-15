@@ -1,20 +1,62 @@
 highlights:
-  tick    43  B offline from here (5.7)
-  tick    53  B failed a reveal, back to d1
-  tick    56  B back in the match (rejoin)
-  tick    60  fight in c5, winner D
-  tick    61  B failed a reveal, back to e2
-  tick   100  fight in b5, winner C
-  tick   165  fight in d2, winner B
-  tick   180  fight in c4, winner C
-replay: 4 players, seed 449ac19a94a5ae53, 945 records, tick 240/240, fingerprint a3e38277e1a7d895
-  B offline from tick 43
-  B back from tick 56
-  A score 256.00 units 3
-  B score 258.00 units 6 (rejoined)
-  C score 322.00 units 3
-  D score 322.00 units 4
-  A mission: 結束時積分贏過 C -> not done
-  B mission: 結束時擁有 5 塊以上地盤 -> not done
-  C mission: 結束時積分贏過 A -> DONE
-  D mission: 結束時擁有 5 塊以上地盤 -> not done
+  tick    20  fight in N1, winner B
+  tick    24  fight in A, winner -
+  tick    28  fight in N3, winner D
+  tick    36  fight in N4, winner A
+  tick    39  B joins C in C
+  tick    43  C offline from here (5.7)
+  tick    43  C failed a reveal, back to C
+  tick    47  fight in A, winner -
+  tick    48  fight in A, winner -
+  tick    49  B defects in C
+  tick    49  fight in C, winner C
+  tick    50  fight in C, winner C
+  tick    54  C failed a reveal, back to C
+  tick    56  C back in the match (rejoin)
+  tick    56  A joins D in D
+  tick    56  fight in N3, winner A
+  tick    57  B joins C in C
+  tick    72  fight in A, winner -
+  tick    72  fight in C, winner -
+  tick    73  fight in D, winner C
+  tick    78  fight in N5, winner -
+  tick    79  fight in N3, winner C
+  tick    98  D joins C in D
+  tick    98  fight in A, winner C
+  tick    98  fight in N3, winner D
+  tick   104  fight in C, winner B
+  tick   105  fight in B, winner A
+  tick   117  fight in N4, winner C
+  tick   128  fight in A, winner -
+  tick   128  fight in D, winner -
+  tick   136  A defects in C
+  tick   136  fight in C, winner A
+  tick   137  fight in C, winner A
+  tick   146  fight in A, winner A
+  tick   155  fight in A, winner B
+  tick   161  fight in B, winner -
+  tick   170  fight in N3, winner -
+  tick   175  fight in N4, winner A
+  tick   181  B joins C in N1
+  tick   182  D joins C in N1
+  tick   187  fight in A, winner C
+  tick   198  A joins D in D
+  tick   198  fight in A, winner A
+  tick   198  fight in B, winner A
+  tick   204  fight in N4, winner D
+  tick   206  D defects in N4
+  tick   206  fight in N4, winner D
+  tick   206  B eliminated
+  tick   207  A defects in D
+  tick   207  fight in D, winner D
+  tick   214  fight in D, winner D
+  tick   217  fight in N5, winner -
+  tick   224  fight in N1, winner A
+  tick   228  A joins D in C
+replay: 4 players, seed 4e24c80f00f6315b, 941 records, tick 240/240, fingerprint a11523b01ae47c58
+  C offline from tick 43
+  C back from tick 56
+  A score 524.50 units 8
+  B score 193.00 units 0
+  C score 454.75 units 3 (rejoined)
+  D score 308.25 units 17

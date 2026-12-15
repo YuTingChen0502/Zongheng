@@ -11,7 +11,7 @@
  * when it set out (engine.c depart()), so a new 行軍時間 applies to marches sent after the change.
  * Panel values can be saved as a "key = value" file (params.h: params_format / params_parse).
  *
- * Not here: secret-line messages, intel cards and secret missions need the server.
+ * Not here: secret-line messages and intel cards need the server.
  */
 #include <getopt.h>
 #include <inttypes.h>

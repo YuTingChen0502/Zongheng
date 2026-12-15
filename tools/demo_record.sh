@@ -12,7 +12,7 @@ mkdir -p "$out"
 build/zh-server -p 0 --autostart -n 6 -o "$out/match6.zhlog" </dev/null >build/demo-match6.out 2>&1 &
 mpid=$!
 
-# the conflicts (5.7, 5.8, rejoin, missions): the integration test stages them
+# the conflicts (5.7, 5.8, rejoin, spectator): the integration test stages them
 ITEST_ONLY="kill2 partial rejoin relay resync4 resync2 spectate" sh tests/integration/itest.sh
 cp build/itest-kill2.zhlog "$out/drop-two.zhlog"         # two players killed at once (5.7)
 cp build/itest-partial.zhlog "$out/drop-partial.zhlog"   # last tick reached only some peers (5.7)
@@ -22,7 +22,7 @@ cp build/itest-rejoin.zhlog "$out/rejoin.zhlog"          # killed, then back wit
 for c in relay resync4 resync2; do
     grep -v '\] tick [0-9]*/' "build/itest-$c.out" >"$out/$c.server.txt"
 done
-cp build/itest-spectate.zhlog "$out/missions.zhlog"      # secret missions revealed at the end
+cp build/itest-spectate.zhlog "$out/spectate.zhlog"      # the match a live spectator followed
 
 wait "$mpid"
 for f in "$out"/*.zhlog; do

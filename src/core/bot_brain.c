@@ -109,7 +109,7 @@ static void simple(const BotIO *io, uint8_t op, int a, int b)
     io->cmd(io->ctx, &c);
 }
 
-/* A deliberately simple strategy (P0): every 2 seconds each stack walks toward the nearest
+/* A deliberately simple strategy (P0): about every 2 seconds (at a random tick) each stack walks toward the nearest
  * object, unowned territory, or weaker enemy. Bots let anyone join them; a bot facing a
  * stronger side asks to join it instead of dying, and in the endgame it may defect
  * (R1.3 pushes alliances apart). It reads the full world (no fog) for now. */
@@ -126,7 +126,10 @@ void bot_decide(const BotView *v, const BotIO *io)
                 simple(io, CMD_ALLOW, 1, k);
         return;
     }
-    if ((w->tick + me) % (2 * TICKS_PER_SEC) != 0)
+    /* About once every 2 seconds, at a random tick. A fixed stagger ((tick + me) % 8) let the bot
+     * that always moved last in each round react to everyone else's departures, and with instant
+     * captures that compounded: player B won 57% of 6-player zh-sim matches (docs/balance.md). */
+    if (rng_below(v->rng, 2 * TICKS_PER_SEC) != 0)
         return;
 
     if (v->nhand > 0 && io->card) { /* use cards as they come: watch the biggest foreign stack, tap whoever is talking */
