@@ -122,6 +122,8 @@ void widgets_frame_end(void); /* tooltip and mouse cursor */
 
 bool font_init(const char *path);
 void font_set_serif(bool serif);
+enum { FACE_THEME = 0, FACE_SANS, FACE_SERIF };
+void font_face(int face);    /* FACE_*: the face text() draws with (menus mix them) */
 void font_free(void);
 void font_frame_end(void);    /* next frame: re-read the display scale (the window may have moved) */
 void text(const char *s, float x, float y, float size, Color c);
@@ -229,9 +231,29 @@ int host_addresses(char out[][16], int max);
 
 /* ---------- screens ---------- */
 
+/* gui_menu.c: the menus' kit. Text sizes in points at 1280x800 (FS scales them). */
+#define M_H1 28    /* card titles */
+#define M_BTN 18   /* button labels (20 on tall buttons) */
+#define M_FIELD 20 /* text typed into a field */
+#define M_BODY 17  /* row labels, body text */
+#define M_LABEL 16 /* field labels */
+#define M_HINT 15  /* hints: the smallest text on these screens */
+enum { MB_PRIMARY, MB_SECONDARY, MB_DANGER, MB_SELECTED };
+bool mbutton(Rectangle r, const char *label, int kind, bool enabled);
+int msegment(Rectangle r, const char *const *items, int n, int sel, bool enabled);
+bool mswitch(Rectangle r, bool *on);
+void mcard(Rectangle r);
+float mtitle(Rectangle card, const char *t);
+Color mhint(void);
 bool text_field(Rectangle r, const char *label, char *buf, size_t cap, int *focus, int id, bool ascii_only);
+void menu_begin(void);        /* the menus' face (sans) for what follows */
+void menu_end(void);
 void menu_draw(void);
-void page_title(Rectangle box, const char *t);
+void lobby_card(void);
+void menu_theme_button(void);
+bool settings_card(bool esc); /* true when its 返回 (or Esc, if esc) was pressed */
+bool settings_typing(void);   /* a settings text field has the keyboard */
+int pause_card(void);         /* 1 close, 2 設定, 3 離開這一局 */
 void waiting_draw(void);
 void results_draw(void);
 

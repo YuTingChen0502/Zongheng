@@ -137,84 +137,93 @@ void settings_toggle_fullscreen(void)
 /* ---------- the page ---------- */
 
 static int tab;
+static int pfocus = -1; /* 玩家 page text fields: 0 name, 1 server */
 
-static void row_label(const char *label, Rectangle r)
+bool settings_typing(void) { return tab == 2 && pfocus >= 0; }
+
+/* One row: label on the left, the control from x2 on; returns the control's area. */
+static Rectangle row(Rectangle a, float *y, const char *label, float h)
 {
-    text(label, r.x, r.y + (r.height - FS(17)) / 2, FS(17), C_TEXT);
+    text(label, a.x, *y + (h - FS(M_BODY)) / 2, FS(M_BODY), C_TEXT);
+    Rectangle c = {a.x + FS(120), *y, a.width - FS(120), h};
+    *y += h + FS(22);
+    return c;
 }
+
+static void hint_at(float x, float y, const char *s) { text(s, x, y, FS(M_HINT), mhint()); }
 
 /* A horizontal slider 0..100; returns true while it changes the value. */
 static bool slider(Rectangle r, int *v)
 {
-    static Rectangle held;
+    static bool held;
     bool reach = ui_live() || g.in_modal;
     Vector2 m = GetMousePosition();
-    if (reach && mouse_in(r)) {
+    Rectangle hit = {r.x - FS(10), r.y, r.width + FS(20), r.height};
+    if (reach && mouse_in(hit)) {
         g.mouse_taken = true;
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-            held = r;
+            held = true;
     }
-    bool holding = IsMouseButtonDown(MOUSE_BUTTON_LEFT) && held.width > 0 && held.x == r.x && held.y == r.y;
     if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT))
-        held = (Rectangle){0};
+        held = false;
     int old = *v;
-    if (holding)
+    if (held)
         *v = clampi((int)lroundf((m.x - r.x) / r.width * 100.0f), 0, 100);
     float cy = r.y + r.height / 2;
-    DrawRectangleRounded((Rectangle){r.x, cy - FS(3), r.width, FS(6)}, 1, 6, C_TRACK_BG);
-    DrawRectangleRounded((Rectangle){r.x, cy - FS(3), r.width * (float)*v / 100.0f, FS(6)}, 1, 6, C_GOLD);
-    DrawCircleV((Vector2){r.x + r.width * (float)*v / 100.0f, cy}, FS(9), holding ? C_TEXT : C_GOLD);
+    Color fill = theme_is_gufeng() ? C_SEAL : C_GOLD;
+    DrawRectangleRounded((Rectangle){r.x, cy - FS(3), r.width, FS(6)}, 1, 6, Fade(C_TEXT, 0.15f));
+    DrawRectangleRounded((Rectangle){r.x, cy - FS(3), r.width * (float)*v / 100.0f, FS(6)}, 1, 6, fill);
+    Vector2 k = {r.x + r.width * (float)*v / 100.0f, cy};
+    DrawCircleV(k, FS(11), fill);
+    DrawCircleV(k, FS(5), theme_is_gufeng() ? (Color){252, 248, 240, 255} : C_DARK_TEXT);
     return *v != old;
 }
 
 static void page_display(Rectangle a)
 {
-    float y = a.y, rh = FS(44), x2 = a.x + FS(150);
-    row_label("風格", (Rectangle){a.x, y, 0, rh});
-    static const char *styles[] = {"玄銅（暗色）", "水墨（宣紙）"};
-    static const int ids[] = {THEME_CLASSIC, THEME_GUFENG};
-    for (int i = 0; i < 2; i++) {
-        Rectangle b = {x2 + (float)i * FS(152), y + FS(4), FS(144), FS(36)};
-        if (button(b, styles[i], true, g.theme == ids[i]) && g.theme != ids[i]) {
-            theme_set(ids[i]);
-            cfg.theme = g.theme;
-            config_save();
-        }
+    float y = a.y;
+    static const char *styles[] = {"水墨（宣紙）", "玄銅（暗色）"};
+    int cur = g.theme == THEME_GUFENG ? 0 : 1;
+    Rectangle c = row(a, &y, "風格", FS(46));
+    int pick = msegment((Rectangle){c.x, c.y, FS(280), c.height}, styles, 2, cur, true);
+    if (pick != cur) {
+        theme_set(pick == 0 ? THEME_GUFENG : THEME_CLASSIC);
+        font_face(FACE_SANS); /* theme_set reset the faces; the menus draw in sans */
+        cfg.theme = g.theme;
+        config_save();
     }
-    text("T 也可以切換", x2 + FS(316), y + FS(13), FS(14), C_FAINT);
-    y += rh + FS(10);
-    row_label("全螢幕", (Rectangle){a.x, y, 0, rh});
-    if (button((Rectangle){x2, y + FS(4), FS(90), FS(36)}, cfg.fullscreen ? "開" : "關", true, cfg.fullscreen))
+    hint_at(c.x + FS(296), c.y + FS(14), "或按 T");
+
+    c = row(a, &y, "全螢幕", FS(30));
+    bool full = cfg.fullscreen;
+    if (mswitch((Rectangle){c.x, c.y, FS(56), FS(30)}, &full))
         settings_toggle_fullscreen();
-    text("F11 也可以切換", x2 + FS(104), y + FS(13), FS(14), C_FAINT);
-    y += rh + FS(10);
-    row_label("視窗大小", (Rectangle){a.x, y, 0, rh});
-    for (int i = 0; i < NWIN; i++) {
-        char lab[24];
-        snprintf(lab, sizeof lab, "%d×%d", win_w[i], win_h[i]);
-        Rectangle b = {x2 + (float)i * FS(132), y + FS(4), FS(124), FS(36)};
-        if (button(b, lab, !cfg.fullscreen, cfg.win == i) && cfg.win != i) {
-            cfg.win = i;
-            apply_window();
-            config_save();
-        }
+    hint_at(c.x + FS(130), c.y + FS(6), "F11 也可以切換");
+
+    c = row(a, &y, "視窗大小", FS(46));
+    static const char *sizes[] = {"1280 × 800", "1600 × 1000", "1920 × 1080"};
+    int w = msegment((Rectangle){c.x, c.y, fminf(c.width, FS(420)), c.height}, sizes, NWIN, cfg.win, !cfg.fullscreen);
+    if (w != cfg.win) {
+        cfg.win = w;
+        apply_window();
+        config_save();
     }
-    y += rh + FS(4);
-    text("視窗也可以直接拖曳邊框縮放，介面會跟著調整。", a.x, y + FS(8), FS(14), C_FAINT);
+    hint_at(c.x, y - FS(12), cfg.fullscreen ? "全螢幕時不能調整視窗大小。" : "也可以直接拖曳視窗邊框，畫面會跟著縮放。");
 }
 
 static void page_audio(Rectangle a)
 {
-    float y = a.y, rh = FS(44), x2 = a.x + FS(150);
-    row_label("音效", (Rectangle){a.x, y, 0, rh});
-    if (button((Rectangle){x2, y + FS(4), FS(90), FS(36)}, g.muted ? "關" : "開", true, !g.muted)) {
-        g.muted = !g.muted;
+    float y = a.y;
+    Rectangle c = row(a, &y, "音效", FS(30));
+    bool on = !g.muted;
+    if (mswitch((Rectangle){c.x, c.y, FS(56), FS(30)}, &on)) {
+        g.muted = !on;
         config_save();
     }
-    text("遊戲中按 S 也可以切換", x2 + FS(104), y + FS(13), FS(14), C_FAINT);
-    y += rh + FS(10);
-    row_label("音量", (Rectangle){a.x, y, 0, rh});
-    Rectangle sl = {x2 + FS(8), y + FS(10), FS(260), FS(24)};
+    hint_at(c.x + FS(130), c.y + FS(6), "遊戲中按 S 也可以切換");
+
+    c = row(a, &y, "音量", FS(40));
+    Rectangle sl = {c.x + FS(10), c.y, FS(300), c.height};
     if (slider(sl, &cfg.volume))
         SetMasterVolume((float)cfg.volume / 100.0f);
     if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT) && mouse_in(sl)) {
@@ -223,9 +232,10 @@ static void page_audio(Rectangle a)
     }
     char pct[16];
     snprintf(pct, sizeof pct, "%d%%", cfg.volume);
-    text(pct, sl.x + sl.width + FS(20), y + FS(12), FS(17), C_DIM);
-    y += rh + FS(10);
-    if (button((Rectangle){x2, y + FS(4), FS(90), FS(36)}, "試聽", !g.muted, false))
+    text(pct, sl.x + sl.width + FS(24), c.y + (c.height - FS(M_BODY)) / 2, FS(M_BODY), C_TEXT);
+
+    c = row(a, &y, "", FS(44));
+    if (mbutton((Rectangle){c.x, c.y, FS(120), c.height}, "試聽", MB_SECONDARY, !g.muted))
         sfx_play(SFX_CAPTURE);
 }
 
@@ -233,57 +243,67 @@ static void page_player(Rectangle a)
 {
     static char name[NAME_LEN + 1], server[80];
     static bool filled;
-    static int focus = -1;
-    if (!filled || (focus < 0 && (strcmp(name, cfg.name) != 0 || strcmp(server, cfg.server) != 0))) {
+    if (!filled || (pfocus < 0 && (strcmp(name, cfg.name) != 0 || strcmp(server, cfg.server) != 0))) {
         snprintf(name, sizeof name, "%s", cfg.name);
         snprintf(server, sizeof server, "%s", cfg.server);
         filled = true;
     }
-    float w = fminf(a.width, FS(440));
-    Rectangle f1 = {a.x, a.y + FS(26), w, FS(42)}, f2 = {a.x, a.y + FS(106), w, FS(42)};
     if (IsKeyPressed(KEY_TAB))
-        focus = focus == 0 ? 1 : 0;
-    text_field(f1, "預設名字（最多 16 個位元組）", name, sizeof name, &focus, 0, false);
-    text_field(f2, "上次連線的 server 位址", server, sizeof server, &focus, 1, true);
+        pfocus = pfocus == 0 ? 1 : 0;
+    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER))
+        pfocus = -1;
+    float w = fminf(a.width, FS(440));
+    float y = a.y + FS(M_LABEL + 10);
+    text_field((Rectangle){a.x, y, w, FS(50)}, "預設名字（最多 16 個位元組）", name, sizeof name, &pfocus, 0, false);
+    y += FS(50 + 34 + M_LABEL);
+    text_field((Rectangle){a.x, y, w, FS(50)}, "上次加入的房主位址", server, sizeof server, &pfocus, 1, true);
     if (strcmp(name, cfg.name) != 0 || strcmp(server, cfg.server) != 0) {
         snprintf(cfg.name, sizeof cfg.name, "%s", name);
         snprintf(cfg.server, sizeof cfg.server, "%s", server);
         config_save();
     }
-    text("改了就會存檔；建立或加入房間時也會記住。", a.x, a.y + FS(166), FS(14), C_FAINT);
+    hint_at(a.x, y + FS(64), "改了就會存檔；在「開始遊戲」輸入的也會記住。");
 }
 
 static void page_keys(Rectangle a)
 {
     static const char *rows[][2] = {
-        {"拖曳 自己的城 → 相鄰城", "派兵（派 50%／100% 用面板按鈕或 / 切換）"},
-        {"左鍵 自己的城，再點目標", "派兵；滾輪或 −／＋ 調整人數"},
+        {"拖曳 自己的城 → 鄰城", "派兵（一半或全部，面板按鈕或 / 切換）"},
+        {"點自己的城，再點目標", "派兵；滾輪或 − ＋ 調整人數"},
         {"右鍵 城池", "動作選單：派兵、聯手、監視"},
-        {"方向鍵／hjkl，Enter", "移動游標、選取或派兵；1–9 先選人數"},
-        {"a / d / p", "聯手 / 倒戈 / 允許某人加入"},
-        {"c / m / v", "密線 / 傳話 / 語音"},
-        {"w / e", "情報卡：監視 / 監聽"},
-        {"Esc", "取消選取；沒有選取時開啟選單"},
-        {"S / T / F11 / Q", "音效開關 / 切換風格 / 全螢幕 / 離開"},
+        {"方向鍵 / hjkl　Enter", "移動游標、選取、派兵；1–9 先選人數"},
+        {"A　D　P", "聯手　倒戈　允許某人加入"},
+        {"C　M　V", "密線　傳話　語音"},
+        {"W　E", "情報卡：監視　監聽"},
+        {"Esc", "取消選取；沒有選取時打開選單"},
+        {"S　T　F11　Q", "音效　風格　全螢幕　離開"},
     };
     float y = a.y;
     for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
-        text(rows[i][0], a.x, y, FS(15), C_GOLD);
-        text_fit(rows[i][1], a.x + FS(230), y, FS(15), a.width - FS(230), C_TEXT);
-        y += FS(30);
+        if (i % 2 == 0)
+            DrawRectangleRec((Rectangle){a.x - FS(8), y - FS(6), a.width + FS(8), FS(34)}, Fade(C_TEXT, 0.04f));
+        text(rows[i][0], a.x, y, FS(M_LABEL), C_TEXT);
+        text_fit(rows[i][1], a.x + FS(230), y, FS(M_LABEL), a.width - FS(230), C_DIM);
+        y += FS(34);
     }
 }
 
+/* The settings pages: tabs down the left, the page on the right. */
 void settings_draw(Rectangle a)
 {
     static const char *tabs[] = {"畫面", "音效", "玩家", "操作"};
+    float nav = FS(130);
     for (int i = 0; i < 4; i++) {
-        Rectangle t = {a.x + (float)i * FS(104), a.y, FS(96), FS(36)};
-        if (button(t, tabs[i], true, tab == i))
+        Rectangle t = {a.x, a.y + (float)i * FS(54), nav, FS(46)};
+        bool on = tab == i;
+        if (mbutton(t, tabs[i], on ? MB_SELECTED : MB_SECONDARY, true) && tab != i) {
             tab = i;
+            pfocus = -1;
+        }
     }
-    DrawLineEx((Vector2){a.x, a.y + FS(48)}, (Vector2){a.x + a.width, a.y + FS(48)}, 1, Fade(C_EDGE, 0.7f));
-    Rectangle body = {a.x, a.y + FS(66), a.width, a.height - FS(66)};
+    DrawLineEx((Vector2){a.x + nav + FS(24), a.y}, (Vector2){a.x + nav + FS(24), a.y + a.height}, 1.0f,
+               Fade(C_EDGE, 0.45f));
+    Rectangle body = {a.x + nav + FS(48), a.y + FS(4), a.width - nav - FS(48), a.height - FS(4)};
     switch (tab) {
     case 0: page_display(body); break;
     case 1: page_audio(body); break;

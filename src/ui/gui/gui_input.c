@@ -326,7 +326,7 @@ static void map_key(int ch)
 void input_keys(void)
 {
     if (g.modal == MODAL_PAUSE) {
-        if (IsKeyPressed(KEY_ESCAPE) && g.modal_frame != g.frame)
+        if (IsKeyPressed(KEY_ESCAPE) && g.modal_frame != g.frame && !settings_typing())
             pause_back();
         return; /* typed characters stay for the settings page's text fields */
     }
@@ -785,32 +785,22 @@ static void pause_menu(void)
 {
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
     DrawRectangle(0, 0, (int)W, (int)H, C_SCRIM);
+    menu_begin();
     if (pause_settings) {
-        Rectangle box = {W / 2 - FS(430), H / 2 - FS(280), FS(860), FS(560)};
-        panel(box, C_PANEL);
-        draw_ornate_frame(box, Fade(C_EDGE, 0.9f), Fade(C_GOLD, 0.3f));
-        page_title(box, "設定");
-        if (button((Rectangle){box.x + box.width - FS(132), box.y + FS(24), FS(96), FS(36)}, "返回 Esc", true, false))
+        if (settings_card(false))
             pause_back();
-        settings_draw((Rectangle){box.x + FS(36), box.y + FS(90), box.width - FS(72), box.height - FS(120)});
-        return;
+    } else {
+        switch (pause_card()) {
+        case 1: g.modal = MODAL_NONE; break;
+        case 2: pause_settings = true; break;
+        case 3:
+            g.modal = MODAL_QUIT;
+            g.modal_frame = g.frame;
+            break;
+        default: break;
+        }
     }
-    Rectangle box = {W / 2 - FS(180), H / 2 - FS(170), FS(360), FS(340)};
-    panel(box, C_PANEL);
-    draw_ornate_frame(box, Fade(C_EDGE, 0.9f), Fade(C_GOLD, 0.3f));
-    text_center("選單", (Rectangle){box.x, box.y + FS(22), box.width, FS(30)}, FS(26), theme_is_gufeng() ? C_TEXT : C_GOLD);
-    text_center("對局仍在進行，不會暫停", (Rectangle){box.x, box.y + FS(60), box.width, FS(18)}, FS(13), C_FAINT);
-    Rectangle b = {box.x + FS(40), box.y + FS(100), box.width - FS(80), FS(48)};
-    if (button(b, "繼續  Esc", true, true))
-        g.modal = MODAL_NONE;
-    b.y += FS(66);
-    if (button(b, "設定", true, false))
-        pause_settings = true;
-    b.y += FS(66);
-    if (button_colored(b, "離開這一局", C_RED, true)) {
-        g.modal = MODAL_QUIT;
-        g.modal_frame = g.frame;
-    }
+    menu_end();
 }
 
 void modals_draw(void)
