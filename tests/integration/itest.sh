@@ -272,13 +272,15 @@ fi
 if want rejoin-refused; then
 # Refused mid-match joins; the match goes on: a name that is still online, a name not in the
 # match, and an offline player coming back with too little of the match left (~10 s).
-run rejoin-refused -n 4 -t 240
-wait_tick rejoin-refused 40 && comeback rejoin-refused bot1
+# Keep the match short (100 ticks = 25 s) so an elimination victory cannot end it before bot3 tries.
+run rejoin-refused -n 4 -t 100
+wait_tick rejoin-refused 16 && comeback rejoin-refused bot1
 wait "$cpid"
 comeback rejoin-refused nobody
 wait "$cpid"
 kill_bot rejoin-refused KILL bot3
-sleep 40 # to about tick 200 of 240
+wait_line rejoin-refused 'offline from tick'
+sleep 12 # to about tick 66 of 100 (within the last 52 ticks = REJOIN_MARGIN + REJOIN_MIN_LEFT)
 comeback rejoin-refused bot3
 wait "$pid"
 wait "$cpid"
