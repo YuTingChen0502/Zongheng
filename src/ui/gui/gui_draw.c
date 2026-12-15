@@ -1,30 +1,17 @@
-/* gui_draw.c - theme colours, widgets and layout */
+/* gui_draw.c - theme colours, widgets and layout (classic bronze & gufeng ink-scroll) */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "gui.h"
 
-const Color C_BG = {14, 12, 10, 255};
-const Color C_BG2 = {26, 22, 18, 255};
-const Color C_PANEL = {23, 19, 16, 242};
-const Color C_PANEL2 = {36, 30, 24, 255};
-const Color C_EDGE = {112, 92, 62, 255};
-const Color C_BRONZE = {158, 126, 78, 255};
-const Color C_NEUTRAL = {156, 138, 112, 255};
-const Color C_INK = {15, 12, 10, 244};
-const Color C_DARK_TEXT = {18, 15, 11, 255};
-const Color C_TEXT = {238, 231, 216, 255};
-const Color C_DIM = {172, 158, 136, 255};
-const Color C_FAINT = {118, 106, 88, 255};
-const Color C_GOLD = {232, 188, 92, 255};
-const Color C_RED = {216, 76, 68, 255};
-const Color C_GREEN = {94, 184, 126, 255};
-const Color C_CYAN = {86, 188, 196, 255};
-const Color C_MAGENTA = {194, 122, 206, 255};
-const Color C_BLUE = {98, 146, 218, 255};
+Color C_BG, C_BG2, C_PANEL, C_PANEL2, C_EDGE, C_BRONZE, C_NEUTRAL, C_INK, C_DARK_TEXT, C_TEXT, C_DIM, C_FAINT, C_GOLD,
+    C_RED, C_GREEN, C_CYAN, C_MAGENTA, C_BLUE;
+Color C_SEAL, C_HEADER_BG, C_BAR_BG, C_TRANSPORT_BG, C_FIELD_BG, C_TRACK_BG, C_COMPOSE_BG, C_CHART_BG, C_GRID_LINE,
+    C_SCRIM;
 
-static const Color pcol[8] = {
+static const Color pcol_classic[8] = {
     {224, 82, 74, 255},   /* A 朱砂紅 */
     {82, 194, 124, 255},  /* B 翡翠綠 */
     {240, 194, 78, 255},  /* C 赤金黃 */
@@ -35,7 +22,96 @@ static const Color pcol[8] = {
     {238, 142, 68, 255},  /* H 琥珀橘 */
 };
 
-Color player_color(int k) { return k >= 0 ? pcol[k % 8] : C_DIM; }
+/* Traditional Chinese mineral pigments balanced for warm Xuan paper */
+static const Color pcol_gufeng[8] = {
+    {184, 52, 46, 255},   /* A 印泥朱砂 */
+    {46, 126, 84, 255},   /* B 銅綠石青 */
+    {194, 128, 30, 255},  /* C 雄黃赭金 */
+    {44, 92, 158, 255},   /* D 花青靛藍 */
+    {132, 64, 144, 255},  /* E 絳紫蘇木 */
+    {36, 128, 134, 255},  /* F 黛青天水 */
+    {64, 58, 52, 255},    /* G 松煙玄墨 */
+    {196, 92, 38, 255},   /* H 赭石橘丹 */
+};
+
+bool theme_is_gufeng(void) { return g.theme == THEME_GUFENG; }
+
+void theme_set(int theme)
+{
+    g.theme = theme == THEME_GUFENG ? THEME_GUFENG : THEME_CLASSIC;
+    if (g.theme == THEME_GUFENG) {
+        C_BG = (Color){230, 220, 199, 255};
+        C_BG2 = (Color){242, 235, 218, 255};
+        C_PANEL = (Color){244, 237, 222, 245};
+        C_PANEL2 = (Color){228, 217, 195, 255};
+        C_EDGE = (Color){132, 108, 78, 255};
+        C_BRONZE = (Color){108, 82, 50, 255};
+        C_NEUTRAL = (Color){126, 118, 104, 255};
+        C_INK = (Color){248, 242, 229, 246};
+        C_DARK_TEXT = (Color){248, 243, 232, 255};
+        C_TEXT = (Color){36, 30, 24, 255};
+        C_DIM = (Color){88, 76, 62, 255};
+        C_FAINT = (Color){132, 118, 98, 255};
+        C_GOLD = (Color){166, 98, 26, 255};
+        C_RED = (Color){178, 44, 38, 255};
+        C_GREEN = (Color){44, 122, 82, 255};
+        C_CYAN = (Color){38, 116, 128, 255};
+        C_MAGENTA = (Color){126, 60, 128, 255};
+        C_BLUE = (Color){48, 88, 146, 255};
+        C_SEAL = (Color){178, 42, 36, 255};
+        C_HEADER_BG = (Color){224, 212, 188, 238};
+        C_BAR_BG = (Color){218, 206, 182, 248};
+        C_TRANSPORT_BG = (Color){226, 214, 190, 246};
+        C_FIELD_BG = (Color){250, 245, 234, 255};
+        C_TRACK_BG = (Color){80, 66, 48, 36};
+        C_COMPOSE_BG = (Color){244, 234, 226, 248};
+        C_CHART_BG = (Color){238, 230, 212, 255};
+        C_GRID_LINE = (Color){96, 80, 58, 38};
+        C_SCRIM = (Color){36, 28, 20, 120};
+    } else {
+        C_BG = (Color){14, 12, 10, 255};
+        C_BG2 = (Color){26, 22, 18, 255};
+        C_PANEL = (Color){23, 19, 16, 242};
+        C_PANEL2 = (Color){36, 30, 24, 255};
+        C_EDGE = (Color){112, 92, 62, 255};
+        C_BRONZE = (Color){158, 126, 78, 255};
+        C_NEUTRAL = (Color){156, 138, 112, 255};
+        C_INK = (Color){15, 12, 10, 244};
+        C_DARK_TEXT = (Color){18, 15, 11, 255};
+        C_TEXT = (Color){238, 231, 216, 255};
+        C_DIM = (Color){172, 158, 136, 255};
+        C_FAINT = (Color){118, 106, 88, 255};
+        C_GOLD = (Color){232, 188, 92, 255};
+        C_RED = (Color){216, 76, 68, 255};
+        C_GREEN = (Color){94, 184, 126, 255};
+        C_CYAN = (Color){86, 188, 196, 255};
+        C_MAGENTA = (Color){194, 122, 206, 255};
+        C_BLUE = (Color){98, 146, 218, 255};
+        C_SEAL = (Color){198, 60, 52, 255};
+        C_HEADER_BG = (Color){0, 0, 0, 64};
+        C_BAR_BG = (Color){11, 9, 8, 252};
+        C_TRANSPORT_BG = (Color){16, 13, 11, 250};
+        C_FIELD_BG = (Color){0, 0, 0, 102};
+        C_TRACK_BG = (Color){255, 255, 255, 20};
+        C_COMPOSE_BG = (Color){24, 15, 22, 245};
+        C_CHART_BG = (Color){17, 14, 11, 255};
+        C_GRID_LINE = (Color){255, 255, 255, 16};
+        C_SCRIM = (Color){0, 0, 0, 140};
+    }
+    font_set_serif(g.theme == THEME_GUFENG);
+}
+
+void theme_toggle(void)
+{
+    theme_set(g.theme == THEME_GUFENG ? THEME_CLASSIC : THEME_GUFENG);
+}
+
+Color player_color(int k)
+{
+    if (k < 0)
+        return C_DIM;
+    return theme_is_gufeng() ? pcol_gufeng[k % 8] : pcol_classic[k % 8];
+}
 
 Color tone_color(int tone)
 {
@@ -98,17 +174,24 @@ void layout_compute(void)
 }
 
 static Texture2D sand_tex;
+static Texture2D paper_tex;
 
 void draw_init(void)
 {
+    const char *env_theme = getenv("ZH_THEME");
+    if (env_theme && (strcmp(env_theme, "classic") == 0 || strcmp(env_theme, "dark") == 0))
+        theme_set(THEME_CLASSIC);
+    else
+        theme_set(THEME_GUFENG);
+
     const int S = 256;
+    /* 1. classic dark sand grain texture */
     Image img = GenImageColor(S, S, BLANK);
     uint32_t rng = 0x5A4F4E47u; /* fixed seed for deterministic grain */
     for (int y = 0; y < S; y++) {
         for (int x = 0; x < S; x++) {
             rng = rng * 1664525u + 1013904223u;
             int n = (int)((rng >> 24) & 0xFF);
-            /* subtle horizontal + vertical woven paper/sand fibres */
             int weave = ((x * 7 + y * 3) % 19 == 0 || (y * 11 + x * 2) % 23 == 0) ? 14 : 0;
             int lum = 115 + (n - 128) / 3 + weave;
             if (lum < 60)
@@ -126,6 +209,39 @@ void draw_init(void)
     UnloadImage(img);
     if (sand_tex.id != 0)
         SetTextureWrap(sand_tex, TEXTURE_WRAP_REPEAT);
+
+    /* 2. gufeng Xuan paper texture (mulberry fibres + subtle aged tea mottling) */
+    Image pimg = GenImageColor(S, S, BLANK);
+    uint32_t prng = 0x5855414Eu;
+    for (int y = 0; y < S; y++) {
+        float yf = (float)y * (6.283185f / (float)S);
+        for (int x = 0; x < S; x++) {
+            float xf = (float)x * (6.283185f / (float)S);
+            prng = prng * 1664525u + 1013904223u;
+            int n = (int)((prng >> 24) & 0xFF);
+            float mottle = sinf(xf * 2.0f + sinf(yf * 3.0f) * 0.6f) * cosf(yf * 2.0f + cosf(xf * 2.0f) * 0.5f);
+            bool fibre_h = ((x * 5 + y * 17 + (n & 7)) % 41 == 0) && (n > 110);
+            bool fibre_v = ((y * 7 + x * 13 + (n & 7)) % 53 == 0) && (n > 140);
+            int tone = 148 + (int)(mottle * 26.0f) + (n - 128) / 6;
+            unsigned char a = (unsigned char)(24 + (int)((mottle + 1.0f) * 11.0f) + (n % 14));
+            if (fibre_h || fibre_v) {
+                tone -= 34;
+                a = (unsigned char)(a + 32 > 140 ? 140 : a + 32);
+            }
+            if (tone < 72)
+                tone = 72;
+            if (tone > 196)
+                tone = 196;
+            unsigned char r = (unsigned char)tone;
+            unsigned char g_c = (unsigned char)(tone * 89 / 100);
+            unsigned char b = (unsigned char)(tone * 68 / 100);
+            ImageDrawPixel(&pimg, x, y, (Color){r, g_c, b, a});
+        }
+    }
+    paper_tex = LoadTextureFromImage(pimg);
+    UnloadImage(pimg);
+    if (paper_tex.id != 0)
+        SetTextureWrap(paper_tex, TEXTURE_WRAP_REPEAT);
 }
 
 void draw_free(void)
@@ -134,18 +250,74 @@ void draw_free(void)
         UnloadTexture(sand_tex);
         sand_tex.id = 0;
     }
+    if (paper_tex.id != 0) {
+        UnloadTexture(paper_tex);
+        paper_tex.id = 0;
+    }
 }
 
 void draw_sand_texture(Rectangle r, float alpha)
 {
-    if (sand_tex.id == 0 || r.width <= 0 || r.height <= 0)
+    Texture2D tex = theme_is_gufeng() ? paper_tex : sand_tex;
+    if (tex.id == 0 || r.width <= 0 || r.height <= 0)
         return;
     Rectangle src = {0, 0, r.width, r.height};
-    DrawTexturePro(sand_tex, src, r, (Vector2){0, 0}, 0.0f, Fade(WHITE, alpha));
+    DrawTexturePro(tex, src, r, (Vector2){0, 0}, 0.0f, Fade(WHITE, alpha));
+}
+
+void draw_seal_stamp(Rectangle r, const char *ch, Color seal_col)
+{
+    float round = 0.16f;
+    DrawRectangleRounded(r, round, 6, seal_col);
+    DrawRectangleRoundedLinesEx(r, round, 6, FS(1.4f), ColorLerp(seal_col, (Color){92, 18, 14, 255}, 0.35f));
+    Rectangle in = rect_inset(r, FS(2.2f));
+    if (in.width > FS(6) && in.height > FS(6))
+        DrawRectangleRoundedLinesEx(in, 0.10f, 4, FS(0.9f), Fade((Color){248, 240, 224, 255}, 0.65f));
+    float fsz = fminf(r.width, r.height) * 0.68f;
+    text_center(ch, r, fsz, (Color){250, 244, 232, 255});
+}
+
+static void draw_gufeng_corner_fret(Vector2 o, float sx, float sy, float u, Color col)
+{
+    /* traditional Chinese Huiwen (key-fret) corner motif */
+    float t = FS(1.6f);
+    Vector2 p0 = {o.x, o.y + sy * u * 3.0f};
+    Vector2 p1 = {o.x, o.y};
+    Vector2 p2 = {o.x + sx * u * 3.0f, o.y};
+    Vector2 p3 = {o.x + sx * u * 3.0f, o.y + sy * u * 1.15f};
+    Vector2 p4 = {o.x + sx * u * 1.75f, o.y + sy * u * 1.15f};
+    Vector2 p5 = {o.x + sx * u * 1.75f, o.y + sy * u * 0.55f};
+    Vector2 p6 = {o.x + sx * u * 1.15f, o.y + sy * u * 0.55f};
+    Vector2 p7 = {o.x + sx * u * 1.15f, o.y + sy * u * 1.75f};
+    Vector2 p8 = {o.x + sx * u * 0.55f, o.y + sy * u * 1.75f};
+    Vector2 p9 = {o.x + sx * u * 0.55f, o.y + sy * u * 3.0f};
+    DrawLineEx(p0, p1, t, col);
+    DrawLineEx(p1, p2, t, col);
+    DrawLineEx(p2, p3, t, col);
+    DrawLineEx(p3, p4, t, col);
+    DrawLineEx(p4, p5, t, col);
+    DrawLineEx(p5, p6, t, col);
+    DrawLineEx(p6, p7, t, col);
+    DrawLineEx(p7, p8, t, col);
+    DrawLineEx(p8, p9, t, col);
 }
 
 void draw_ornate_frame(Rectangle r, Color outer, Color inner)
 {
+    if (theme_is_gufeng()) {
+        DrawRectangleLinesEx(r, FS(2.0f), Fade(C_TEXT, 0.72f));
+        Rectangle in = rect_inset(r, FS(4.5f));
+        if (in.width > FS(20) && in.height > FS(20))
+            DrawRectangleLinesEx(in, FS(1.0f), Fade(C_BRONZE, 0.65f));
+        float u = FS(6.0f), off = FS(2.0f);
+        Color corner = Fade(C_BRONZE, 0.82f);
+        draw_gufeng_corner_fret((Vector2){r.x + off, r.y + off}, 1.0f, 1.0f, u, corner);
+        draw_gufeng_corner_fret((Vector2){r.x + r.width - off, r.y + off}, -1.0f, 1.0f, u, corner);
+        draw_gufeng_corner_fret((Vector2){r.x + off, r.y + r.height - off}, 1.0f, -1.0f, u, corner);
+        draw_gufeng_corner_fret((Vector2){r.x + r.width - off, r.y + r.height - off}, -1.0f, -1.0f, u, corner);
+        return;
+    }
+
     float round = FS(10) / fminf(r.width, r.height) * 2;
     if (round > 0.25f)
         round = 0.25f;
@@ -177,9 +349,48 @@ void draw_ornate_frame(Rectangle r, Color outer, Color inner)
     }
 }
 
+static void draw_ink_mountains(float W, float H)
+{
+    /* two faint ink-wash mountain silhouettes along the lower horizon */
+    const int steps = 48;
+    float dx = W / (float)steps;
+    for (int layer = 0; layer < 2; layer++) {
+        float base_y = layer == 0 ? H * 0.80f : H * 0.88f;
+        float amp1 = layer == 0 ? H * 0.075f : H * 0.055f;
+        float amp2 = layer == 0 ? H * 0.032f : H * 0.024f;
+        float phase = layer == 0 ? 0.4f : 2.1f;
+        Color col = layer == 0 ? (Color){118, 126, 118, 28} : (Color){88, 92, 86, 36};
+        for (int i = 0; i < steps; i++) {
+            float x0 = (float)i * dx;
+            float x1 = (float)(i + 1) * dx;
+            float t0 = (float)i / (float)steps * 6.283185f;
+            float t1 = (float)(i + 1) / (float)steps * 6.283185f;
+            float y0 = base_y - fabsf(sinf(t0 * 1.15f + phase)) * amp1 - sinf(t0 * 3.1f + phase * 2.0f) * amp2;
+            float y1 = base_y - fabsf(sinf(t1 * 1.15f + phase)) * amp1 - sinf(t1 * 3.1f + phase * 2.0f) * amp2;
+            DrawTriangle((Vector2){x0, H}, (Vector2){x1, H}, (Vector2){x0, y0}, col);
+            DrawTriangle((Vector2){x1, H}, (Vector2){x1, y1}, (Vector2){x0, y0}, col);
+        }
+    }
+}
+
 void draw_background(void)
 {
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
+    if (theme_is_gufeng()) {
+        DrawRectangleGradientV(0, 0, (int)W, (int)H, C_BG2, C_BG);
+        draw_sand_texture((Rectangle){0, 0, W, H}, 0.42f);
+        draw_ink_mountains(W, H);
+        /* warm antique tea-stained paper edge patina */
+        Color patina = (Color){132, 102, 64, 54};
+        Color clear = Fade(patina, 0.0f);
+        float vw = W * 0.12f, vh = H * 0.12f;
+        DrawRectangleGradientH(0, 0, (int)vw, (int)H, patina, clear);
+        DrawRectangleGradientH((int)(W - vw), 0, (int)vw, (int)H, clear, patina);
+        DrawRectangleGradientV(0, 0, (int)W, (int)(vh * 0.7f), Fade(patina, 0.14f), clear);
+        DrawRectangleGradientV(0, (int)(H - vh), (int)W, (int)vh, clear, patina);
+        return;
+    }
+
     DrawRectangleGradientV(0, 0, (int)W, (int)H, C_BG2, C_BG);
     draw_sand_texture((Rectangle){0, 0, W, H}, 0.28f);
     /* subtle vignette around screen edges */
@@ -191,6 +402,20 @@ void draw_background(void)
 
 void panel(Rectangle r, Color fill)
 {
+    if (theme_is_gufeng()) {
+        DrawRectangleRec(r, fill);
+        draw_sand_texture(r, 0.18f);
+        /* double-lined silk scroll border */
+        DrawRectangleLinesEx(r, FS(1.4f), Fade(C_TEXT, 0.58f));
+        Rectangle in = rect_inset(r, FS(3));
+        if (in.width > FS(14) && in.height > FS(14))
+            DrawRectangleLinesEx(in, FS(1.0f), Fade(C_EDGE, 0.45f));
+        /* subtle top silk accent strip */
+        DrawLineEx((Vector2){r.x + FS(3), r.y + FS(3)}, (Vector2){r.x + r.width - FS(3), r.y + FS(3)}, FS(1.5f),
+                   Fade(C_GOLD, 0.35f));
+        return;
+    }
+
     float round = FS(10) / fminf(r.width, r.height) * 2;
     if (round > 0.25f)
         round = 0.25f;
@@ -214,6 +439,30 @@ bool button_colored(Rectangle r, const char *label, Color tint, bool enabled)
     bool hot = enabled && reach && mouse_in(r);
     if (reach && mouse_in(r))
         g.mouse_taken = true;
+
+    if (theme_is_gufeng()) {
+        Color base = enabled ? ColorLerp(C_PANEL, tint, hot ? 0.26f : 0.11f) : Fade(C_PANEL2, 0.55f);
+        if (hot && IsMouseButtonDown(MOUSE_BUTTON_LEFT))
+            base = ColorLerp(base, C_TEXT, 0.14f);
+        DrawRectangleRounded(r, 0.12f, 6, base);
+        /* left bamboo-slip pigment bar */
+        if (enabled && r.width > FS(40)) {
+            Rectangle bar = {r.x + FS(2), r.y + FS(4), FS(3), r.height - FS(8)};
+            DrawRectangleRec(bar, Fade(tint, hot ? 0.95f : 0.72f));
+        }
+        DrawRectangleRoundedLinesEx(r, 0.12f, 6, hot ? FS(1.4f) : 1.0f,
+                                    enabled ? Fade(tint, hot ? 0.92f : 0.58f) : Fade(C_EDGE, 0.45f));
+        Color tx = enabled ? (hot ? ColorLerp(C_TEXT, tint, 0.25f) : C_TEXT) : C_FAINT;
+        text_center(label, r, FS(15), tx);
+        if (hot)
+            want_pointer = true;
+        if (hot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            sfx_play(SFX_CLICK);
+            return true;
+        }
+        return false;
+    }
+
     Color fill = enabled ? ColorLerp(C_PANEL2, tint, hot ? 0.45f : 0.22f) : Fade(C_PANEL2, 0.5f);
     if (hot && IsMouseButtonDown(MOUSE_BUTTON_LEFT))
         fill = ColorLerp(fill, BLACK, 0.2f);
@@ -235,6 +484,18 @@ bool button(Rectangle r, const char *label, bool enabled, bool on)
     return button_colored(r, label, on ? C_GOLD : C_BLUE, enabled);
 }
 
+void draw_theme_button(Rectangle r)
+{
+    bool gf = theme_is_gufeng();
+    if (button_colored(r, gf ? "水墨 T" : "玄銅 T", gf ? C_SEAL : C_GOLD, true)) {
+        theme_toggle();
+        flash(theme_is_gufeng() ? "已切換：宣紙水墨古風" : "已切換：暗黑青銅沙盤");
+    }
+    if (mouse_in(r) && (ui_live() || g.in_modal))
+        tooltip(gf ? "目前：宣紙水墨古風\n點擊或按 T 切換為暗黑青銅沙盤"
+                   : "目前：暗黑青銅沙盤\n點擊或按 T 切換為宣紙水墨古風");
+}
+
 void tooltip(const char *s) { snprintf(tip, sizeof tip, "%s", s); }
 
 void widgets_frame_end(void)
@@ -248,8 +509,15 @@ void widgets_frame_end(void)
             r.x = m.x - r.width - FS(8);
         if (r.y + r.height > GetScreenHeight())
             r.y = m.y - r.height - FS(8);
-        DrawRectangleRounded(r, 0.2f, 6, C_INK);
-        DrawRectangleRoundedLinesEx(r, 0.2f, 6, 1, C_BRONZE);
+        if (theme_is_gufeng()) {
+            DrawRectangleRec((Rectangle){r.x + FS(2), r.y + FS(2), r.width, r.height}, Fade(C_TEXT, 0.16f));
+            DrawRectangleRec(r, C_INK);
+            DrawRectangleLinesEx(r, FS(1.4f), Fade(C_TEXT, 0.75f));
+            DrawRectangleLinesEx(rect_inset(r, FS(2.5f)), 1.0f, Fade(C_BRONZE, 0.45f));
+        } else {
+            DrawRectangleRounded(r, 0.2f, 6, C_INK);
+            DrawRectangleRoundedLinesEx(r, 0.2f, 6, 1, C_BRONZE);
+        }
         text_wrap(tip, r.x + FS(8), r.y + FS(6), FS(14), maxw, C_TEXT, true);
         tip[0] = '\0';
     }

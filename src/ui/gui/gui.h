@@ -29,6 +29,7 @@
 
 enum { MODE_MAP = 0, MODE_ALLOW, MODE_CALL, MODE_COMPOSE, MODE_TAP1, MODE_TAP2 };
 enum { MODAL_NONE = 0, MODAL_MENU, MODAL_PICK, MODAL_QUIT };
+enum { THEME_CLASSIC = 0, THEME_GUFENG = 1 };
 
 typedef struct {
     UiSnapshot s;            /* this frame's snapshot (~100 KB: global, never on the stack) */
@@ -68,8 +69,9 @@ typedef struct {
     bool hide_results;       /* look at the final board instead of the results */
     bool results_seen;
 
-    /* sound */
+    /* sound & theme */
     bool muted;
+    int theme;               /* THEME_CLASSIC or THEME_GUFENG */
 
     /* a tool's own panel over the match screen (zh-lab); widgets under it ignore the mouse */
     Rectangle extra;         /* where it was drawn last frame, width 0 if none */
@@ -84,8 +86,15 @@ extern void (*gui_extra_draw)(void);
 
 /* ---------- gui_draw.c ---------- */
 
-extern const Color C_BG, C_BG2, C_PANEL, C_PANEL2, C_EDGE, C_BRONZE, C_NEUTRAL, C_INK, C_DARK_TEXT, C_TEXT, C_DIM,
-    C_FAINT, C_GOLD, C_RED, C_GREEN, C_CYAN, C_MAGENTA, C_BLUE;
+extern Color C_BG, C_BG2, C_PANEL, C_PANEL2, C_EDGE, C_BRONZE, C_NEUTRAL, C_INK, C_DARK_TEXT, C_TEXT, C_DIM, C_FAINT,
+    C_GOLD, C_RED, C_GREEN, C_CYAN, C_MAGENTA, C_BLUE;
+extern Color C_SEAL, C_HEADER_BG, C_BAR_BG, C_TRANSPORT_BG, C_FIELD_BG, C_TRACK_BG, C_COMPOSE_BG, C_CHART_BG,
+    C_GRID_LINE, C_SCRIM;
+bool theme_is_gufeng(void);
+void theme_set(int theme);
+void theme_toggle(void);
+void draw_theme_button(Rectangle r);
+void draw_seal_stamp(Rectangle r, const char *ch, Color seal_col);
 Color player_color(int k);
 Color tone_color(int tone);
 char pletter(int k);
@@ -109,6 +118,7 @@ void widgets_frame_end(void); /* tooltip and mouse cursor */
 /* ---------- gui_font.c ---------- */
 
 bool font_init(const char *path);
+void font_set_serif(bool serif);
 void font_free(void);
 void font_frame_end(void);    /* next frame: re-read the display scale (the window may have moved) */
 void text(const char *s, float x, float y, float size, Color c);
@@ -127,6 +137,7 @@ Rectangle cell_rect(int r);
 Vector2 cell_center(int r);
 Vector2 cell_hud_top(int r);
 float cell_proj_rad(int r);
+bool cell_in_front(int r);
 int cell_at(Vector2 p);
 void map_prepare_3d(void);
 void map_free(void);

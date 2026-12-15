@@ -466,7 +466,7 @@ static void lab_draw(void)
     if (IsKeyPressed(KEY_F1))
         panel_open = !panel_open;
     if (!panel_open) {
-        Rectangle tab = {W - FS(270), FS(12), FS(92), FS(32)};
+        Rectangle tab = {W - FS(356), FS(12), FS(92), FS(32)};
         g.extra = tab;
         if (button(tab, "參數 F1", true, false))
             panel_open = true;
@@ -476,7 +476,7 @@ static void lab_draw(void)
     Rectangle r = {g.side.x, g.side.y, g.side.width, g.log.y + g.log.height - g.side.y};
     g.extra = r;
     DrawRectangleRounded(rect_inset(r, -FS(4)), 0.03f, 8, C_BG); /* hide the side panel underneath */
-    panel(r, (Color){18, 22, 32, 255});
+    panel(r, theme_is_gufeng() ? C_PANEL : (Color){18, 22, 32, 255});
     float pad = FS(12), x = r.x + pad, w = r.width - 2 * pad, y = r.y + pad;
     float bh = FS(28), gap = FS(6);
 
@@ -569,7 +569,8 @@ static void lab_draw(void)
         bool inside = ry >= list.y - 1 && ry + rh <= list.y + list.height + 1; /* only whole rows take clicks */
         int v = params_get(&L.P, f), ref = params_get(&L.ref, f);
         if (i % 2)
-            DrawRectangleRec((Rectangle){r.x + FS(4), ry, r.width - FS(8), rh}, Fade(WHITE, 0.03f));
+            DrawRectangleRec((Rectangle){r.x + FS(4), ry, r.width - FS(8), rh},
+                             Fade(theme_is_gufeng() ? C_TEXT : WHITE, theme_is_gufeng() ? 0.04f : 0.03f));
         float ty = ry + (rh - FS(15)) / 2;
         char lab[96];
         const char *unit = f->kind == PF_TICKS ? "（秒）" : f->kind == PF_CENTI ? "（分）" : f->kind == PF_PCT ? "（%）" : "";

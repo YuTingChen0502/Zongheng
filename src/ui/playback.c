@@ -320,9 +320,22 @@ void pb_snapshot(Playback *pb, UiSnapshot *s)
     s->ev_epoch = pb->ev_epoch;
     s->stats = pb->stats;
     memset(s->march_dest, -1, sizeof s->march_dest);
-    for (int i = 0; i < MAX_MARCH; i++) /* a spectator knows where every march goes: the record says so */
-        if (pb->world.march[i].used && pb->world.march[i].dest >= 0)
-            s->march_dest[i] = pb->world.march[i].dest;
+    for (int i = 0; i < MAX_MARCH; i++) {
+        const March *mv = &pb->world.march[i];
+        if (!mv->used)
+            continue;
+        if (mv->dest >= 0) {
+            s->march_dest[i] = mv->dest;
+            continue;
+        }
+        /* a recording has the arrival tick's CMD_REVEAL; under fog, only the focused player's own marches */
+        const March *lead = mv->follow >= 0 && mv->follow < MAX_MARCH ? &pb->world.march[mv->follow] : mv;
+        if (pb->fog && lead->player != pb->focus)
+            continue;
+        int dest = cmdlog_reveal_dest(pb->hist, &pb->world, &pb->map, lead);
+        if (dest >= 0)
+            s->march_dest[i] = (int8_t)dest;
+    }
     s->replay_ticks = pb->ticks;
     s->replay_paused = pb->paused;
     s->replay_speed_x4 = x4;

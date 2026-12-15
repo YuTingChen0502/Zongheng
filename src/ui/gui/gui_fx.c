@@ -226,7 +226,7 @@ static void event(const Event *e)
         if (!vis)
             break;
         burst(r, 70, C_RED, C_GOLD, 1.6f, 0.9f);
-        burst(r, 25, WHITE, C_GOLD, 2.6f, 0.4f);
+        burst(r, 25, theme_is_gufeng() ? C_TEXT : WHITE, C_GOLD, 2.6f, 0.4f);
         ring_at(r, C_RED, 0.1f, 0.9f, 0.6f, 0.06f);
         fx_pulse(r, C_RED);
         shake(FS(7), 0.35f);
@@ -242,7 +242,7 @@ static void event(const Event *e)
         if (!reg)
             break;
         ring_at(r, pa, 0.2f, 1.1f, 0.9f, 0.08f);
-        ring_at(r, WHITE, 0.1f, 0.7f, 0.5f, 0.03f);
+        ring_at(r, theme_is_gufeng() ? C_GOLD : WHITE, 0.1f, 0.7f, 0.5f, 0.03f);
         sparkle(r, pa, 30);
         fx_pulse(r, pa);
         snprintf(b, sizeof b, "%c 佔領", pletter(e->a));
@@ -283,7 +283,7 @@ static void event(const Event *e)
     case EV_DEPART:
         if (!(vis || mine))
             break;
-        burst(r, 12, pa, WHITE, 0.6f, 0.5f);
+        burst(r, 12, pa, theme_is_gufeng() ? C_TEXT : WHITE, 0.6f, 0.5f);
         if (mine)
             sfx_play(SFX_DEPART);
         break;
@@ -438,11 +438,11 @@ void fx_update(float dt)
 
 void fx_draw_board(void)
 {
-    BeginScissorMode((int)(g.map.x - g.cell * 0.5f), (int)(g.map.y - g.cell * 0.5f), (int)(g.map.width + g.cell),
-                     (int)(g.map.height + g.cell));
+    Rectangle clip = rect_inset(g.map, FS(2.0f));
+    BeginScissorMode((int)ceilf(clip.x), (int)ceilf(clip.y), (int)floorf(clip.width), (int)floorf(clip.height));
     for (int i = 0; i < NRING; i++) {
         RingFx *rf = &ring[i];
-        if (rf->life <= 0 || rf->region < 0 || rf->region >= g.s.map.n)
+        if (rf->life <= 0 || rf->region < 0 || rf->region >= g.s.map.n || !cell_in_front(rf->region))
             continue;
         float t = 1.0f - rf->life / rf->max;
         float scale = fmaxf(cell_proj_rad(rf->region) * 2.0f, g.cell * 0.7f);
@@ -450,20 +450,22 @@ void fx_draw_board(void)
         float th = fmaxf(1.5f, rf->thick * scale * (1.0f - t * 0.5f));
         DrawRing(cell_center(rf->region), fmaxf(0.0f, rad - th), rad, 0, 360, 48, Fade(rf->c, (1.0f - t) * 0.92f));
     }
-    BeginBlendMode(BLEND_ADDITIVE);
+    bool gf = theme_is_gufeng();
+    if (!gf)
+        BeginBlendMode(BLEND_ADDITIVE);
     for (int i = 0; i < NPART; i++) {
         Particle *p = &part[i];
-        if (p->life <= 0 || p->region < 0 || p->region >= g.s.map.n)
+        if (p->life <= 0 || p->region < 0 || p->region >= g.s.map.n || !cell_in_front(p->region))
             continue;
         float a = p->life / p->max;
         float rad = fmaxf(1.5f, p->size * g.cell * (0.4f + a * 0.6f));
-        DrawCircleV(region_screen(p->region, p->off, false), rad, Fade(p->c, a));
+        DrawCircleV(region_screen(p->region, p->off, false), rad, Fade(p->c, gf ? a * 0.85f : a));
     }
-    EndBlendMode();
-    EndScissorMode();
+    if (!gf)
+        EndBlendMode();
     for (int i = 0; i < NFLOAT; i++) {
         Floater *f = &flt[i];
-        if (f->life <= 0 || f->region < 0 || f->region >= g.s.map.n)
+        if (f->life <= 0 || f->region < 0 || f->region >= g.s.map.n || !cell_in_front(f->region))
             continue;
         float t = 1.0f - f->life / f->max;
         float a = t < 0.12f ? t / 0.12f : f->life < 0.4f ? f->life / 0.4f : 1.0f;
@@ -485,9 +487,11 @@ void fx_draw_board(void)
             DrawRectangleRounded(box, 0.5f, 8, Fade(C_INK, 0.90f * a));
             DrawRectangleRoundedLinesEx(box, 0.5f, 8, FS(1.6f), Fade(f->border, a));
         }
-        text(f->s, p.x - m.x / 2 + FS(1.2f), p.y - m.y / 2 + FS(1.2f), size, Fade(BLACK, a * 0.75f));
+        Color sh = gf ? Fade(C_BG2, a * 0.88f) : Fade(BLACK, a * 0.75f);
+        text(f->s, p.x - m.x / 2 + FS(1.2f), p.y - m.y / 2 + FS(1.2f), size, sh);
         text(f->s, p.x - m.x / 2, p.y - m.y / 2, size, Fade(f->c, a));
     }
+    EndScissorMode();
 }
 
 void fx_draw_overlay(void)
@@ -502,8 +506,9 @@ void fx_draw_overlay(void)
         float slide = t->life > 3.7f ? (t->life - 3.7f) / 0.3f : 0;
         Vector2 m = text_size(t->s, FS(15));
         Rectangle r = {g.map.x + g.map.width / 2 - m.x / 2 - FS(16), y - slide * FS(20), m.x + FS(32), FS(30)};
-        DrawRectangleRounded(r, 0.5f, 8, Fade(C_INK, 0.90f * a));
-        DrawRectangleRoundedLinesEx(r, 0.5f, 8, 1, Fade(t->c, a));
+        float tr = theme_is_gufeng() ? 0.16f : 0.5f;
+        DrawRectangleRounded(r, tr, 8, Fade(C_INK, 0.94f * a));
+        DrawRectangleRoundedLinesEx(r, tr, 8, theme_is_gufeng() ? FS(1.4f) : 1.0f, Fade(t->c, a));
         text_center(t->s, r, FS(15), Fade(t->c, a));
         y += FS(36);
     }

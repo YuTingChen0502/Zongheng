@@ -36,4 +36,9 @@ int cmdlog_input(const CmdLog *c, const World *w, int32_t t, TickInput *in);
 bool cmdlog_was_offline(const CmdLog *c, int player);                  /* any offline mark */
 bool cmdlog_mark(const CmdLog *c, int player, int32_t t, bool online); /* is that mark at tick t? */
 
+/* Look ahead in the log for the destination revealed when `mv` arrives (R3.5), verified
+ * against `mv->commit`, map adjacency and offline marks up to arrival. Returns the region
+ * index, or -1 if the arrival tick is not recorded or has no valid CMD_REVEAL. */
+int cmdlog_reveal_dest(const CmdLog *c, const World *w, const Map *m, const March *mv);
+
 #endif

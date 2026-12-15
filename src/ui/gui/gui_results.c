@@ -97,7 +97,7 @@ static void table(Rectangle r, const int *order)
 static void chart(Rectangle r)
 {
     const UiStats *st = &g.s.stats;
-    panel(r, (Color){17, 14, 11, 255});
+    panel(r, C_CHART_BG);
     text("分數走勢", r.x + FS(14), r.y + FS(10), FS(15), C_DIM);
     Rectangle plot = {r.x + FS(58), r.y + FS(40), r.width - FS(76), r.height - FS(76)};
     int32_t total = g.s.params.match_ticks > 0 ? g.s.params.match_ticks : 1;
@@ -116,7 +116,7 @@ static void chart(Rectangle r)
     text("收網", plot.x + plot.width * eg + FS(4), plot.y + FS(2), FS(11), Fade(C_RED, 0.8f));
     for (int i = 0; i <= 4; i++) {
         float y = plot.y + plot.height * (1 - (float)i / 4);
-        DrawLineEx((Vector2){plot.x, y}, (Vector2){plot.x + plot.width, y}, 1, Fade(WHITE, 0.06f));
+        DrawLineEx((Vector2){plot.x, y}, (Vector2){plot.x + plot.width, y}, 1, C_GRID_LINE);
         char lab[24];
         snprintf(lab, sizeof lab, "%.0f", ymax / CENTI * (float)i / 4);
         text_right(lab, plot.x - FS(6), y - FS(7), FS(11), C_FAINT);
@@ -156,7 +156,7 @@ static void chart(Rectangle r)
         if (i >= st->nhist)
             i = st->nhist - 1;
         float x = plot.x + plot.width * (float)((i + 1) * st->hist_every) / (float)total;
-        DrawLineEx((Vector2){x, plot.y}, (Vector2){x, plot.y + plot.height}, 1, Fade(WHITE, 0.4f));
+        DrawLineEx((Vector2){x, plot.y}, (Vector2){x, plot.y + plot.height}, 1, Fade(C_TEXT, 0.35f));
         char tip[400];
         int sec = (i + 1) * st->hist_every / TICKS_PER_SEC;
         int n = snprintf(tip, sizeof tip, "%d:%02d", sec / 60, sec % 60);
@@ -194,7 +194,7 @@ void results_draw(void)
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
     float t = (float)(g.now - shown_at);
     float a = fminf(1, t / 0.4f);
-    DrawRectangle(0, 0, (int)W, (int)H, Fade(BLACK, 0.55f * a));
+    DrawRectangle(0, 0, (int)W, (int)H, Fade(C_SCRIM, a));
     Rectangle box = {FS(40), g.header.height + FS(16), W - FS(80), H - g.header.height - FS(32) - g.bar.height};
     box.y += (1 - a) * FS(30);
     panel(box, C_PANEL);
@@ -205,11 +205,16 @@ void results_draw(void)
     int order[MAX_P];
     ranking(order);
     const char *title = g.s.replay ? "重播結束" : "本局結束";
-    text(title, box.x + FS(28), box.y + FS(20), FS(30), C_GOLD);
+    text(title, box.x + FS(28), box.y + FS(20), FS(30), theme_is_gufeng() ? C_TEXT : C_GOLD);
     if (g.s.n > 0) {
         char champ[64];
         snprintf(champ, sizeof champ, "冠軍  %c %s", pletter(order[0]), g.s.name[order[0]]);
-        text(champ, box.x + FS(28) + text_size(title, FS(30)).x + FS(24), box.y + FS(30), FS(18), player_color(order[0]));
+        float cx = box.x + FS(28) + text_size(title, FS(30)).x + FS(20);
+        if (theme_is_gufeng()) {
+            draw_seal_stamp((Rectangle){cx, box.y + FS(25), FS(24), FS(24)}, "魁", C_SEAL);
+            cx += FS(32);
+        }
+        text(champ, cx, box.y + FS(30), FS(18), player_color(order[0]));
         if (!g.s.replay) {
             int my_rank = 0;
             for (int i = 0; i < g.s.n; i++)

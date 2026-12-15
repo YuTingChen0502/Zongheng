@@ -54,12 +54,20 @@ static void tick_clock(void)
 void waiting_draw(void)
 {
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
+    draw_theme_button((Rectangle){W - FS(96), FS(16), FS(80), FS(32)});
+    if (IsKeyPressed(KEY_T))
+        theme_toggle();
     float cy = H * 0.42f;
-    /* logo with a soft glow */
+    /* logo with a soft glow / subtle ink-wash halo */
     float glow = 0.5f + 0.5f * sinf((float)g.now * 1.6f);
-    DrawCircleGradient((Vector2){W / 2, cy}, FS(220), Fade(C_GOLD, 0.06f + 0.04f * glow), Fade(C_GOLD, 0));
+    Color halo = theme_is_gufeng() ? C_BRONZE : C_GOLD;
+    DrawCircleGradient((Vector2){W / 2, cy}, FS(220), Fade(halo, (theme_is_gufeng() ? 0.08f : 0.06f) + 0.04f * glow),
+                       Fade(halo, 0));
     Vector2 m = text_size("縱橫", FS(110));
-    text("縱橫", W / 2 - m.x / 2, cy - m.y / 2 - FS(30), FS(110), C_GOLD);
+    text("縱橫", W / 2 - m.x / 2, cy - m.y / 2 - FS(30), FS(110), theme_is_gufeng() ? C_TEXT : C_GOLD);
+    if (theme_is_gufeng()) {
+        draw_seal_stamp((Rectangle){W / 2 + m.x / 2 + FS(14), cy - FS(42), FS(42), FS(42)}, "弈", C_SEAL);
+    }
     text_center("Zongheng · 即時外交策略", (Rectangle){0, cy + FS(48), W, FS(24)}, FS(16), C_DIM);
 
     int ph = g.s.phase >= 0 && g.s.phase < 6 ? g.s.phase : 0;
@@ -112,11 +120,11 @@ static void match_draw(void)
     bool results = g.s.phase == 5 && !g.hide_results;
     g.blocked = results;
     input_keys();
-    header_draw();
     map_draw();
     fx_draw_board();
     overlays_draw();
     input_board();
+    header_draw();
     side_draw();
     log_draw();
     bar_draw();

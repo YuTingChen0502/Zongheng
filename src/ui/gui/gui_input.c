@@ -382,6 +382,11 @@ void input_keys(void)
             flash(g.muted ? "音效已關閉" : "音效已開啟");
             continue;
         }
+        if (ch == 't' || ch == 'T') {
+            theme_toggle();
+            flash(theme_is_gufeng() ? "已切換：宣紙水墨古風" : "已切換：暗黑青銅沙盤");
+            continue;
+        }
         if (g.s.phase != 4 || g.s.map.n == 0)
             continue;
         if (g.cur < 0)
@@ -492,11 +497,15 @@ static void count_chooser(void)
         return;
     }
     int n = g.count > 0 && g.count < have ? g.count : have;
+    if (!cell_in_front(g.src))
+        return;
     Rectangle c = cell_rect(g.src);
     float w = FS(210), h = FS(34);
     Rectangle r = {c.x + c.width / 2 - w / 2, c.y + c.height + FS(4), w, h};
     if (r.y + h > g.map.y + g.map.height)
         r.y = c.y - h - FS(4);
+    if (r.y < g.map.y)
+        r.y = g.map.y;
     if (r.x < g.map.x)
         r.x = g.map.x;
     if (r.x + w > g.map.x + g.map.width)
@@ -525,15 +534,17 @@ static void compose_box(void)
         return;
     int peer = g.s.world.line[g.s.me];
     Rectangle r = {g.map.x, g.map.y + g.map.height - FS(96), g.map.width, FS(92)};
-    DrawRectangleRounded(r, 0.15f, 8, (Color){24, 15, 22, 245});
-    DrawRectangleRoundedLinesEx(r, 0.15f, 8, FS(1.5f), C_MAGENTA);
+    DrawRectangleRounded(r, theme_is_gufeng() ? 0.04f : 0.15f, 8, C_COMPOSE_BG);
+    DrawRectangleRoundedLinesEx(r, theme_is_gufeng() ? 0.04f : 0.15f, 8, FS(1.5f), C_MAGENTA);
     if (mouse_in(r) && ui_live())
         g.mouse_taken = true;
     char head[64];
     snprintf(head, sizeof head, "密線 → %c %s", peer >= 0 ? pletter(peer) : '?', peer >= 0 ? g.s.name[peer] : "");
     text(head, r.x + FS(12), r.y + FS(8), FS(14), C_MAGENTA);
     Rectangle field = {r.x + FS(12), r.y + FS(28), r.width - FS(150), FS(30)};
-    DrawRectangleRounded(field, 0.3f, 6, Fade(BLACK, 0.45f));
+    DrawRectangleRounded(field, theme_is_gufeng() ? 0.10f : 0.3f, 6, C_FIELD_BG);
+    if (theme_is_gufeng())
+        DrawRectangleRoundedLinesEx(field, 0.10f, 6, 1.0f, Fade(C_EDGE, 0.65f));
     char shown[LINE_TEXT_MAX + 8];
     bool blink = fmod(g.now, 1.0) < 0.55;
     snprintf(shown, sizeof shown, "%s%s", g.draft, blink ? "|" : " ");
@@ -569,7 +580,7 @@ static void compose_box(void)
         }
         x += w + FS(6);
     }
-    text_right("Tab 快捷短句  Enter 送出  Esc 取消  ⌘V 貼上", r.x + r.width - FS(12), y + FS(3), FS(12), C_FAINT);
+    text_right("Tab 快捷短句  Enter 送出  Esc 取消  Cmd/Ctrl+V 貼上", r.x + r.width - FS(12), y + FS(3), FS(12), C_FAINT);
 }
 
 static void prompt_line(void)
@@ -664,7 +675,7 @@ static void picker(void)
         return;
     }
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
-    DrawRectangle(0, 0, (int)W, (int)H, Fade(BLACK, 0.45f));
+    DrawRectangle(0, 0, (int)W, (int)H, C_SCRIM);
     const World *w = &g.s.world;
     int me = g.s.me;
     char title[96];
@@ -718,10 +729,15 @@ static void picker(void)
 static void quit_confirm(void)
 {
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
-    DrawRectangle(0, 0, (int)W, (int)H, Fade(BLACK, 0.5f));
+    DrawRectangle(0, 0, (int)W, (int)H, C_SCRIM);
     Rectangle box = {W / 2 - FS(220), H / 2 - FS(90), FS(440), FS(180)};
-    DrawRectangleRounded(box, 0.1f, 8, C_PANEL);
-    DrawRectangleRoundedLinesEx(box, 0.1f, 8, 1, C_RED);
+    if (theme_is_gufeng()) {
+        panel(box, C_PANEL);
+        DrawRectangleLinesEx(box, FS(1.6f), C_RED);
+    } else {
+        DrawRectangleRounded(box, 0.1f, 8, C_PANEL);
+        DrawRectangleRoundedLinesEx(box, 0.1f, 8, 1, C_RED);
+    }
     text("離開這一局？", box.x + FS(24), box.y + FS(20), FS(22), C_TEXT);
     text_wrap("離開後你算離線：人馬原地不動、行軍退回出發地（R7.4），其他人照常繼續。", box.x + FS(24),
               box.y + FS(58), FS(14), box.width - FS(48), C_DIM, true);

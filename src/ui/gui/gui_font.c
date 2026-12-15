@@ -41,9 +41,11 @@ typedef struct {
 
 static Atlas atlas[MAX_ATLAS];
 static bool have_font;
-static unsigned char *data;
-static int data_len;
-static char ext[8] = ".ttf";
+static unsigned char *data_sans, *data_serif, *data;
+static int data_sans_len, data_serif_len, data_len;
+static char ext_sans[8] = ".ttf", ext_serif[8] = ".ttf", ext[8] = ".ttf";
+static bool custom_font;
+static bool using_serif;
 static uint8_t seen[0x10000 / 8]; /* every codepoint drawn so far, plus ASCII and glyphs.h */
 static float dpi = 1;
 static uint64_t frame = 1;
@@ -54,22 +56,201 @@ static void set_bit(uint8_t *set, int cp) { set[cp >> 3] |= (uint8_t)(1 << (cp &
 static uint32_t be32(const unsigned char *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 static uint16_t be16(const unsigned char *p) { return (uint16_t)(p[0] << 8 | p[1]); }
 
-/* A .ttc: make face 0 readable as a single font in place. */
+/* Check if a codepoint exists in a TrueType face's cmap table (format 4 or 12). */
+static bool cmap_has_cp(const unsigned char *d, uint32_t len, uint32_t cmap_off, uint32_t cp)
+{
+    if (cmap_off + 4 > len)
+        return false;
+    uint16_t nsub = be16(d + cmap_off + 2);
+    if (cmap_off + 4 + (uint32_t)nsub * 8 > len)
+        return false;
+    for (uint16_t i = 0; i < nsub; i++) {
+        uint32_t rec = cmap_off + 4 + (uint32_t)i * 8;
+        uint16_t pid = be16(d + rec);
+        uint16_t eid = be16(d + rec + 2);
+        uint32_t suboff = be32(d + rec + 4);
+        if (!((pid == 3 && (eid == 1 || eid == 10)) || (pid == 0 && (eid == 3 || eid == 4))))
+            continue;
+        uint32_t so = cmap_off + suboff;
+        if (so + 4 > len)
+            continue;
+        uint16_t fmt = be16(d + so);
+        if (fmt == 4 && cp < 0x10000 && so + 14 <= len) {
+            uint16_t seg_x2 = be16(d + so + 6);
+            uint16_t segs = seg_x2 / 2;
+            uint32_t end_off = so + 14;
+            uint32_t start_off = end_off + seg_x2 + 2;
+            uint32_t delta_off = start_off + seg_x2;
+            uint32_t ro_off = delta_off + seg_x2;
+            if (ro_off + seg_x2 > len)
+                continue;
+            for (uint16_t s = 0; s < segs; s++) {
+                uint16_t ec = be16(d + end_off + (uint32_t)s * 2);
+                if (cp > ec)
+                    continue;
+                uint16_t sc = be16(d + start_off + (uint32_t)s * 2);
+                if (cp < sc)
+                    break;
+                uint16_t ro = be16(d + ro_off + (uint32_t)s * 2);
+                int16_t delta = (int16_t)be16(d + delta_off + (uint32_t)s * 2);
+                uint16_t gid = 0;
+                if (ro == 0) {
+                    gid = (uint16_t)((cp + (uint32_t)(int32_t)delta) & 0xFFFFu);
+                } else {
+                    uint32_t addr = ro_off + (uint32_t)s * 2 + ro + (cp - sc) * 2;
+                    if (addr + 2 <= len) {
+                        gid = be16(d + addr);
+                        if (gid != 0)
+                            gid = (uint16_t)((gid + (uint32_t)(int32_t)delta) & 0xFFFFu);
+                    }
+                }
+                if (gid != 0)
+                    return true;
+                break;
+            }
+        } else if (fmt == 12 && so + 16 <= len) {
+            uint32_t ngroups = be32(d + so + 12);
+            if (so + 16 + ngroups * 12 > len)
+                continue;
+            uint32_t lo = 0, hi = ngroups;
+            while (lo < hi) {
+                uint32_t mid = lo + (hi - lo) / 2;
+                uint32_t gpos = so + 16 + mid * 12;
+                uint32_t sc = be32(d + gpos);
+                uint32_t ec = be32(d + gpos + 4);
+                if (cp < sc)
+                    hi = mid;
+                else if (cp > ec)
+                    lo = mid + 1;
+                else
+                    return true;
+            }
+        }
+    }
+    return false;
+}
+
+static void read_face_name(const unsigned char *d, uint32_t len, uint32_t name_off, char out[96])
+{
+    out[0] = '\0';
+    if (name_off + 6 > len)
+        return;
+    uint16_t cnt = be16(d + name_off + 2);
+    uint16_t stroff = be16(d + name_off + 4);
+    if (name_off + 6 + (uint32_t)cnt * 12 > len)
+        return;
+    for (uint16_t i = 0; i < cnt; i++) {
+        uint32_t r = name_off + 6 + (uint32_t)i * 12;
+        uint16_t pid = be16(d + r);
+        uint16_t eid = be16(d + r + 2);
+        uint16_t lid = be16(d + r + 4);
+        uint16_t nid = be16(d + r + 6);
+        uint16_t slen = be16(d + r + 8);
+        uint16_t soff = be16(d + r + 10);
+        if (nid != 4 && nid != 1)
+            continue;
+        uint32_t pos = name_off + stroff + soff;
+        if (pos + slen > len)
+            continue;
+        if (pid == 3 && eid == 1 && lid == 0x0409) {
+            size_t k = 0;
+            for (uint16_t j = 0; j + 1 < slen && k < 95; j += 2) {
+                uint16_t ch = be16(d + pos + j);
+                out[k++] = (ch >= 32 && ch < 127) ? (char)ch : ' ';
+            }
+            out[k] = '\0';
+            if (nid == 4)
+                return;
+        } else if (pid == 1 && lid == 0 && out[0] == '\0') {
+            size_t k = slen < 95 ? slen : 95;
+            memcpy(out, d + pos, k);
+            out[k] = '\0';
+        }
+    }
+}
+
+/* A .ttc: pick the best Traditional-Chinese / full-coverage face and make it readable as a single .ttf. */
 static bool flatten_ttc(unsigned char *d, int len)
 {
     if (len < 16 || memcmp(d, "ttcf", 4) != 0)
         return true;
-    uint32_t off = be32(d + 12);
-    if (off + 12 > (uint32_t)len)
+    uint32_t ulen = (uint32_t)len;
+    uint32_t nfaces = be32(d + 8);
+    if (nfaces == 0 || 12u + nfaces * 4u > ulen)
         return false;
-    uint32_t dir = 12 + 16u * be16(d + off + 4);
-    if (off + dir > (uint32_t)len)
+
+    uint32_t best_off = 0, best_dir = 0;
+    int best_score = -1;
+
+    for (uint32_t f = 0; f < nfaces; f++) {
+        uint32_t off = be32(d + 12u + f * 4u);
+        if (off + 12u > ulen)
+            continue;
+        uint16_t nt = be16(d + off + 4u);
+        uint32_t dir = 12u + 16u * (uint32_t)nt;
+        if (off + dir > ulen)
+            continue;
+
+        uint32_t cmap_off = 0, name_off = 0, min_toff = ulen;
+        for (uint16_t t = 0; t < nt; t++) {
+            uint32_t tp = off + 12u + (uint32_t)t * 16u;
+            uint32_t toff = be32(d + tp + 8u);
+            if (toff < min_toff)
+                min_toff = toff;
+            if (memcmp(d + tp, "cmap", 4) == 0)
+                cmap_off = toff;
+            else if (memcmp(d + tp, "name", 4) == 0)
+                name_off = toff;
+        }
+        if (dir > min_toff)
+            continue;
+
+        /* count how many glyphs from GUI_GLYPHS this face covers */
+        int covered = 0;
+        if (cmap_off > 0) {
+            const char *p = GUI_GLYPHS;
+            while (*p) {
+                int clen = 0;
+                int cp = GetCodepointNext(p, &clen);
+                p += clen > 0 ? clen : 1;
+                if (cp > 0 && cmap_has_cp(d, ulen, cmap_off, (uint32_t)cp))
+                    covered++;
+            }
+        }
+
+        char fname[96];
+        read_face_name(d, ulen, name_off, fname);
+        int bonus = 0;
+        if (strstr(fname, "TC") || strstr(fname, "Traditional") || strstr(fname, "TW"))
+            bonus += 50;
+        else if (strstr(fname, "HK"))
+            bonus += 35;
+        if (strstr(fname, "Regular"))
+            bonus += 25;
+        else if (strstr(fname, "Medium"))
+            bonus += 15;
+        else if (strstr(fname, "Bold"))
+            bonus += 8;
+        else if (strstr(fname, "Light"))
+            bonus += 5;
+        if (strstr(fname, "Black") || strstr(fname, "Ultra") || strstr(fname, "Thin"))
+            bonus -= 10;
+
+        int score = covered * 100 + bonus;
+        if (score > best_score) {
+            best_score = score;
+            best_off = off;
+            best_dir = dir;
+        }
+    }
+
+    if (best_dir == 0)
         return false;
-    memmove(d, d + off, dir);
+    memmove(d, d + best_off, best_dir);
     return true;
 }
 
-static bool load_file(const char *path)
+static bool load_file_into(const char *path, unsigned char **out_data, int *out_len, char out_ext[8])
 {
     if (!path || !FileExists(path))
         return false;
@@ -82,10 +263,18 @@ static bool load_file(const char *path)
         return false;
     }
     const char *e = GetFileExtension(path);
-    snprintf(ext, sizeof ext, "%s", e && (TextIsEqual(e, ".otf") || TextIsEqual(e, ".OTF")) ? ".otf" : ".ttf");
-    data = d;
-    data_len = len;
+    snprintf(out_ext, 8, "%s", e && (TextIsEqual(e, ".otf") || TextIsEqual(e, ".OTF")) ? ".otf" : ".ttf");
+    *out_data = d;
+    *out_len = len;
     return true;
+}
+
+static void clear_atlases(void)
+{
+    for (int i = 0; i < MAX_ATLAS; i++)
+        if (atlas[i].px)
+            UnloadFont(atlas[i].f);
+    memset(atlas, 0, sizeof atlas);
 }
 
 /* Bake an atlas with every codepoint in set; false (and the old atlas kept) if that fails. */
@@ -204,7 +393,7 @@ static void read_dpi(void)
 
 bool font_init(const char *path)
 {
-    static const char *candidates[] = {
+    static const char *sans_candidates[] = {
         /* macOS */
         "/System/Library/Fonts/PingFang.ttc",
         "/System/Library/Fonts/STHeiti Medium.ttc",
@@ -224,14 +413,47 @@ bool font_init(const char *path)
         "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
         "/usr/share/fonts/truetype/arphic/uming.ttc",
     };
+    static const char *serif_candidates[] = {
+        /* macOS Songti / Ming / Kaiti */
+        "/System/Library/Fonts/Supplemental/Songti.ttc",
+        "/Library/Fonts/Songti.ttc",
+        "/System/Library/Fonts/STSong.ttf",
+        "/System/Library/Fonts/Supplemental/Kaiti.ttc",
+        "/System/Library/Fonts/Supplemental/AppleMyungjo.ttf",
+        /* Linux */
+        "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-cjk/NotoSerifCJK-Regular.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSerifCJKtc-Regular.otf",
+        "/usr/share/fonts/truetype/arphic/uming.ttc",
+        "/usr/share/fonts/truetype/arphic/ukai.ttc",
+    };
     read_dpi();
-    bool ok = load_file(path) || load_file(getenv("ZH_FONT"));
-    for (size_t i = 0; !ok && i < sizeof candidates / sizeof candidates[0]; i++)
-        ok = load_file(candidates[i]);
+    custom_font = load_file_into(path, &data_sans, &data_sans_len, ext_sans) ||
+                  load_file_into(getenv("ZH_FONT"), &data_sans, &data_sans_len, ext_sans);
+    bool ok = custom_font;
+    for (size_t i = 0; !ok && i < sizeof sans_candidates / sizeof sans_candidates[0]; i++)
+        ok = load_file_into(sans_candidates[i], &data_sans, &data_sans_len, ext_sans);
+    if (!custom_font) {
+        for (size_t i = 0; !data_serif && i < sizeof serif_candidates / sizeof serif_candidates[0]; i++)
+            load_file_into(serif_candidates[i], &data_serif, &data_serif_len, ext_serif);
+    }
+    if (!ok && data_serif) {
+        data_sans = data_serif;
+        data_sans_len = data_serif_len;
+        memcpy(ext_sans, ext_serif, sizeof ext_sans);
+        data_serif = NULL;
+        data_serif_len = 0;
+        ok = true;
+    }
     if (!ok) {
         fprintf(stderr, "zh-gui: no CJK font found; pass --font FILE (a .ttf/.otf/.ttc with Chinese glyphs)\n");
         return false;
     }
+    data = data_sans;
+    data_len = data_sans_len;
+    memcpy(ext, ext_sans, sizeof ext);
+    using_serif = false;
     for (int cp = 32; cp < 127; cp++)
         set_bit(seen, cp);
     note_into(seen, GUI_GLYPHS);
@@ -244,16 +466,38 @@ bool font_init(const char *path)
     return true;
 }
 
+void font_set_serif(bool serif)
+{
+    if (!have_font || custom_font || !data_serif)
+        return;
+    if (serif == using_serif)
+        return;
+    using_serif = serif;
+    if (serif) {
+        data = data_serif;
+        data_len = data_serif_len;
+        memcpy(ext, ext_serif, sizeof ext);
+    } else {
+        data = data_sans;
+        data_len = data_sans_len;
+        memcpy(ext, ext_sans, sizeof ext);
+    }
+    rlDrawRenderBatchActive();
+    clear_atlases();
+}
+
 void font_free(void)
 {
-    for (int i = 0; i < MAX_ATLAS; i++)
-        if (atlas[i].px)
-            UnloadFont(atlas[i].f);
-    memset(atlas, 0, sizeof atlas);
+    clear_atlases();
     have_font = false;
-    if (data)
-        UnloadFileData(data);
-    data = NULL;
+    if (data_sans)
+        UnloadFileData(data_sans);
+    if (data_serif)
+        UnloadFileData(data_serif);
+    data_sans = data_serif = data = NULL;
+    data_sans_len = data_serif_len = data_len = 0;
+    using_serif = false;
+    custom_font = false;
 }
 
 void font_note(const char *s)
