@@ -125,6 +125,8 @@ void font_note(const char *s); /* include these glyphs in atlases made from now 
 
 Rectangle cell_rect(int r);
 Vector2 cell_center(int r);
+Vector2 cell_hud_top(int r);
+float cell_proj_rad(int r);
 int cell_at(Vector2 p);
 void map_prepare_3d(void);
 void map_free(void);
@@ -165,6 +167,7 @@ void fx_draw_overlay(void);   /* toasts and banners over everything */
 void fx_toast(const char *msg, Color c);
 void fx_pulse(int region, Color c);
 float fx_cell_pulse(int region, Color *c);
+float fx_spawn_fx(int region, Color *c, bool *mine);
 
 /* ---------- gui_sfx.c ---------- */
 

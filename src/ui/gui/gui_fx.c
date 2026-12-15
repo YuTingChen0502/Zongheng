@@ -4,7 +4,8 @@
  * toasts and sounds. The fog rules of the log apply: an event in a region we cannot see
  * shows nothing, except what is public anyway (ownership changes, objects appearing,
  * the endgame, who is on a line with whom, that someone used a card; R6.2).
- * Positions are kept in board units (1 = one region) so a resize does not scatter them.
+ * Board effects are anchored to their region id and projected via cell_center()/cell_hud_top()
+ * every frame so resizing or rotating/zooming the 3D sand-table camera keeps them aligned.
  */
 #include <math.h>
 #include <stdio.h>
@@ -12,14 +13,34 @@
 
 #include "gui.h"
 
-typedef struct { Vector2 p, v; float life, max, size; Color c; } Particle;
-typedef struct { Vector2 p; float life, max, rise; char s[64]; Color c; float size; } Floater;
-typedef struct { Vector2 p; float life, max, r0, r1, thick; Color c; } RingFx;
+typedef struct {
+    int region;
+    Vector2 off, v; /* board-relative offset and velocity (in cell units) */
+    float life, max, size, grav, drag;
+    Color c;
+} Particle;
+
+typedef struct {
+    int region;
+    Vector2 off;
+    float life, max, rise;
+    char s[64];
+    Color c, border;
+    float size;
+    bool hud_top, pill;
+} Floater;
+
+typedef struct {
+    int region;
+    float life, max, r0, r1, thick;
+    Color c;
+} RingFx;
+
 typedef struct { char s[160]; Color c; float life; } Toast;
 
-#define NPART 900
-#define NFLOAT 48
-#define NRING 64
+#define NPART 1200
+#define NFLOAT 64
+#define NRING 96
 #define NTOAST 5
 
 static Particle part[NPART];
@@ -28,6 +49,9 @@ static RingFx ring[NRING];
 static Toast toast[NTOAST];
 static float pulse_t[MAX_R];
 static Color pulse_c[MAX_R];
+static float spawn_t[MAX_R];
+static Color spawn_c[MAX_R];
+static bool spawn_mine[MAX_R];
 static float shake_t, shake_mag;
 static char banner[64];
 static float banner_t;
@@ -46,59 +70,86 @@ void fx_reset(void)
     memset(ring, 0, sizeof ring);
     memset(toast, 0, sizeof toast);
     memset(pulse_t, 0, sizeof pulse_t);
+    memset(spawn_t, 0, sizeof spawn_t);
+    memset(spawn_mine, 0, sizeof spawn_mine);
     shake_t = banner_t = 0;
     primed = false;
 }
 
-/* board units: region r's centre */
-static Vector2 at(int r)
+static Vector2 region_screen(int r, Vector2 off, bool hud_top)
 {
-    int w = g.s.map.w > 0 ? g.s.map.w : 1;
-    return (Vector2){(float)(r % w) + 0.5f, (float)(r / w) + 0.5f};
-}
-
-static Vector2 to_screen(Vector2 p)
-{
-    return (Vector2){g.map.x + g.shake.x + p.x * g.cell, g.map.y + g.shake.y + p.y * g.cell};
+    Vector2 base = hud_top ? cell_hud_top(r) : cell_center(r);
+    float unit = g.cell > 1.0f ? g.cell : FS(80);
+    return (Vector2){base.x + off.x * unit, base.y + off.y * unit};
 }
 
 static void burst(int r, int n, Color a, Color b, float speed, float life)
 {
-    Vector2 c = at(r);
     for (int i = 0; i < n; i++) {
         Particle *p = &part[npart_next++ % NPART];
         float ang = frand() * 6.2832f, sp = speed * (0.3f + frand());
-        p->p = c;
+        p->region = r;
+        p->off = (Vector2){0, 0};
         p->v = (Vector2){cosf(ang) * sp, sinf(ang) * sp};
         p->max = p->life = life * (0.5f + frand() * 0.7f);
         p->size = 0.025f + frand() * 0.045f;
+        p->grav = 0.4f;
+        p->drag = 2.5f;
         p->c = ColorLerp(a, b, frand());
     }
 }
 
 static void sparkle(int r, Color c, int n)
 {
-    Vector2 ce = at(r);
     for (int i = 0; i < n; i++) {
         Particle *p = &part[npart_next++ % NPART];
-        p->p = (Vector2){ce.x + (frand() - 0.5f) * 0.8f, ce.y + (frand() - 0.5f) * 0.8f};
-        p->v = (Vector2){(frand() - 0.5f) * 0.2f, -0.2f - frand() * 0.4f};
+        p->region = r;
+        p->off = (Vector2){(frand() - 0.5f) * 0.65f, (frand() - 0.5f) * 0.55f};
+        p->v = (Vector2){(frand() - 0.5f) * 0.22f, -0.25f - frand() * 0.45f};
         p->max = p->life = 0.6f + frand() * 0.8f;
-        p->size = 0.015f + frand() * 0.03f;
+        p->size = 0.018f + frand() * 0.032f;
+        p->grav = 0.15f;
+        p->drag = 1.8f;
         p->c = c;
+    }
+}
+
+static void spawn_motes(int r, Color a, Color b, int n, bool strong)
+{
+    float spread = strong ? 0.55f : 0.42f;
+    for (int i = 0; i < n; i++) {
+        Particle *p = &part[npart_next++ % NPART];
+        float ang = frand() * 6.2832f;
+        float rad = (0.12f + frand() * 0.38f) * spread;
+        p->region = r;
+        p->off = (Vector2){cosf(ang) * rad, sinf(ang) * rad * 0.55f - 0.05f};
+        p->v = (Vector2){cosf(ang) * (0.10f + frand() * 0.18f), -(strong ? 0.55f : 0.42f) - frand() * 0.55f};
+        p->max = p->life = (strong ? 0.80f : 0.60f) + frand() * 0.45f;
+        p->size = (strong ? 0.024f : 0.018f) + frand() * (strong ? 0.036f : 0.024f);
+        p->grav = -0.25f; /* buoyant upward lift */
+        p->drag = 1.6f;
+        p->c = ColorLerp(a, b, frand());
     }
 }
 
 static void ring_at(int r, Color c, float r0, float r1, float life, float thick)
 {
+    int best = -1;
     for (int i = 0; i < NRING; i++)
         if (ring[i].life <= 0) {
-            ring[i] = (RingFx){at(r), life, life, r0, r1, thick, c};
-            return;
+            best = i;
+            break;
         }
+    if (best < 0) {
+        best = 0;
+        for (int i = 1; i < NRING; i++)
+            if (ring[i].life < ring[best].life)
+                best = i;
+    }
+    ring[best] = (RingFx){r, life, life, r0, r1, thick, c};
 }
 
-static void floater(int r, const char *s, Color c, float size)
+static void floater_ex(int r, const char *s, Color c, float size, bool hud_top, bool pill, Color border)
 {
     int best = 0;
     for (int i = 0; i < NFLOAT; i++)
@@ -109,13 +160,21 @@ static void floater(int r, const char *s, Color c, float size)
             best = i;
         }
     Floater *f = &flt[best];
-    f->p = at(r);
-    f->p.y -= 0.1f;
-    f->max = f->life = 1.6f;
-    f->rise = 0.45f;
+    f->region = r;
+    f->off = (Vector2){0.0f, hud_top ? -0.22f : -0.15f};
+    f->max = f->life = pill ? 1.45f : 1.6f;
+    f->rise = pill ? 0.52f : 0.45f;
     snprintf(f->s, sizeof f->s, "%s", s);
     f->c = c;
+    f->border = border;
     f->size = size;
+    f->hud_top = hud_top;
+    f->pill = pill;
+}
+
+static void floater(int r, const char *s, Color c, float size)
+{
+    floater_ex(r, s, c, size, true, false, c);
 }
 
 void fx_toast(const char *msg, Color c)
@@ -140,6 +199,17 @@ float fx_cell_pulse(int region, Color *c)
         return 0;
     *c = pulse_c[region];
     return pulse_t[region];
+}
+
+float fx_spawn_fx(int region, Color *c, bool *mine)
+{
+    if (region < 0 || region >= MAX_R || spawn_t[region] <= 0)
+        return 0;
+    if (c)
+        *c = spawn_c[region];
+    if (mine)
+        *mine = spawn_mine[region];
+    return spawn_t[region];
 }
 
 static void shake(float mag, float t)
@@ -213,8 +283,23 @@ static void event(const Event *e)
         sfx_play(SFX_ALERT);
         break;
     case EV_REFILL:
-        if (mine && reg)
-            floater(r, "+1", C_GREEN, 0.16f);
+        if (!reg || !(vis || mine))
+            break;
+        spawn_t[r] = 1.0f;
+        spawn_c[r] = pa;
+        spawn_mine[r] = mine;
+        if (mine) {
+            Color glow = ColorLerp(pa, C_GOLD, 0.35f);
+            ring_at(r, glow, 0.32f, 1.35f, 0.85f, 0.085f);
+            ring_at(r, WHITE, 0.16f, 0.92f, 0.48f, 0.045f);
+            spawn_motes(r, pa, C_GOLD, 22, true);
+            floater_ex(r, "+1 人", C_GOLD, 0.20f, true, true, ColorLerp(pa, C_GOLD, 0.45f));
+            sfx_play(SFX_SPAWN);
+        } else {
+            ring_at(r, pa, 0.26f, 0.96f, 0.60f, 0.055f);
+            spawn_motes(r, pa, WHITE, 10, false);
+            floater_ex(r, "+1", ColorLerp(pa, WHITE, 0.30f), 0.16f, true, true, pa);
+        }
         break;
     case EV_ARRIVE:
         if (!(vis || mine))
@@ -354,10 +439,11 @@ void fx_update(float dt)
         if (p->life <= 0)
             continue;
         p->life -= dt;
-        p->p.x += p->v.x * dt;
-        p->p.y += p->v.y * dt;
-        p->v.x *= 1 - 2.5f * dt;
-        p->v.y = p->v.y * (1 - 2.5f * dt) + 0.4f * dt;
+        p->off.x += p->v.x * dt;
+        p->off.y += p->v.y * dt;
+        float damp = fmaxf(0.0f, 1.0f - p->drag * dt);
+        p->v.x *= damp;
+        p->v.y = p->v.y * damp + p->grav * dt;
     }
     for (int i = 0; i < NFLOAT; i++)
         flt[i].life -= dt;
@@ -365,9 +451,18 @@ void fx_update(float dt)
         ring[i].life -= dt;
     for (int i = 0; i < NTOAST; i++)
         toast[i].life -= dt;
-    for (int r = 0; r < MAX_R; r++)
-        if (pulse_t[r] > 0)
+    for (int r = 0; r < MAX_R; r++) {
+        if (pulse_t[r] > 0) {
             pulse_t[r] -= dt * 1.2f;
+            if (pulse_t[r] < 0)
+                pulse_t[r] = 0;
+        }
+        if (spawn_t[r] > 0) {
+            spawn_t[r] -= dt / 1.15f;
+            if (spawn_t[r] < 0)
+                spawn_t[r] = 0;
+        }
+    }
     banner_t -= dt;
     if (shake_t > 0) {
         shake_t -= dt;
@@ -383,34 +478,51 @@ void fx_draw_board(void)
     BeginScissorMode((int)(g.map.x - g.cell * 0.5f), (int)(g.map.y - g.cell * 0.5f), (int)(g.map.width + g.cell),
                      (int)(g.map.height + g.cell));
     for (int i = 0; i < NRING; i++) {
-        RingFx *r = &ring[i];
-        if (r->life <= 0)
+        RingFx *rf = &ring[i];
+        if (rf->life <= 0 || rf->region < 0 || rf->region >= g.s.map.n)
             continue;
-        float t = 1 - r->life / r->max;
-        float rad = (r->r0 + (r->r1 - r->r0) * (1 - (1 - t) * (1 - t))) * g.cell;
-        float th = fmaxf(1, r->thick * g.cell * (1 - t * 0.5f));
-        DrawRing(to_screen(r->p), fmaxf(0, rad - th), rad, 0, 360, 48, Fade(r->c, 1 - t));
+        float t = 1.0f - rf->life / rf->max;
+        float scale = fmaxf(cell_proj_rad(rf->region) * 2.0f, g.cell * 0.7f);
+        float rad = (rf->r0 + (rf->r1 - rf->r0) * (1.0f - (1.0f - t) * (1.0f - t))) * scale;
+        float th = fmaxf(1.5f, rf->thick * scale * (1.0f - t * 0.5f));
+        DrawRing(cell_center(rf->region), fmaxf(0.0f, rad - th), rad, 0, 360, 48, Fade(rf->c, (1.0f - t) * 0.92f));
     }
     BeginBlendMode(BLEND_ADDITIVE);
     for (int i = 0; i < NPART; i++) {
         Particle *p = &part[i];
-        if (p->life <= 0)
+        if (p->life <= 0 || p->region < 0 || p->region >= g.s.map.n)
             continue;
         float a = p->life / p->max;
-        DrawCircleV(to_screen(p->p), fmaxf(1, p->size * g.cell * (0.4f + a * 0.6f)), Fade(p->c, a));
+        float rad = fmaxf(1.5f, p->size * g.cell * (0.4f + a * 0.6f));
+        DrawCircleV(region_screen(p->region, p->off, false), rad, Fade(p->c, a));
     }
     EndBlendMode();
     EndScissorMode();
     for (int i = 0; i < NFLOAT; i++) {
         Floater *f = &flt[i];
-        if (f->life <= 0)
+        if (f->life <= 0 || f->region < 0 || f->region >= g.s.map.n)
             continue;
-        float t = 1 - f->life / f->max;
-        float a = t < 0.15f ? t / 0.15f : f->life < 0.4f ? f->life / 0.4f : 1;
-        Vector2 p = to_screen((Vector2){f->p.x, f->p.y - f->rise * (1 - (1 - t) * (1 - t))});
-        float size = f->size * g.cell * (t < 0.1f ? 0.7f + 3 * t : 1);
+        float t = 1.0f - f->life / f->max;
+        float a = t < 0.12f ? t / 0.12f : f->life < 0.4f ? f->life / 0.4f : 1.0f;
+        float ease = 1.0f - (1.0f - t) * (1.0f - t);
+        Vector2 p = region_screen(f->region, (Vector2){f->off.x, f->off.y - f->rise * ease}, f->hud_top);
+        float size = fmaxf(FS(13), fminf(FS(22), f->size * g.cell));
         Vector2 m = text_size(f->s, size);
-        text(f->s, p.x - m.x / 2 + FS(1.5f), p.y - m.y / 2 + FS(1.5f), size, Fade(BLACK, a * 0.7f));
+        if (f->pill) {
+            float pop = t < 0.22f ? 1.0f + 0.24f * sinf((t / 0.22f) * 3.1415926f) : 1.0f;
+            float pw = (m.x + FS(16)) * pop;
+            float ph = (m.y + FS(8)) * pop;
+            Rectangle box = {p.x - pw * 0.5f, p.y - ph * 0.5f, pw, ph};
+            if (t < 0.35f) {
+                float ga = (1.0f - t / 0.35f) * 0.55f * a;
+                float ex = FS(4) + t * FS(14);
+                Rectangle glow = {box.x - ex, box.y - ex * 0.7f, box.width + ex * 2.0f, box.height + ex * 1.4f};
+                DrawRectangleRoundedLinesEx(glow, 0.5f, 8, FS(2.0f), Fade(f->border, ga));
+            }
+            DrawRectangleRounded(box, 0.5f, 8, Fade(C_INK, 0.90f * a));
+            DrawRectangleRoundedLinesEx(box, 0.5f, 8, FS(1.6f), Fade(f->border, a));
+        }
+        text(f->s, p.x - m.x / 2 + FS(1.2f), p.y - m.y / 2 + FS(1.2f), size, Fade(BLACK, a * 0.75f));
         text(f->s, p.x - m.x / 2, p.y - m.y / 2, size, Fade(f->c, a));
     }
 }
