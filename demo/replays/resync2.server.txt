@@ -1,45 +1,47 @@
-[server] listening on port 34185, waiting for 2 players
-[server] spawned bot1 (pid 1516)
-[server] spawned bot2 (pid 1517)
+[server] listening on port 42487, waiting for 2 players
+[server] spawned bot1 (pid 1462)
+[server] spawned bot2 (pid 1463)
 [server] bot1 joined (1/2)
 [server] bot2 joined (2/2)
-[server] game set up: 2 players, map maps/grid7.txt, seed f4b5009bd787b2e2, log build/itest-resync2.zhlog
+[server] game set up: 2 players, map maps/grid7.txt, seed 906dddc01ee40489, log build/itest-resync2.zhlog
 [server] state WAIT_PLAYERS -> MESHING
 [server] player 0 (bot1) meshed
 [server] player 1 (bot2) meshed
 [server] everyone meshed; match starts in 3000 ms
 [server] state MESHING -> RUNNING
-[server] player 1 taps 0<->1 until tick 147
-[server] player 0 taps 1<->0 until tick 150
-[server] player 0 watches region 4 until tick 111
+[server] player 0 watches region 6 until tick 86
+[server] player 0 taps 1<->0 until tick 149
+[server] player 0 watches region 5 until tick 108
+[server] player 0 taps 0<->1 until tick 171
 [server] player 1 taps 0<->1 until tick 178
-[server] player 0 watches region 4 until tick 120
-[server] DESYNC at tick 60: p0=f9d04037344adf32 p1=b147ff13d03480e3
-[bot2] server reports DESYNC at tick 60
+[server] DESYNC at tick 60: p0=b2d2c829b2eaa0b2 p1=33d21d2a234929e7
 [bot1] server reports DESYNC at tick 60
-[server] no majority at tick 60; replaying the command log says f9d04037344adf32
+[bot2] server reports DESYNC at tick 60
+[server] no majority at tick 60; replaying the command log says b2d2c829b2eaa0b2
 [server] resync: asking player 0 for its world at tick 60
 [server] resync: sent player 0's world at tick 60 to player 1
 [bot2] 對帳不一致：已從 server 取得第 60 拍的正確世界，重算到第 60 拍
-[server] player 1 watches region 6 until tick 124
-[server] player 0 watches region 12 until tick 143
-[server] player 0 watches region 12 until tick 145
-[server] player 1 taps 1<->0 until tick 222
-[server] player 0 taps 1<->0 until tick 229
-[server] player 0 watches region 6 until tick 176
-[server] player 1 taps 1<->0 until tick 241
-[server] player 1 watches region 15 until tick 194
-[server] player 0 taps 0<->1 until tick 259
-[server] player 0 watches region 0 until tick 204
-[server] player 1 watches region 6 until tick 208
-[server] player 1 watches region 6 until tick 212
-[server] player 0 taps 1<->0 until tick 278
-[bot2] finished at tick 160, fingerprint e1ae7a3405fd934c, score 507.00, fights 6 joins 1 defects 0 lines 1 cards 8 intel 41 voice 0/0
-[server] player 1 finished at tick 160, fingerprint e1ae7a3405fd934c
-[bot1] finished at tick 160, fingerprint e1ae7a3405fd934c, score 572.00, fights 6 joins 1 defects 0 lines 1 cards 10 intel 64 voice 0/0
-[server] player 0 finished at tick 160, fingerprint e1ae7a3405fd934c
-[server] all 2 online players finished; final fingerprints AGREE (e1ae7a3405fd934c)
-[bot1] match over; server says fingerprints agree
+[server] player 0 taps 1<->0 until tick 193
+[server] player 0 watches region 12 until tick 142
+[server] player 1 watches region 6 until tick 147
+[server] player 1 watches region 2 until tick 156
+[server] player 0 watches region 19 until tick 167
+[server] player 0 taps 0<->1 until tick 232
+[server] player 1 taps 0<->1 until tick 240
+[server] player 0 watches region 5 until tick 192
+[server] player 1 taps 1<->0 until tick 255
+[server] player 0 watches region 0 until tick 199
+[server] player 1 taps 1<->0 until tick 260
+[server] player 1 watches region 6 until tick 214
+[server] player 1 taps 1<->0 until tick 275
+[server] player 0 watches region 0 until tick 218
+[server] player 0 taps 0<->1 until tick 279
+[bot2] finished at tick 160, fingerprint a29f78511c7aa780, score 368.00, fights 10 joins 1 defects 0 lines 1 cards 8 intel 45 voice 0/0
+[server] player 1 finished at tick 160, fingerprint a29f78511c7aa780
+[bot1] finished at tick 160, fingerprint a29f78511c7aa780, score 784.66, fights 10 joins 1 defects 0 lines 1 cards 12 intel 128 voice 0/0
+[server] player 0 finished at tick 160, fingerprint a29f78511c7aa780
+[server] all 2 online players finished; final fingerprints AGREE (a29f78511c7aa780)
 [server] state RUNNING -> ENDED
+[bot1] match over; server says fingerprints agree
 [bot2] match over; server says fingerprints agree
 server exit 0

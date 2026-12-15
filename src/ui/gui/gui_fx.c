@@ -259,6 +259,15 @@ static void event(const Event *e)
             sfx_play(SFX_ALERT);
         }
         break;
+    case EV_HQ_BLOCKED: /* R2.10 */
+        if (mine) {
+            snprintf(b, sizeof b, "%c 的主城開局保護中，人馬退回", pletter(e->b));
+            fx_toast(b, C_CYAN);
+        } else if (e->b == me) {
+            snprintf(b, sizeof b, "主城保護擋下了 %c 的人馬", pletter(e->a));
+            fx_toast(b, C_CYAN);
+        }
+        break;
     case EV_LINE_OPEN: /* who talks to whom is public (R6.4) */
         if (mine || e->b == me) {
             snprintf(b, sizeof b, "密線接通：與 %c %s", pletter(mine ? e->b : e->a), g.s.name[mine ? e->b : e->a]);

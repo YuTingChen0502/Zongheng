@@ -147,5 +147,38 @@ int main(void)
     step();
     CHECK(w.eliminated[1] && saw(EV_ELIMINATED) && engine_match_over(&w, &p));
 
+    /* R2.10 opening protection: a march into someone else's HQ before hq_protect_ticks turns back */
+    reset();
+    w.region[3].units[0] = 9;
+    CHECK(engine_hq_protected(&w, &m, &p, 4) == 1 && engine_hq_protected(&w, &m, &p, 0) == 0);
+    CHECK(engine_hq_protected(&w, &m, &p, 3) == NO_PLAYER);
+    march(0, 3, 9, 30, 4, 4, 30, true);
+    CHECK(saw(EV_HQ_BLOCKED) && !saw(EV_FIGHT));
+    CHECK(w.region[3].units[0] == 9 && w.region[4].units[0] == 0 && w.region[4].owner == 1);
+    CHECK(w.region[4].units[1] == p.start_units);
+
+    /* ... the owner may come home, and someone the owner lets in may join (R4.2) */
+    reset();
+    w.region[3].units[0] = 2;
+    w.allow[1] = 1u << 0;
+    w.intent[0].region = 4;
+    w.intent[0].leader = 1;
+    march(0, 3, 2, 31, 4, 4, 31, true);
+    CHECK(!saw(EV_HQ_BLOCKED) && !saw(EV_FIGHT) && w.region[4].units[0] == 2);
+    CHECK(engine_alliance_at(&w, 4, 0) >= 0);
+
+    /* ... and once it runs out, the HQ can be attacked as usual */
+    reset();
+    p.hq_protect_ticks = p.march_ticks; /* over by the time the march lands */
+    w.region[3].units[0] = 9;
+    march(0, 3, 9, 32, 4, 4, 32, true);
+    CHECK(!saw(EV_HQ_BLOCKED) && saw(EV_FIGHT) && w.region[4].owner == 0);
+    CHECK(engine_hq_protected(&w, &m, &p, 4) == NO_PLAYER);
+
+    /* a captured HQ is no longer protected, even early */
+    reset();
+    w.region[4].owner = 0;
+    CHECK(engine_hq_protected(&w, &m, &p, 4) == NO_PLAYER);
+
     CHECK_DONE("test_rules");
 }

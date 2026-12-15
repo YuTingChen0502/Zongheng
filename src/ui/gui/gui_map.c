@@ -801,6 +801,19 @@ static void draw_castle_hud(int r)
     DrawRectangleRounded(plaque, 0.35f, 6, pbg);
     DrawRectangleRoundedLinesEx(plaque, 0.35f, 6, 1.0f, Fade(pbd, 0.85f));
     text_center(rn, plaque, nfsz, ptx);
+
+    /* 3. opening protection (R2.10): a shield tag under the plaque, counting down */
+    if (engine_hq_protected(&g.s.world, m, &g.s.params, r) != NO_PLAYER) {
+        int left = (g.s.params.hq_protect_ticks - g.s.world.tick + TICKS_PER_SEC - 1) / TICKS_PER_SEC;
+        char tag[32];
+        snprintf(tag, sizeof tag, "保護 %d 秒", left);
+        float tfsz = fmaxf(FS(10), nfsz * 0.9f);
+        float tw = text_size(tag, tfsz).x + FS(12), th = tfsz + FS(6);
+        Rectangle tr = {front.x - tw * 0.5f, plaque.y + plaque.height + FS(3), tw, th};
+        DrawRectangleRounded(tr, 0.45f, 6, Fade(C_INK, 0.9f));
+        DrawRectangleRoundedLinesEx(tr, 0.45f, 6, 1.0f, C_CYAN);
+        text_center(tag, tr, tfsz, C_CYAN);
+    }
 }
 
 static void draw_marches_hud(void)

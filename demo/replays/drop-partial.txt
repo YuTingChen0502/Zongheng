@@ -1,41 +1,46 @@
 highlights:
-  tick    19  fight in N2, winner B
-  tick    19  fight in N3, winner D
-  tick    22  fight in N1, winner A
-  tick    27  B joins C in C
-  tick    31  C defects in C
-  tick    31  fight in C, winner -
-  tick    32  D joins C in C
-  tick    35  fight in A, winner A
-  tick    41  fight in B, winner C
-  tick    42  D defects in C
-  tick    42  fight in C, winner D
-  tick    43  fight in C, winner D
-  tick    52  D joins A in A
-  tick    64  fight in N2, winner C
-  tick    68  fight in N5, winner -
-  tick    71  fight in C, winner -
-  tick    93  fight in B, winner C
-  tick    95  fight in N2, winner A
-  tick    98  B joins A in A
-  tick    98  fight in N1, winner A
-  tick   103  C offline from here (5.7)
-  tick   103  D defects in N1
-  tick   103  fight in N1, winner D
-  tick   111  fight in N4, winner -
-  tick   116  C failed a reveal, back to B
-  tick   118  fight in B, winner C
-  tick   122  fight in B, winner C
-  tick   122  fight in D, winner A
-  tick   124  fight in B, winner -
-  tick   126  C eliminated
-  tick   153  fight in D, winner D
-  tick   153  fight in N4, winner -
-  tick   153  fight in N5, winner D
-  tick   153  B eliminated
-replay: 4 players, seed cd93810e27f4df63, 576 records, tick 160/160, fingerprint 278b29db507e21fe
-  C offline from tick 103
-  A score 286.34 units 5
-  B score 64.66 units 0
-  C score 234.00 units 0 (offline)
-  D score 331.00 units 18
+  tick    21  fight in N1, winner B
+  tick    23  fight in N2, winner C
+  tick    28  fight in N3, winner D
+  tick    41  B joins A in A
+  tick    45  fight in N1, winner -
+  tick    46  fight in N4, winner A
+  tick    48  fight in N2, winner C
+  tick    48  fight in N4, winner A
+  tick    49  fight in N2, winner -
+  tick    52  D joins C in C
+  tick    60  fight in N3, winner C
+  tick    62  B joins C in C
+  tick    65  B defects in N4
+  tick    65  fight in N4, winner -
+  tick    75  fight in N2, winner B
+  tick    77  fight in N3, winner A
+  tick    78  C defects in D
+  tick    78  fight in D, winner -
+  tick    79  C defects in N2
+  tick    79  B defects in N2
+  tick    79  fight in N2, winner B
+  tick    79  fight in N4, winner D
+  tick    92  B joins D in N4
+  tick    97  A joins D in N4
+  tick   101  A joins B in B
+  tick   103  B offline from here (5.7)
+  tick   109  D joins C in C
+  tick   113  B failed a reveal, back to B
+  tick   113  B failed a reveal, back to N2
+  tick   113  fight in N3, winner A
+  tick   122  fight in N2, winner B
+  tick   123  D turned back from C's protected HQ
+  tick   123  fight in N5, winner D
+  tick   127  C turned back from B's protected HQ
+  tick   134  C defects in C
+  tick   134  fight in C, winner C
+  tick   134  fight in N5, winner D
+  tick   157  D defects in N3
+  tick   157  fight in N3, winner D
+replay: 4 players, seed 236b46eacf9e0bcf, 576 records, tick 160/160, fingerprint a0fee0f537b298d1
+  B offline from tick 103
+  A score 232.00 units 11
+  B score 206.60 units 9 (offline)
+  C score 174.00 units 3
+  D score 244.40 units 16

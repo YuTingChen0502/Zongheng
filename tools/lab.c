@@ -175,6 +175,7 @@ static void log_events(const Events *ev, int32_t t)
         case EV_CAPTURE: say(TONE_GOOD, "[%d] %c 佔領 %s", t, a, rn); break;
         case EV_ELIMINATED: say(TONE_BAD, "[%d] %c 全軍覆沒淘汰", t, a); break;
         case EV_ENDGAME: say(TONE_BAD, "[%d] 收網開始，得分加倍", t); break;
+        case EV_HQ_BLOCKED: say(TONE_ALERT, "[%d] %c 被 %c 主城的開局保護擋回", t, a, b); break;
         case EV_REVEAL_FAIL: say(TONE_ALERT, "[%d] %c 揭曉失敗，退回 %s", t, a, rn); break;
         case EV_JOIN: say(TONE_PLAIN, "[%d] %c %s %c 的聯手（%s）", t, a, e->value ? "加入" : "被拒於", b, rn); break;
         case EV_DEFECT: say(TONE_BAD, "[%d] %c 倒戈（%s）", t, a, rn); break;

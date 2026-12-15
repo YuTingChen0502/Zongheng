@@ -45,10 +45,21 @@ void bot_region_name(const Map *m, int r, char out[8])
     map_region_name(m, r, out);
 }
 
+/* Would a march leaving now be turned back from r, someone else's protected HQ (R2.10)? */
+static bool closed(const BotView *v, int r)
+{
+    const Map *m = v->m;
+    return m->type[r] == REGION_HQ && m->hq_of[r] >= 0 && m->hq_of[r] != v->me &&
+           v->w->region[r].owner == m->hq_of[r] &&
+           v->w->tick + v->p->cmd_delay + v->p->march_ticks < v->p->hq_protect_ticks;
+}
+
 /* Is region r worth walking to for me standing with `strength` units? */
 static bool goal(const BotView *v, int r, int strength)
 {
     const Region *g = &v->w->region[r];
+    if (closed(v, r))
+        return false;
     int enemy;
     bot_strongest_other(v->w, v->n, r, v->me, &enemy);
     int def = enemy + g->neutral_units;
@@ -82,7 +93,7 @@ static int next_step(const BotView *v, int from, int strength)
         }
         for (int i = 0; i < na; i++) {
             int nb = order[i];
-            if (prev[nb] == -2) {
+            if (prev[nb] == -2 && !closed(v, nb)) {
                 prev[nb] = r;
                 queue[tail++] = nb;
             }

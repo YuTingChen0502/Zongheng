@@ -6,6 +6,7 @@ start_units         = 6        # 開局兵數
 neutral_units       = 4        # 中立守軍數
 merit_coeff         = 30       # 戰功係數
 defect_expose_ticks = 15       # 倒戈曝光時長
+hq_protect_ticks    = 60       # 主城開局保護
 territory_centi     = 1.00     # 城池每秒得分
 match_ticks         = 300      # 對局長度
 endgame_ticks       = 90       # 收網時長

@@ -134,6 +134,8 @@ static void draw_graph_map(const View *v, int cur, int src)
         } else {
             pos += snprintf(buf + pos, sizeof buf - (size_t)pos, "?");
         }
+        if (engine_hq_protected(&snap.world, m, &snap.params, r) != NO_PLAYER && pos < (int)sizeof buf - 6)
+            snprintf(buf + pos, sizeof buf - (size_t)pos, "保 "); /* R2.10 opening protection */
         printw("%-22s", buf[0] ? buf : "0");
         for (int j = 0; j < m->nadj[r]; j++) {
             char nb[8];

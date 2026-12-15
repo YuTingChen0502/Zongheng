@@ -57,7 +57,8 @@ build/zh-client --name alice  # in another terminal (80x24 or larger, UTF-8)
 The map is a graph of castles joined by roads: everyone starts with one 主城 and there are 5–6
 neutral castles, each held by a neutral garrison. Clear a castle's garrison (or its owner's units)
 and it is yours at once, with an intel card; every castle you own scores each second and grows a
-unit every few seconds. A player left with no castle and no unit is eliminated and watches the
+unit every few seconds. For the first 60 s no one else may enter your 主城 (marches are turned back). A player left with no
+castle and no unit is eliminated and watches the
 rest of the match; the last one standing wins early, otherwise the highest score when time runs out
 (docs/design.md R1–R7).
 

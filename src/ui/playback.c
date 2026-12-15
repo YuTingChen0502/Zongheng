@@ -214,9 +214,9 @@ static void log_events(Playback *pb, const Events *ev, int32_t tick)
         case EV_DEFECT: pb_say(pb, TONE_BAD, "[%d] %c 倒戈（%s）", tick, a, rn); break;
         case EV_LINE_OPEN: pb_say(pb, TONE_LINE, "[%d] %c 和 %c 開密線", tick, a, b); break;
         case EV_LINE_CLOSE: pb_say(pb, TONE_LINE, "[%d] %c 掛斷 %c 的密線", tick, a, b); break;
-        case EV_INVALID_CMD:
-            pb_say(pb, TONE_NET, "[%d] %c 的指令 0x%02x 無效，已忽略", tick, a, (unsigned)e->value);
-            break;
+        case EV_HQ_BLOCKED: pb_say(pb, TONE_ALERT, "[%d] %c 被 %c 主城的開局保護擋回", tick, a, b); break;
+        /* EV_INVALID_CMD is not logged: bots hit it all the time (their orders take effect two
+         * ticks later, when the units may be gone), and it drowned the spectator's log. */
         default: break;
         }
     }

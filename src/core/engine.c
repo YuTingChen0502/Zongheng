@@ -94,6 +94,29 @@ bool engine_match_over(const World *w, const Params *p)
     return alive <= 1;
 }
 
+int engine_hq_protected(const World *w, const Map *m, const Params *p, int r)
+{
+    if (r < 0 || r >= m->n || w->tick >= p->hq_protect_ticks || m->type[r] != REGION_HQ)
+        return NO_PLAYER;
+    int owner = m->hq_of[r];
+    return owner >= 0 && w->region[r].owner == owner ? owner : NO_PLAYER;
+}
+
+/* R2.10: may player k's march land in dest? Only the owner of a protected HQ, or someone the
+ * owner's side lets join on arrival (R4.2). Others are turned back to where they set out. */
+static bool hq_lets_in(const World *w, const Map *m, const Params *p, int k, int dest)
+{
+    int owner = engine_hq_protected(w, m, p, dest);
+    if (owner == NO_PLAYER || owner == k)
+        return true;
+    if (w->region[dest].units[k] && engine_side_of(w, dest, k) == engine_side_of(w, dest, owner))
+        return true; /* already in the owner's alliance there: reinforcements */
+    if (w->intent[k].region != dest || w->intent[k].leader < 0 || engine_alliance_at(w, dest, k) >= 0)
+        return false;
+    int side = engine_side_of(w, dest, w->intent[k].leader);
+    return side >= 0 && side != k && w->region[dest].units[side] && ((w->allow[side] >> k) & 1);
+}
+
 /* Drop every command that cannot apply, judged on the world at the start of the tick.
  * Every client drops the same ones, so a buggy or hostile peer cannot split the game. */
 static void filter_input(const World *w, const Map *m, const Params *p, const TickInput *in,
@@ -558,6 +581,18 @@ static void step_arrivals(World *w, const Map *m, const Params *p, Scratch *sc, 
             for (int x = 0; x < MAX_P; x++)
                 if (w->alliance[x].used && w->alliance[x].region == MARCHING && w->alliance[x].march == i)
                     a = x;
+
+            int owner = engine_hq_protected(w, m, p, dest); /* R2.10: protected HQ */
+            if (owner != NO_PLAYER && dest != mv->from) {
+                bool in = a < 0 ? hq_lets_in(w, m, p, k, dest) : k == owner && !mv->defected;
+                for (int j = 0; a >= 0 && j < MAX_MARCH && !in; j++)
+                    in = w->march[j].used && w->march[j].follow == i && w->march[j].player == owner &&
+                         !w->march[j].defected;
+                if (!in) {
+                    emit(out, EV_HQ_BLOCKED, dest, k, owner, mv->count);
+                    dest = mv->from;
+                }
+            }
 
             if (a < 0) {
                 land(w, p, sc, k, mv->count, dest, mv->defected, out);

@@ -178,6 +178,7 @@ static void print_highlights(const Events *ev, int32_t t)
         switch (e->type) {
         case EV_FIGHT: printf("  tick %5d  fight in %s, winner %c\n", t, rn, e->a >= 0 ? a : '-'); break;
         case EV_ELIMINATED: printf("  tick %5d  %c eliminated\n", t, a); break;
+        case EV_HQ_BLOCKED: printf("  tick %5d  %c turned back from %c's protected HQ\n", t, a, b); break;
         case EV_DEFECT: printf("  tick %5d  %c defects in %s\n", t, a, rn); break;
         case EV_JOIN: printf("  tick %5d  %c %s %c in %s\n", t, a, e->value ? "joins" : "is refused by", b, rn); break;
         case EV_REVEAL_FAIL: printf("  tick %5d  %c failed a reveal, back to %s\n", t, a, rn); break;

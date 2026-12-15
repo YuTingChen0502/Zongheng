@@ -28,6 +28,7 @@ typedef struct {
     int march_ticks;         /* R3.2 */
     int merit_coeff;         /* R5.5 */
     int defect_expose_ticks; /* R4.7: spotlight duration after defecting */
+    int hq_protect_ticks;    /* R2.10: no one else may enter a player's HQ before this tick */
     int idle_ticks;          /* R6.4 */
     int hand_max;            /* R6.6 */
     int watch_ticks;         /* R6.6 */

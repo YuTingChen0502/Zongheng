@@ -125,6 +125,15 @@ static void log_events(const Events *ev, const View *before, const View *after)
         case EV_CARD_USED: /* R6.2: public, kind hidden */
             snprintf(line, sizeof line, "%c 用了一張情報卡", who);
             break;
+        case EV_HQ_BLOCKED: /* R2.10: the marcher and the HQ's owner hear of it */
+            if (e->a == G.me) {
+                tone = TONE_ALERT;
+                snprintf(line, sizeof line, "%c 的主城還在開局保護中，人馬退回出發地", 'A' + e->b);
+            } else if (e->b == G.me) {
+                tone = TONE_GOOD;
+                snprintf(line, sizeof line, "%c 的人馬被你主城的開局保護擋回", who);
+            }
+            break;
         case EV_REVEAL_FAIL:
             if (e->a == G.me) {
                 tone = TONE_ALERT;

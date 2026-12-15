@@ -100,6 +100,7 @@ enum EventType {
     EV_LINE_CLOSE,           /* a hung up on b */
     EV_CARD_USED,            /* a used an intel card (R6.2: public, kind hidden) */
     EV_ELIMINATED,           /* a = player eliminated (0 castles, 0 units) */
+    EV_HQ_BLOCKED,           /* a = player turned back from b's protected HQ in region, value = units (R2.10) */
 };
 
 typedef struct {
@@ -126,6 +127,9 @@ typedef struct {
 void engine_init(World *w, const Map *m, const Params *p, uint64_t seed);
 void engine_step(World *w, const Map *m, const Params *p, const TickInput *in, Events *out);
 bool engine_match_over(const World *w, const Params *p);
+/* R2.10: the HQ's original owner while region r is a protected HQ (early in the match, still
+ * held by that owner), else NO_PLAYER. */
+int engine_hq_protected(const World *w, const Map *m, const Params *p, int r);
 uint64_t world_fingerprint(const World *w); /* public state only (5.8) */
 
 /* Can this command apply to this world? engine_step calls it on every command first
