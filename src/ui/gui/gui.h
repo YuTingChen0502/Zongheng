@@ -232,12 +232,12 @@ int host_addresses(char out[][16], int max);
 /* ---------- screens ---------- */
 
 /* gui_menu.c: the menus' kit. Text sizes in points at 1280x800 (FS scales them). */
-#define M_H1 28    /* card titles */
-#define M_BTN 18   /* button labels (20 on tall buttons) */
-#define M_FIELD 20 /* text typed into a field */
-#define M_BODY 17  /* row labels, body text */
-#define M_LABEL 16 /* field labels */
-#define M_HINT 15  /* hints: the smallest text on these screens */
+#define M_H1 32    /* card titles */
+#define M_BTN 21   /* button labels (23 on tall buttons) */
+#define M_FIELD 22 /* text typed into a field */
+#define M_BODY 19  /* row labels, body text */
+#define M_LABEL 18 /* field labels */
+#define M_HINT 17  /* hints: the smallest text on these screens */
 enum { MB_PRIMARY, MB_SECONDARY, MB_DANGER, MB_SELECTED };
 bool mbutton(Rectangle r, const char *label, int kind, bool enabled);
 int msegment(Rectangle r, const char *const *items, int n, int sel, bool enabled);

@@ -145,7 +145,7 @@ bool settings_typing(void) { return tab == 2 && pfocus >= 0; }
 static Rectangle row(Rectangle a, float *y, const char *label, float h)
 {
     text(label, a.x, *y + (h - FS(M_BODY)) / 2, FS(M_BODY), C_TEXT);
-    Rectangle c = {a.x + FS(120), *y, a.width - FS(120), h};
+    Rectangle c = {a.x + FS(130), *y, a.width - FS(130), h};
     *y += h + FS(22);
     return c;
 }
@@ -184,25 +184,25 @@ static void page_display(Rectangle a)
     float y = a.y;
     static const char *styles[] = {"水墨（宣紙）", "玄銅（暗色）"};
     int cur = g.theme == THEME_GUFENG ? 0 : 1;
-    Rectangle c = row(a, &y, "風格", FS(46));
-    int pick = msegment((Rectangle){c.x, c.y, FS(280), c.height}, styles, 2, cur, true);
+    Rectangle c = row(a, &y, "風格", FS(52));
+    int pick = msegment((Rectangle){c.x, c.y, FS(320), c.height}, styles, 2, cur, true);
     if (pick != cur) {
         theme_set(pick == 0 ? THEME_GUFENG : THEME_CLASSIC);
         font_face(FACE_SANS); /* theme_set reset the faces; the menus draw in sans */
         cfg.theme = g.theme;
         config_save();
     }
-    hint_at(c.x + FS(296), c.y + FS(14), "或按 T");
+    hint_at(c.x + FS(336), c.y + FS(16), "或按 T");
 
-    c = row(a, &y, "全螢幕", FS(30));
+    c = row(a, &y, "全螢幕", FS(34));
     bool full = cfg.fullscreen;
-    if (mswitch((Rectangle){c.x, c.y, FS(56), FS(30)}, &full))
+    if (mswitch((Rectangle){c.x, c.y, FS(64), FS(34)}, &full))
         settings_toggle_fullscreen();
-    hint_at(c.x + FS(130), c.y + FS(6), "F11 也可以切換");
+    hint_at(c.x + FS(140), c.y + FS(7), "F11 也可以切換");
 
-    c = row(a, &y, "視窗大小", FS(46));
+    c = row(a, &y, "視窗大小", FS(52));
     static const char *sizes[] = {"1280 × 800", "1600 × 1000", "1920 × 1080"};
-    int w = msegment((Rectangle){c.x, c.y, fminf(c.width, FS(420)), c.height}, sizes, NWIN, cfg.win, !cfg.fullscreen);
+    int w = msegment((Rectangle){c.x, c.y, fminf(c.width, FS(480)), c.height}, sizes, NWIN, cfg.win, !cfg.fullscreen);
     if (w != cfg.win) {
         cfg.win = w;
         apply_window();
@@ -214,15 +214,15 @@ static void page_display(Rectangle a)
 static void page_audio(Rectangle a)
 {
     float y = a.y;
-    Rectangle c = row(a, &y, "音效", FS(30));
+    Rectangle c = row(a, &y, "音效", FS(34));
     bool on = !g.muted;
-    if (mswitch((Rectangle){c.x, c.y, FS(56), FS(30)}, &on)) {
+    if (mswitch((Rectangle){c.x, c.y, FS(64), FS(34)}, &on)) {
         g.muted = !on;
         config_save();
     }
-    hint_at(c.x + FS(130), c.y + FS(6), "遊戲中按 S 也可以切換");
+    hint_at(c.x + FS(140), c.y + FS(7), "遊戲中按 S 也可以切換");
 
-    c = row(a, &y, "音量", FS(40));
+    c = row(a, &y, "音量", FS(44));
     Rectangle sl = {c.x + FS(10), c.y, FS(300), c.height};
     if (slider(sl, &cfg.volume))
         SetMasterVolume((float)cfg.volume / 100.0f);
@@ -234,8 +234,8 @@ static void page_audio(Rectangle a)
     snprintf(pct, sizeof pct, "%d%%", cfg.volume);
     text(pct, sl.x + sl.width + FS(24), c.y + (c.height - FS(M_BODY)) / 2, FS(M_BODY), C_TEXT);
 
-    c = row(a, &y, "", FS(44));
-    if (mbutton((Rectangle){c.x, c.y, FS(120), c.height}, "試聽", MB_SECONDARY, !g.muted))
+    c = row(a, &y, "", FS(50));
+    if (mbutton((Rectangle){c.x, c.y, FS(140), c.height}, "試聽", MB_SECONDARY, !g.muted))
         sfx_play(SFX_CAPTURE);
 }
 
@@ -252,17 +252,17 @@ static void page_player(Rectangle a)
         pfocus = pfocus == 0 ? 1 : 0;
     if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER))
         pfocus = -1;
-    float w = fminf(a.width, FS(440));
+    float w = fminf(a.width, FS(480));
     float y = a.y + FS(M_LABEL + 10);
-    text_field((Rectangle){a.x, y, w, FS(50)}, "預設名字（最多 16 個位元組）", name, sizeof name, &pfocus, 0, false);
-    y += FS(50 + 34 + M_LABEL);
-    text_field((Rectangle){a.x, y, w, FS(50)}, "上次加入的房主位址", server, sizeof server, &pfocus, 1, true);
+    text_field((Rectangle){a.x, y, w, FS(56)}, "預設名字（最多 16 個位元組）", name, sizeof name, &pfocus, 0, false);
+    y += FS(56 + 34 + M_LABEL);
+    text_field((Rectangle){a.x, y, w, FS(56)}, "上次加入的房主位址", server, sizeof server, &pfocus, 1, true);
     if (strcmp(name, cfg.name) != 0 || strcmp(server, cfg.server) != 0) {
         snprintf(cfg.name, sizeof cfg.name, "%s", name);
         snprintf(cfg.server, sizeof cfg.server, "%s", server);
         config_save();
     }
-    hint_at(a.x, y + FS(64), "改了就會存檔；在「開始遊戲」輸入的也會記住。");
+    hint_at(a.x, y + FS(70), "改了就會存檔；在「開始遊戲」輸入的也會記住。");
 }
 
 static void page_keys(Rectangle a)
@@ -281,10 +281,10 @@ static void page_keys(Rectangle a)
     float y = a.y;
     for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
         if (i % 2 == 0)
-            DrawRectangleRec((Rectangle){a.x - FS(8), y - FS(6), a.width + FS(8), FS(34)}, Fade(C_TEXT, 0.04f));
+            DrawRectangleRec((Rectangle){a.x - FS(8), y - FS(8), a.width + FS(8), FS(40)}, Fade(C_TEXT, 0.04f));
         text(rows[i][0], a.x, y, FS(M_LABEL), C_TEXT);
-        text_fit(rows[i][1], a.x + FS(230), y, FS(M_LABEL), a.width - FS(230), C_DIM);
-        y += FS(34);
+        text_fit(rows[i][1], a.x + FS(250), y, FS(M_LABEL), a.width - FS(250), C_DIM);
+        y += FS(40);
     }
 }
 
@@ -292,9 +292,9 @@ static void page_keys(Rectangle a)
 void settings_draw(Rectangle a)
 {
     static const char *tabs[] = {"畫面", "音效", "玩家", "操作"};
-    float nav = FS(130);
+    float nav = FS(140);
     for (int i = 0; i < 4; i++) {
-        Rectangle t = {a.x, a.y + (float)i * FS(54), nav, FS(46)};
+        Rectangle t = {a.x, a.y + (float)i * FS(62), nav, FS(54)};
         bool on = tab == i;
         if (mbutton(t, tabs[i], on ? MB_SELECTED : MB_SECONDARY, true) && tab != i) {
             tab = i;

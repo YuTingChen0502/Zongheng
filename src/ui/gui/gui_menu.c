@@ -77,9 +77,11 @@ bool mbutton(Rectangle r, const char *label, int kind, bool enabled)
         fg = enabled ? C_TEXT : C_FAINT;
         break;
     }
-    float size = r.height >= FS(50) ? FS(M_BTN + 2) : FS(M_BTN);
+    float size = r.height >= FS(56) ? FS(M_BTN + 2) : FS(M_BTN);
     if (r.height < FS(40))
         size = FS(M_LABEL);
+    if (strlen(label) <= 3) /* a lone sign such as − or + reads small at text size */
+        size *= 1.4f;
     text_center(label, r, size, fg);
     if (hot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         sfx_play(SFX_CLICK);
@@ -138,7 +140,7 @@ float mtitle(Rectangle card, const char *t)
     float w = text_size(t, FS(M_H1)).x;
     font_face(FACE_SANS);
     if (paper())
-        draw_seal_stamp((Rectangle){x + w + FS(10), y + FS(4), FS(26), FS(26)}, "弈", C_SEAL);
+        draw_seal_stamp((Rectangle){x + w + FS(12), y + FS(4), FS(30), FS(30)}, "弈", C_SEAL);
     float rule = y + FS(M_H1 + 22);
     DrawLineEx((Vector2){x, rule}, (Vector2){card.x + card.width - FS(40), rule}, 1.0f, Fade(C_EDGE, 0.55f));
     return rule;
@@ -147,7 +149,7 @@ float mtitle(Rectangle card, const char *t)
 /* The card's 返回 in its top-right corner (also Esc when no text field has the keyboard). */
 static bool mback(Rectangle card, bool esc)
 {
-    Rectangle b = {card.x + card.width - FS(40) - FS(104), card.y + FS(26), FS(104), FS(40)};
+    Rectangle b = {card.x + card.width - FS(40) - FS(124), card.y + FS(22), FS(124), FS(48)};
     return mbutton(b, "返回  Esc", MB_SECONDARY, true) || (esc && IsKeyPressed(KEY_ESCAPE));
 }
 
@@ -230,7 +232,7 @@ static void main_screen(void)
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
     float cy = H * 0.30f;
     logo(cy, 120);
-    text_center("即時外交策略　·　4–8 人連線對戰", (Rectangle){0, cy + FS(78), W, FS(24)}, FS(M_BODY + 1), C_DIM);
+    text_center("即時外交策略　·　4–8 人連線對戰", (Rectangle){0, cy + FS(78), W, FS(26)}, FS(M_BODY + 1), C_DIM);
 
     static const char *items[] = {"開始遊戲", "設定", "離開"};
     static const int kinds[] = {MB_PRIMARY, MB_SECONDARY, MB_SECONDARY};
@@ -240,7 +242,7 @@ static void main_screen(void)
         main_focus = (main_focus + 2) % 3;
     int chosen = -1;
     for (int i = 0; i < 3; i++) {
-        Rectangle b = {roundf(W / 2 - FS(170)), cy + FS(150) + (float)i * FS(72), FS(340), FS(56)};
+        Rectangle b = {roundf(W / 2 - FS(180)), cy + FS(150) + (float)i * FS(80), FS(360), FS(62)};
         if (mouse_in(b))
             main_focus = i;
         if (mbutton(b, items[i], kinds[i], true))
@@ -250,7 +252,7 @@ static void main_screen(void)
     }
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))
         chosen = main_focus;
-    text_center("↑ ↓ 選擇　　Enter 確定　　T 切換風格", (Rectangle){0, H - FS(56), W, FS(20)}, FS(M_HINT), C_DIM);
+    text_center("↑ ↓ 選擇　　Enter 確定　　T 切換風格", (Rectangle){0, H - FS(56), W, FS(22)}, FS(M_HINT), C_DIM);
     if (chosen == 0) {
         screen = SCR_PLAY;
         focus = cfg.name[0] ? -1 : 0;
@@ -286,8 +288,8 @@ static void start_host(void)
 static void play_screen(void)
 {
     /* the card grows down from a fixed top, so the tabs stay put when its height changes */
-    float ch = play_tab == 0 ? 640 : 570;
-    Rectangle card = centered(600, 640);
+    float ch = play_tab == 0 ? 660 : 600;
+    Rectangle card = centered(640, 660);
     card.height = FS(ch);
     mcard(card);
     float y = mtitle(card, "開始遊戲");
@@ -303,56 +305,56 @@ static void play_screen(void)
 
     /* name, for both ways in */
     y += FS(28 + M_LABEL + 10);
-    Rectangle fname = {x, y, w, FS(50)};
+    Rectangle fname = {x, y, w, FS(56)};
     if (IsKeyPressed(KEY_TAB))
         focus = play_tab == 1 ? (focus == 0 ? 1 : 0) : (focus == 0 ? -1 : 0);
     if (text_field(fname, "你的名字", cfg.name, sizeof cfg.name, &focus, 0, false))
         local_error[0] = '\0';
-    y += FS(50 + 28);
+    y += FS(56 + 28);
 
     static const char *tabs[] = {"建立房間", "加入房間"};
-    int t = msegment((Rectangle){x, y, w, FS(48)}, tabs, 2, play_tab, !waiting);
+    int t = msegment((Rectangle){x, y, w, FS(54)}, tabs, 2, play_tab, !waiting);
     if (t != play_tab) {
         play_tab = t;
         local_error[0] = '\0';
         if (focus == 1)
             focus = -1;
     }
-    y += FS(48 + 30);
+    y += FS(54 + 30);
 
     bool go = false;
     if (play_tab == 0) {
         float cx = x + FS(110);
-        text("人數", x, y + FS(12), FS(M_BODY), C_TEXT);
-        Rectangle minus = {cx, y, FS(48), FS(46)}, plus = {cx + FS(152), y, FS(48), FS(46)};
+        text("人數", x, y + FS(15), FS(M_BODY), C_TEXT);
+        Rectangle minus = {cx, y, FS(60), FS(54)}, plus = {cx + FS(180), y, FS(60), FS(54)};
         if (mbutton(minus, "−", MB_SECONDARY, !waiting && cfg.host_seats > 2))
             cfg.host_seats--;
         char seats[16];
         snprintf(seats, sizeof seats, "%d 人", cfg.host_seats);
-        text_center(seats, (Rectangle){minus.x + minus.width, y, plus.x - minus.x - minus.width, FS(46)}, FS(22),
+        text_center(seats, (Rectangle){minus.x + minus.width, y, plus.x - minus.x - minus.width, FS(54)}, FS(26),
                     C_TEXT);
         if (mbutton(plus, "+", MB_SECONDARY, !waiting && cfg.host_seats < MAX_P))
             cfg.host_seats++;
-        y += FS(66);
-        text("時長", x, y + FS(12), FS(M_BODY), C_TEXT);
+        y += FS(74);
+        text("時長", x, y + FS(15), FS(M_BODY), C_TEXT);
         static const char *len[] = {"短局 5 分鐘", "標準 15 分鐘"};
-        cfg.host_standard = msegment((Rectangle){cx, y, w - FS(110), FS(46)}, len, 2, cfg.host_standard, !waiting) == 1;
-        y += FS(66);
+        cfg.host_standard = msegment((Rectangle){cx, y, w - FS(110), FS(54)}, len, 2, cfg.host_standard, !waiting) == 1;
+        y += FS(74);
         text_wrap("空位由電腦玩家補上。建立後，其他人在「加入房間」輸入你畫面上的位址。", x, y, FS(M_HINT), w,
                   mhint(), true);
     } else {
         y += FS(M_LABEL + 10);
-        Rectangle fsrv = {x, y, w, FS(50)};
+        Rectangle fsrv = {x, y, w, FS(56)};
         if (text_field(fsrv, "房主的位址", cfg.server, sizeof cfg.server, &focus, 1, true))
             local_error[0] = '\0';
-        y += FS(50 + 14);
+        y += FS(56 + 14);
         text_wrap("房主的大廳畫面上會顯示，例如 192.168.1.23:7700。同一台電腦就用 127.0.0.1:7700。", x, y,
                   FS(M_HINT), w, mhint(), true);
         if (!waiting && focus == 1 && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
             go = true;
     }
 
-    Rectangle act = {x, card.y + card.height - FS(40 + 56 + 30), w, FS(56)};
+    Rectangle act = {x, card.y + card.height - FS(40 + 60 + 30), w, FS(60)};
     const char *lab = play_tab == 0 ? (connect_at > 0 ? "建立中…" : "建立房間") : (g.s.connecting ? "連線中…" : "加入房間");
     if (mbutton(act, lab, MB_PRIMARY, !waiting && (play_tab == 0 || cfg.server[0])))
         go = true;
@@ -385,13 +387,13 @@ static void play_screen(void)
 
     const char *err = local_error[0] ? local_error : g.s.conn_error;
     if (err[0])
-        text_center(err, (Rectangle){card.x, act.y + act.height + FS(8), card.width, FS(22)}, FS(M_HINT), C_RED);
+        text_center(err, (Rectangle){card.x, act.y + act.height + FS(8), card.width, FS(24)}, FS(M_HINT), C_RED);
 }
 
 /* The settings card, centred; true when its 返回 is pressed. Used by the menu and the in-match menu. */
 bool settings_card(bool esc)
 {
-    Rectangle card = centered(780, 520);
+    Rectangle card = centered(860, 580);
     mcard(card);
     float y = mtitle(card, "設定");
     bool back = mback(card, esc && !settings_typing());
@@ -415,43 +417,43 @@ void lobby_card(void)
     int seats = g.s.lobby_seats;
     bool host = host_running();
     float rows = (float)((seats + 1) / 2);
-    float h = 40 + 52 + 26 + 30 + rows * 62 + 20 + (host ? 110 : 40) + 56 + 16 + 46 + 40;
-    Rectangle card = centered(620, h);
+    float h = 40 + 60 + 26 + 32 + rows * 68 + 20 + (host ? 120 : 44) + 60 + 16 + 52 + 40;
+    Rectangle card = centered(660, h);
     mcard(card);
     float y = mtitle(card, host ? "你的房間" : "房間");
     int minutes = g.s.lobby_ticks ? (int)(g.s.lobby_ticks / TICKS_PER_SEC + 59) / 60
                                   : g.s.lobby_preset == PRESET_STANDARD ? 15 : 5;
     char info[64];
     snprintf(info, sizeof info, "%d 人局 · %d 分鐘", seats, minutes);
-    text_right(info, card.x + card.width - FS(40), card.y + FS(38), FS(M_BODY), C_DIM);
+    text_right(info, card.x + card.width - FS(40), card.y + FS(40), FS(M_BODY), C_DIM);
     float x = card.x + FS(40), w = card.width - FS(80);
     y += FS(26);
     char joined[48];
     snprintf(joined, sizeof joined, "已加入 %d / %d", g.s.lobby_n, seats);
     text(joined, x, y, FS(M_BODY), C_TEXT);
-    y += FS(30);
+    y += FS(32);
 
     float cw = (w - FS(14)) / 2;
     for (int k = 0; k < seats; k++) {
-        Rectangle c = {x + (float)(k % 2) * (cw + FS(14)), y + (float)(k / 2) * FS(62), cw, FS(50)};
+        Rectangle c = {x + (float)(k % 2) * (cw + FS(14)), y + (float)(k / 2) * FS(68), cw, FS(56)};
         bool taken = k < g.s.lobby_n;
         if (taken) {
             bool me = strcmp(g.s.lobby_name[k], g.s.def_name) == 0;
             box_fill(c, Fade(C_FIELD_BG, 0.9f));
             box_line(c, FS(1.2f), me ? primary() : Fade(C_TEXT, 0.3f));
-            Rectangle chip = {c.x + FS(10), c.y + FS(11), FS(28), FS(28)};
+            Rectangle chip = {c.x + FS(12), c.y + FS(12), FS(32), FS(32)};
             box_fill(chip, player_color(k));
             char lt[2] = {pletter(k), 0};
             text_center(lt, chip, FS(M_LABEL), C_DARK_TEXT);
             char nm[48];
             snprintf(nm, sizeof nm, "%s%s", g.s.lobby_name[k], me ? "（你）" : "");
-            text_fit(nm, c.x + FS(50), c.y + (c.height - FS(M_BODY + 1)) / 2, FS(M_BODY + 1), c.width - FS(60), C_TEXT);
+            text_fit(nm, c.x + FS(56), c.y + (c.height - FS(M_BODY + 1)) / 2, FS(M_BODY + 1), c.width - FS(66), C_TEXT);
         } else {
             box_line(c, FS(1.0f), Fade(C_TEXT, 0.18f));
-            text("等待加入…", c.x + FS(50), c.y + (c.height - FS(M_BODY)) / 2, FS(M_BODY), mhint());
+            text("等待加入…", c.x + FS(56), c.y + (c.height - FS(M_BODY)) / 2, FS(M_BODY), mhint());
         }
     }
-    y += rows * FS(62) + FS(20);
+    y += rows * FS(68) + FS(20);
 
     if (host) {
         char addrs[4][16], line[160] = "";
@@ -461,12 +463,12 @@ void lobby_card(void)
         if (na == 0)
             snprintf(line, sizeof line, "127.0.0.1:%d（只有這台電腦）", host_port());
         text("其他人在「加入房間」輸入：", x, y, FS(M_LABEL), C_DIM);
-        Rectangle ab = {x, y + FS(M_LABEL + 10), w, FS(54)};
+        Rectangle ab = {x, y + FS(M_LABEL + 10), w, FS(58)};
         box_fill(ab, C_FIELD_BG);
         box_line(ab, FS(1.2f), Fade(C_TEXT, 0.3f));
-        text_center(line, ab, FS(22), C_TEXT);
-        y += FS(110);
-        Rectangle go = {x, y, w, FS(56)};
+        text_center(line, ab, FS(24), C_TEXT);
+        y += FS(120);
+        Rectangle go = {x, y, w, FS(60)};
         bool can = !host_started();
         const char *lab = host_started() ? "開局中…" : g.s.lobby_n < seats ? "開始（空位補電腦玩家）" : "開始";
         if (mbutton(go, lab, MB_PRIMARY, can) || (can && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))))
@@ -476,11 +478,11 @@ void lobby_card(void)
         char wait[48];
         snprintf(wait, sizeof wait, "等待房主開始%.*s", dots, "...");
         text(wait, x, y + FS(8), FS(M_BODY), C_DIM);
-        y += FS(40);
-        Rectangle go = {x, y, w, FS(56)};
+        y += FS(44);
+        Rectangle go = {x, y, w, FS(60)};
         mbutton(go, "人數到齊或房主按開始，就會開局", MB_SECONDARY, false);
     }
-    Rectangle q = {x, card.y + card.height - FS(40 + 46), w, FS(46)};
+    Rectangle q = {x, card.y + card.height - FS(40 + 52), w, FS(52)};
     if (mbutton(q, host ? "解散房間並離開  Q" : "離開  Q", MB_DANGER, true) || IsKeyPressed(KEY_Q))
         ui_quit();
 }
@@ -490,21 +492,21 @@ void lobby_card(void)
 /* Returns 1 to close it, 2 for 設定, 3 for 離開這一局, 0 otherwise. */
 int pause_card(void)
 {
-    Rectangle card = centered(400, 392);
+    Rectangle card = centered(440, 424);
     mcard(card);
     float W = card.width;
     font_face(FACE_THEME);
     text_center("選單", (Rectangle){card.x, card.y + FS(30), W, FS(M_H1 + 4)}, FS(M_H1), paper() ? C_TEXT : C_GOLD);
     font_face(FACE_SANS);
-    text_center("對局仍在進行，不會暫停", (Rectangle){card.x, card.y + FS(76), W, FS(20)}, FS(M_HINT), mhint());
-    Rectangle b = {card.x + FS(40), card.y + FS(124), W - FS(80), FS(56)};
+    text_center("對局仍在進行，不會暫停", (Rectangle){card.x, card.y + FS(78), W, FS(22)}, FS(M_HINT), mhint());
+    Rectangle b = {card.x + FS(40), card.y + FS(124), W - FS(80), FS(60)};
     int out = 0;
     if (mbutton(b, "繼續  Esc", MB_PRIMARY, true))
         out = 1;
-    b.y += FS(72);
+    b.y += FS(78);
     if (mbutton(b, "設定", MB_SECONDARY, true))
         out = 2;
-    b.y += FS(72);
+    b.y += FS(78);
     if (mbutton(b, "離開這一局", MB_DANGER, true))
         out = 3;
     return out;
@@ -516,7 +518,7 @@ int pause_card(void)
 void menu_theme_button(void)
 {
     float W = (float)GetScreenWidth();
-    Rectangle tb = {W - FS(24) - FS(150), FS(20), FS(150), FS(40)};
+    Rectangle tb = {W - FS(24) - FS(184), FS(20), FS(184), FS(48)};
     if (mbutton(tb, paper() ? "風格：水墨  T" : "風格：玄銅  T", MB_SECONDARY, true))
         theme_toggle();
 }
