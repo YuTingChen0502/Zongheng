@@ -17,6 +17,9 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 
 #include "gui.h"
 
@@ -69,6 +72,9 @@ bool host_launch(int seats, bool standard, int listen_port, char *err, size_t er
         return false;
     }
     if (child == 0) { /* only async-signal-safe calls from here to exec */
+#ifdef __linux__
+        prctl(PR_SET_PDEATHSIG, SIGTERM); /* the window was killed: don't leave the room running */
+#endif
         if (have_root && chdir(root) < 0)
             _exit(127);
         dup2(fds[0], STDIN_FILENO);

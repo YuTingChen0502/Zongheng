@@ -18,6 +18,7 @@ GuiConfig cfg = {
     .server = "127.0.0.1:7700",
     .volume = 80,
     .win = 0,
+    .theme = -1,
     .host_seats = 4,
     .host_standard = false,
     .host_port = 7700,
@@ -78,6 +79,8 @@ void config_load(void)
             g.muted = atoi(v) != 0;
         else if (strcmp(k, "fullscreen") == 0)
             cfg.fullscreen = atoi(v) != 0;
+        else if (strcmp(k, "theme") == 0)
+            cfg.theme = strcmp(v, "classic") == 0 ? THEME_CLASSIC : THEME_GUFENG;
         else if (strcmp(k, "window") == 0)
             cfg.win = clampi(atoi(v), 0, NWIN - 1);
         else if (strcmp(k, "host_seats") == 0)
@@ -98,8 +101,8 @@ void config_save(void)
     FILE *f = fopen(path, "w");
     if (!f)
         return;
-    fprintf(f, "name=%s\nserver=%s\nvolume=%d\nmuted=%d\nfullscreen=%d\nwindow=%d\n", cfg.name, cfg.server,
-            cfg.volume, g.muted, cfg.fullscreen, cfg.win);
+    fprintf(f, "name=%s\nserver=%s\nvolume=%d\nmuted=%d\nfullscreen=%d\nwindow=%d\ntheme=%s\n", cfg.name, cfg.server,
+            cfg.volume, g.muted, cfg.fullscreen, cfg.win, g.theme == THEME_CLASSIC ? "classic" : "gufeng");
     fprintf(f, "host_seats=%d\nhost_standard=%d\nhost_port=%d\n", cfg.host_seats, cfg.host_standard, cfg.host_port);
     fclose(f);
 }
@@ -116,6 +119,9 @@ static void apply_window(void)
 /* At start-up, once the window is open: size, full screen and volume as saved. */
 void config_apply(void)
 {
+    if (cfg.theme >= 0 && !getenv("ZH_THEME")) /* ZH_THEME on the command line wins (screenshots, tests) */
+        theme_set(cfg.theme);
+    cfg.theme = g.theme;
     SetMasterVolume((float)cfg.volume / 100.0f);
     if (cfg.fullscreen || cfg.win != 0)
         apply_window();
@@ -155,7 +161,7 @@ static bool slider(Rectangle r, int *v)
     if (holding)
         *v = clampi((int)lroundf((m.x - r.x) / r.width * 100.0f), 0, 100);
     float cy = r.y + r.height / 2;
-    DrawRectangleRounded((Rectangle){r.x, cy - FS(3), r.width, FS(6)}, 1, 6, Fade(WHITE, 0.1f));
+    DrawRectangleRounded((Rectangle){r.x, cy - FS(3), r.width, FS(6)}, 1, 6, C_TRACK_BG);
     DrawRectangleRounded((Rectangle){r.x, cy - FS(3), r.width * (float)*v / 100.0f, FS(6)}, 1, 6, C_GOLD);
     DrawCircleV((Vector2){r.x + r.width * (float)*v / 100.0f, cy}, FS(9), holding ? C_TEXT : C_GOLD);
     return *v != old;
@@ -164,6 +170,19 @@ static bool slider(Rectangle r, int *v)
 static void page_display(Rectangle a)
 {
     float y = a.y, rh = FS(44), x2 = a.x + FS(150);
+    row_label("風格", (Rectangle){a.x, y, 0, rh});
+    static const char *styles[] = {"玄銅（暗色）", "水墨（宣紙）"};
+    static const int ids[] = {THEME_CLASSIC, THEME_GUFENG};
+    for (int i = 0; i < 2; i++) {
+        Rectangle b = {x2 + (float)i * FS(152), y + FS(4), FS(144), FS(36)};
+        if (button(b, styles[i], true, g.theme == ids[i]) && g.theme != ids[i]) {
+            theme_set(ids[i]);
+            cfg.theme = g.theme;
+            config_save();
+        }
+    }
+    text("T 也可以切換", x2 + FS(316), y + FS(13), FS(14), C_FAINT);
+    y += rh + FS(10);
     row_label("全螢幕", (Rectangle){a.x, y, 0, rh});
     if (button((Rectangle){x2, y + FS(4), FS(90), FS(36)}, cfg.fullscreen ? "開" : "關", true, cfg.fullscreen))
         settings_toggle_fullscreen();
@@ -245,7 +264,7 @@ static void page_keys(Rectangle a)
         {"c / m / v", "密線 / 傳話 / 語音"},
         {"w / e", "情報卡：監視 / 監聽"},
         {"Esc", "取消選取；沒有選取時開啟選單"},
-        {"S / F11 / Q", "音效開關 / 全螢幕 / 離開"},
+        {"S / T / F11 / Q", "音效開關 / 切換風格 / 全螢幕 / 離開"},
     };
     float y = a.y;
     for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {

@@ -140,5 +140,55 @@ int main(void)
     CHECK(cmdlog_input(c, &w, 7, &in) == 1 && in.ncmd[0] == 1 && in.cmd[0][0].op == CMD_DEFECT);
     cmdlog_free(c);
 
+    /* reveal_dest: look ahead to arrive_tick's CMD_REVEAL and respect commit + offline marks */
+    c = cmdlog_new(2, 100, d);
+    engine_init(&w, &m, &p, 1);
+    int from = m.hq[0];
+    int dest = m.adj[from][0];
+    uint8_t nonce[NONCE_LEN] = {1, 2, 3, 4, 5, 6, 7, 8};
+    Cmd dep;
+    memset(&dep, 0, sizeof dep);
+    dep.op = CMD_DEPART;
+    dep.u.depart.from = (uint8_t)from;
+    dep.u.depart.count = 1;
+    dep.u.depart.depart_id = 1;
+    engine_commit((uint8_t)dest, nonce, 1, dep.u.depart.commit);
+    CHECK(cmdlog_set_cmds(c, d, 0, &dep, 1) == 0);
+    CHECK(cmdlog_set_cmds(c, d, 1, NULL, 0) == 0);
+    for (int32_t t = 0; t <= d; t++) {
+        CHECK(cmdlog_input(c, &w, t, &in) == -1);
+        engine_step(&w, &m, &p, &in, &ev);
+    }
+    const March *mv = NULL;
+    for (int i = 0; i < MAX_MARCH; i++)
+        if (w.march[i].used && w.march[i].player == 0 && w.march[i].depart_id == 1)
+            mv = &w.march[i];
+    CHECK(mv != NULL && mv->dest == -1);
+    CHECK(cmdlog_reveal_dest(c, &w, &m, mv) == -1); /* arrival tick not yet recorded */
+
+    Cmd bad_rv;
+    memset(&bad_rv, 0, sizeof bad_rv);
+    bad_rv.op = CMD_REVEAL;
+    bad_rv.u.reveal.depart_id = 1;
+    bad_rv.u.reveal.dest = (uint8_t)dest;
+    CHECK(cmdlog_set_cmds(c, mv->arrive_tick, 0, &bad_rv, 1) == 0);
+    CHECK(cmdlog_reveal_dest(c, &w, &m, mv) == -1); /* wrong nonce -> commit mismatch */
+    cmdlog_free(c);
+
+    c = cmdlog_new(2, 100, d);
+    Cmd good_rv;
+    memset(&good_rv, 0, sizeof good_rv);
+    good_rv.op = CMD_REVEAL;
+    good_rv.u.reveal.depart_id = 1;
+    good_rv.u.reveal.dest = (uint8_t)dest;
+    memcpy(good_rv.u.reveal.nonce, nonce, NONCE_LEN);
+    CHECK(cmdlog_set_cmds(c, mv->arrive_tick, 0, &good_rv, 1) == 0);
+    CHECK(cmdlog_reveal_dest(c, &w, &m, mv) == dest);
+    cmdlog_set_offline(c, 0, w.tick);
+    CHECK(cmdlog_reveal_dest(c, &w, &m, mv) == -1); /* offline before arrival -> reveal ignored */
+    cmdlog_set_online(c, 0, mv->arrive_tick);
+    CHECK(cmdlog_reveal_dest(c, &w, &m, mv) == dest); /* back online by arrival -> reveal valid */
+    cmdlog_free(c);
+
     CHECK_DONE("test_cmdlog");
 }

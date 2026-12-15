@@ -27,8 +27,9 @@ bool text_field(Rectangle r, const char *label, char *buf, size_t cap, int *foc,
         *foc = id;
     if (hot)
         g.mouse_taken = true;
-    DrawRectangleRounded(r, 0.25f, 8, Fade(BLACK, 0.4f));
-    DrawRectangleRoundedLinesEx(r, 0.25f, 8, *foc == id ? FS(2) : 1, *foc == id ? C_GOLD : C_EDGE);
+    float round = theme_is_gufeng() ? 0.10f : 0.25f;
+    DrawRectangleRounded(r, round, 8, C_FIELD_BG);
+    DrawRectangleRoundedLinesEx(r, round, 8, *foc == id ? FS(2) : 1, *foc == id ? C_GOLD : C_EDGE);
     char shown[128];
     bool caret = *foc == id && fmod(g.now, 1.0) < 0.55;
     snprintf(shown, sizeof shown, "%s%s", buf, caret ? "|" : "");
@@ -67,9 +68,17 @@ static Rectangle centered_box(float w, float h)
     return (Rectangle){W / 2 - FS(w) / 2, H / 2 - FS(h) / 2, FS(w), FS(h)};
 }
 
-static void title(Rectangle box, const char *t)
+/* A page title; on paper (水墨) it is ink with a small red seal, like the logo. */
+void page_title(Rectangle box, const char *t)
 {
-    text(t, box.x + FS(36), box.y + FS(26), FS(28), C_GOLD);
+    float x = box.x + FS(36), y = box.y + FS(26);
+    text(t, x, y, FS(28), theme_is_gufeng() ? C_TEXT : C_GOLD);
+    if (theme_is_gufeng()) {
+        float w = text_size(t, FS(28)).x;
+        draw_seal_stamp((Rectangle){x + w + FS(10), y + FS(4), FS(24), FS(24)}, "弈", C_SEAL);
+        DrawLineEx((Vector2){x, y + FS(46)}, (Vector2){box.x + box.width - FS(36), y + FS(46)}, 1.0f,
+                   Fade(C_EDGE, 0.55f));
+    }
 }
 
 static bool back_button(Rectangle box)
@@ -83,9 +92,13 @@ static void main_screen(void)
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
     float cy = H * 0.34f;
     float glow = 0.5f + 0.5f * sinf((float)g.now * 1.2f);
-    DrawCircleGradient((Vector2){W / 2, cy}, FS(260), Fade(C_GOLD, 0.05f + 0.03f * glow), Fade(C_GOLD, 0));
+    bool gf = theme_is_gufeng();
+    Color halo = gf ? C_BRONZE : C_GOLD;
+    DrawCircleGradient((Vector2){W / 2, cy}, FS(260), Fade(halo, (gf ? 0.08f : 0.05f) + 0.03f * glow), Fade(halo, 0));
     Vector2 m = text_size("縱橫", FS(128));
-    text("縱橫", W / 2 - m.x / 2, cy - m.y / 2, FS(128), C_GOLD);
+    text("縱橫", W / 2 - m.x / 2, cy - m.y / 2, FS(128), gf ? C_TEXT : C_GOLD);
+    if (gf)
+        draw_seal_stamp((Rectangle){W / 2 + m.x / 2 + FS(16), cy - FS(48), FS(48), FS(48)}, "弈", C_SEAL);
     text_center("Zongheng · 即時外交策略 · 4–8 人", (Rectangle){0, cy + FS(78), W, FS(24)}, FS(18), C_DIM);
 
     static const char *items[] = {"開始遊戲", "設定", "離開"};
@@ -135,7 +148,7 @@ static void play_screen(void)
     Rectangle box = centered_box(860, 560);
     panel(box, C_PANEL);
     draw_ornate_frame(box, Fade(C_EDGE, 0.9f), Fade(C_GOLD, 0.3f));
-    title(box, "開始遊戲");
+    page_title(box, "開始遊戲");
     bool waiting = g.s.connecting || connect_at > 0;
     if (!waiting && back_button(box)) {
         screen = SCR_MAIN;
@@ -237,7 +250,7 @@ static void settings_screen(void)
     Rectangle box = centered_box(860, 560);
     panel(box, C_PANEL);
     draw_ornate_frame(box, Fade(C_EDGE, 0.9f), Fade(C_GOLD, 0.3f));
-    title(box, "設定");
+    page_title(box, "設定");
     focus = -1;
     if (back_button(box)) {
         screen = SCR_MAIN;
@@ -249,6 +262,18 @@ static void settings_screen(void)
 
 void menu_draw(void)
 {
+    float W = (float)GetScreenWidth();
+    if (screen != SCR_SETTINGS) /* the style switch, where the other screens have it; 設定 has its own row */
+        draw_theme_button((Rectangle){W - FS(96), FS(16), FS(80), FS(32)});
+    if (IsKeyPressed(KEY_T) && focus < 0 && screen != SCR_SETTINGS) {
+        theme_toggle();
+        cfg.theme = g.theme;
+        config_save();
+    }
+    if (cfg.theme != g.theme) { /* switched with the button */
+        cfg.theme = g.theme;
+        config_save();
+    }
     static bool first = true;
     if (first) { /* a failed connection brings us back here: straight to where it failed */
         first = false;

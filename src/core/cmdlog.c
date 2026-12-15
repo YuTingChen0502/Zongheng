@@ -141,3 +141,39 @@ bool cmdlog_mark(const CmdLog *c, int player, int32_t t, bool online)
 {
     return in_range(c, t, player) && (c->mark[(size_t)t * MAX_P + (size_t)player] & (online ? MARK_ON : MARK_OFF));
 }
+
+int cmdlog_reveal_dest(const CmdLog *c, const World *w, const Map *m, const March *mv)
+{
+    if (!c || !w || !m || !mv || !mv->used || mv->follow >= 0)
+        return -1;
+    int32_t t = mv->arrive_tick;
+    int player = mv->player;
+    if (t < c->cmd_delay || !in_range(c, t, player))
+        return -1;
+    bool off = w->offline[player];
+    for (int32_t k = w->tick; k <= t; k++) {
+        if (!in_range(c, k, player))
+            continue;
+        uint8_t mk = c->mark[(size_t)k * MAX_P + (size_t)player];
+        if (mk == (MARK_OFF | MARK_ON))
+            mk = 0;
+        off = off ? !(mk & MARK_ON) : (bool)(mk & MARK_OFF);
+    }
+    if (off)
+        return -1;
+    size_t idx = (size_t)t * MAX_P + (size_t)player;
+    if (!c->have[idx])
+        return -1;
+    const TickCmds *tc = &c->cmds[idx];
+    for (int i = 0; i < tc->n; i++) {
+        const Cmd *cmd = &tc->cmd[i];
+        if (cmd->op == CMD_REVEAL && cmd->u.reveal.depart_id == mv->depart_id) {
+            if (!map_adjacent(m, mv->from, cmd->u.reveal.dest))
+                return -1;
+            uint8_t h[COMMIT_LEN];
+            engine_commit(cmd->u.reveal.dest, cmd->u.reveal.nonce, mv->depart_id, h);
+            return memcmp(h, mv->commit, COMMIT_LEN) == 0 ? cmd->u.reveal.dest : -1;
+        }
+    }
+    return -1;
+}
