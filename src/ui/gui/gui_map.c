@@ -62,6 +62,21 @@ static uint64_t fog_cache_sig = 0;
 static bool fog_cache_valid = false;
 static bool fog_has_hidden = false;
 
+/* 畫質：低 (see gfx_low): the board's still parts are drawn into static_rt only when something they show
+ * changes, then copied, depth too, under what moves */
+static RenderTexture2D static_rt;
+static uint64_t static_sig;
+static double static_at = -1.0;
+
+/* raylib's DrawSphere is 16 x 16; the ornaments it draws here are a few pixels wide */
+static void draw_sphere_3d(Vector3 c, float r, Color col)
+{
+    if (gfx_low())
+        DrawSphereEx(c, r, 4, 6, col);
+    else
+        DrawSphere(c, r, col);
+}
+
 static float cam_target_y(float dist)
 {
     float zoom_t = (10.0f - dist) / (10.0f - MIN_DIST);
@@ -309,6 +324,11 @@ void map_free(void)
         rt_w = 0;
         rt_h = 0;
     }
+    if (static_rt.id != 0) {
+        UnloadRenderTexture(static_rt);
+        static_rt.id = 0;
+    }
+    static_at = -1.0;
     for (int i = 0; i < 2; i++) {
         if (ground_tex[i].id != 0) {
             UnloadTexture(ground_tex[i]);
@@ -553,7 +573,7 @@ static void draw_soldier_3d(Vector3 pos, float yaw_deg, float sc, Color faction,
               ColorLerp(faction, C_BRONZE, 0.40f));
 
     /* head & Warring States helmet */
-    DrawSphere((Vector3){0.0f, 0.33f * sc, 0.0f}, 0.062f * sc, (Color){224, 194, 162, 255});
+    draw_sphere_3d((Vector3){0.0f, 0.33f * sc, 0.0f}, 0.062f * sc, (Color){224, 194, 162, 255});
     DrawCylinderEx((Vector3){0.0f, 0.35f * sc, 0.0f}, (Vector3){0.0f, 0.43f * sc, 0.0f}, 0.072f * sc, 0.018f * sc, 8,
                    ColorLerp(faction, C_BRONZE, 0.35f));
 
@@ -561,7 +581,7 @@ static void draw_soldier_3d(Vector3 pos, float yaw_deg, float sc, Color faction,
         /* tall standard pole + double-sided fluttering triangular war banner */
         DrawCylinderEx((Vector3){0.11f * sc, 0.06f * sc, 0.02f * sc}, (Vector3){0.11f * sc, 0.64f * sc, 0.02f * sc},
                        0.013f * sc, 0.011f * sc, 6, C_BRONZE);
-        DrawSphere((Vector3){0.11f * sc, 0.65f * sc, 0.02f * sc}, 0.024f * sc, C_GOLD);
+        draw_sphere_3d((Vector3){0.11f * sc, 0.65f * sc, 0.02f * sc}, 0.024f * sc, C_GOLD);
         float flutter = sinf((float)g.now * 7.0f + phase) * 0.05f * sc;
         Vector3 f_top = {0.11f * sc, 0.61f * sc, 0.02f * sc};
         Vector3 f_bot = {0.11f * sc, 0.38f * sc, 0.02f * sc};
@@ -836,7 +856,7 @@ static void draw_swept_roof_3d(float cx, float cz, float y0, float hw0, float hd
             float xy_len = (y1 - ym) * 0.48f;
             DrawCylinderEx((Vector3){bpk.x, bpk.y - 0.008f, cz}, (Vector3){bpk.x, bpk.y - xy_len * 0.65f, cz},
                            bt * 0.78f, bt * 0.45f, 5, ridge_col);
-            DrawSphere((Vector3){bpk.x, bpk.y - xy_len * 0.68f, cz}, bt * 0.62f, ridge_col);
+            draw_sphere_3d((Vector3){bpk.x, bpk.y - xy_len * 0.68f, cz}, bt * 0.62f, ridge_col);
             DrawCylinderEx((Vector3){bpk.x, bpk.y - xy_len * 0.72f, cz}, (Vector3){bpk.x, bpk.y - xy_len, cz},
                            bt * 0.42f, bt * 0.16f, 4, ridge_col);
         }
@@ -942,13 +962,13 @@ static void draw_swept_roof_3d(float cx, float cz, float y0, float hw0, float hd
             };
             float bh = (b == 0 ? 1.85f : 1.30f) * rth * sc_b;
             DrawCylinderEx(bp, (Vector3){bp.x, bp.y + bh, bp.z}, rth * 0.82f * sc_b, rth * 0.35f * sc_b, 4, ridge_col);
-            DrawSphere((Vector3){bp.x, bp.y + bh, bp.z}, rth * 0.52f * sc_b, ridge_col);
+            draw_sphere_3d((Vector3){bp.x, bp.y + bh, bp.z}, rth * 0.52f * sc_b, ridge_col);
         }
         /* tiny bronze wind-bell (Feng-duo) hanging from upturned corner tip */
         Vector3 bell_top = {ec[k].x, ec[k].y - 0.004f, ec[k].z};
         Vector3 bell_bot = {ec[k].x, ec[k].y - rth * 2.4f, ec[k].z};
         DrawCylinderEx(bell_top, bell_bot, rth * 0.24f, rth * 0.72f, 5, ridge_col);
-        DrawSphere((Vector3){ec[k].x, bell_bot.y - rth * 0.2f, ec[k].z}, rth * 0.28f, ridge_col);
+        draw_sphere_3d((Vector3){ec[k].x, bell_bot.y - rth * 0.2f, ec[k].z}, rth * 0.28f, ridge_col);
     }
 
     /* main horizontal ridge beam (Zheng-ji) + openwork filigree crest + sculpted Chiwen dragon finials */
@@ -978,7 +998,7 @@ static void draw_swept_roof_3d(float cx, float cz, float y0, float hw0, float hd
             DrawCylinderEx(base_pt, c1, rth * 1.15f, rth * 0.85f, 5, ridge_col);
             DrawCylinderEx(c1, c2, rth * 0.82f, rth * 0.52f, 5, ridge_col);
             DrawCylinderEx(c2, c3, rth * 0.48f, rth * 0.18f, 5, ridge_col);
-            DrawSphere(c1, rth * 0.75f, ridge_col);
+            draw_sphere_3d(c1, rth * 0.75f, ridge_col);
         }
     }
 }
@@ -1022,7 +1042,7 @@ static void draw_stone_arch_gate_3d(float cx, float cz, float y0, float gw, floa
         /* carved gate drum-stone (Bao-gu-shi) flanking the entrance */
         draw_frustum_box_3d(px + (float)sx * gw * 0.08f, cz + 0.056f, y0, gw * 0.11f, 0.020f, y0 + gh * 0.13f,
                             gw * 0.10f, 0.018f, arch_c, arch_c, edge_c);
-        DrawSphere((Vector3){px + (float)sx * gw * 0.08f, y0 + gh * 0.17f, cz + 0.056f}, gw * 0.095f, arch_c);
+        draw_sphere_3d((Vector3){px + (float)sx * gw * 0.08f, y0 + gh * 0.17f, cz + 0.056f}, gw * 0.095f, arch_c);
     }
 
     /* rectangular lower opening + arched dark upper recess */
@@ -1056,10 +1076,10 @@ static void draw_stone_arch_gate_3d(float cx, float cz, float y0, float gw, floa
                 for (int col = 0; col < 2; col++) {
                     Vector3 st = {cx + (float)sx * gw * (0.24f + (float)col * 0.28f),
                                   y0 + gh * (0.20f + (float)row * 0.16f), cz + 0.040f};
-                    DrawSphere(st, gw * 0.055f, gold_c);
+                    draw_sphere_3d(st, gw * 0.055f, gold_c);
                 }
             }
-            DrawSphere((Vector3){cx + (float)sx * gw * 0.14f, y0 + gh * 0.42f, cz + 0.044f}, gw * 0.085f, gold_c);
+            draw_sphere_3d((Vector3){cx + (float)sx * gw * 0.14f, y0 + gh * 0.42f, cz + 0.044f}, gw * 0.085f, gold_c);
         }
     }
 }
@@ -1133,7 +1153,7 @@ static void draw_moat_and_bridge_3d(float cx, float cz, float hw, float sw, bool
             Vector3 pb = {bx, py[i], pz[i]};
             Vector3 pt = {bx, py[i] + 0.044f, pz[i]};
             DrawCylinderEx(pb, pt, 0.011f, 0.010f, 5, marble);
-            DrawSphere(pt, (i == 0 || i == bsegs || i == 2) ? 0.016f : 0.013f,
+            draw_sphere_3d(pt, (i == 0 || i == bsegs || i == 2) ? 0.016f : 0.013f,
                        (i == 0 || i == bsegs) ? gold_c : marble);
         }
     }
@@ -1143,7 +1163,7 @@ static void draw_moat_and_bridge_3d(float cx, float cz, float hw, float sw, bool
 static void draw_palace_vessel_3d(Vector3 base, float sc, Color gold_c)
 {
     DrawCylinderEx(base, (Vector3){base.x, base.y + 0.024f * sc, base.z}, 0.022f * sc, 0.032f * sc, 6, gold_c);
-    DrawSphere((Vector3){base.x, base.y + 0.034f * sc, base.z}, 0.030f * sc, gold_c);
+    draw_sphere_3d((Vector3){base.x, base.y + 0.034f * sc, base.z}, 0.030f * sc, gold_c);
     DrawCylinderEx((Vector3){base.x, base.y + 0.046f * sc, base.z}, (Vector3){base.x, base.y + 0.056f * sc, base.z},
                    0.026f * sc, 0.034f * sc, 6, gold_c);
 }
@@ -1216,14 +1236,14 @@ static void draw_pavilion_cap_3d(float cx, float cz, float y0, float hw, float h
         /* tiny corner ridge beast & hanging wind bell */
         Vector3 bp = {ec[k].x + (mc[k].x - ec[k].x) * 0.16f, ec[k].y + (mc[k].y - ec[k].y) * 0.16f + rth * 0.8f,
                       ec[k].z + (mc[k].z - ec[k].z) * 0.16f};
-        DrawSphere(bp, rth * 0.72f, ridge_col);
+        draw_sphere_3d(bp, rth * 0.72f, ridge_col);
         DrawCylinderEx(ec[k], (Vector3){ec[k].x, ec[k].y - rth * 1.9f, ec[k].z}, rth * 0.22f, rth * 0.55f, 4,
                        ridge_col);
     }
     /* lotus pedestal + gilded finial orb */
     DrawCylinderEx((Vector3){cx, y0 + h - 0.004f, cz}, (Vector3){cx, y0 + h + 0.012f, cz}, hw * 0.20f, hw * 0.12f, 6,
                    ridge_col);
-    DrawSphere((Vector3){cx, y0 + h + 0.022f, cz}, hw * 0.14f, ridge_col);
+    draw_sphere_3d((Vector3){cx, y0 + h + 0.022f, cz}, hw * 0.14f, ridge_col);
     DrawCylinderEx((Vector3){cx, y0 + h + 0.028f, cz}, (Vector3){cx, y0 + h + 0.048f, cz}, hw * 0.05f, 0.002f, 4,
                    ridge_col);
 }
@@ -1365,7 +1385,7 @@ static void draw_balustrade_3d(float cx, float cz, float y, float hw, float hd, 
             float px = cx + (side == 0 ? t * hw : side == 1 ? hw : side == 2 ? -t * hw : -hw);
             float pz = cz + (side == 0 ? hd : side == 1 ? -t * hd : side == 2 ? -hd : t * hd);
             DrawCylinderEx((Vector3){px, y, pz}, (Vector3){px, y + post_h, pz}, pr, pr * 0.9f, 5, post_col);
-            DrawSphere((Vector3){px, y + post_h + pr * 0.8f, pz}, pr * 1.25f, post_col);
+            draw_sphere_3d((Vector3){px, y + post_h + pr * 0.8f, pz}, pr * 1.25f, post_col);
         }
     }
     /* horizontal railing bars */
@@ -1389,7 +1409,7 @@ static void draw_lantern_3d(Vector3 hang, float sc, Color body_col, Color gold_c
     Vector3 body = {hang.x, hang.y - 0.068f * sc, hang.z};
     DrawCylinderEx((Vector3){body.x, body.y + 0.022f * sc, body.z}, (Vector3){body.x, body.y + 0.032f * sc, body.z},
                    0.026f * sc, 0.016f * sc, 6, gold_col);
-    DrawSphere(body, 0.030f * sc, body_col);
+    draw_sphere_3d(body, 0.030f * sc, body_col);
     DrawCylinderEx((Vector3){body.x, body.y - 0.028f * sc, body.z}, (Vector3){body.x, body.y - 0.020f * sc, body.z},
                    0.014f * sc, 0.022f * sc, 6, gold_col);
     DrawLine3D((Vector3){body.x, body.y - 0.028f * sc, body.z}, (Vector3){body.x, body.y - 0.056f * sc, body.z},
@@ -1409,7 +1429,7 @@ static void draw_brazier_3d(Vector3 base, float sc, bool lit, float phase)
         Color core = (Color){252, 206, 78, 255};
         DrawCylinderEx((Vector3){base.x, base.y + 0.075f * sc, base.z},
                        (Vector3){base.x, base.y + (0.145f * fl) * sc, base.z}, 0.032f * sc, 0.004f * sc, 5, ember);
-        DrawSphere((Vector3){base.x, base.y + 0.095f * sc, base.z}, 0.022f * sc * fl, core);
+        draw_sphere_3d((Vector3){base.x, base.y + 0.095f * sc, base.z}, 0.022f * sc * fl, core);
     }
 }
 
@@ -1417,7 +1437,7 @@ static void draw_brazier_3d(Vector3 base, float sc, bool lit, float phase)
 static void draw_castle_banner_3d(Vector3 base, float h, Color faction, float phase)
 {
     DrawCylinderEx(base, (Vector3){base.x, base.y + h, base.z}, 0.011f, 0.008f, 5, C_BRONZE);
-    DrawSphere((Vector3){base.x, base.y + h + 0.014f, base.z}, 0.018f, C_GOLD);
+    draw_sphere_3d((Vector3){base.x, base.y + h + 0.014f, base.z}, 0.018f, C_GOLD);
     float w1 = sinf(phase) * 0.030f;
     float w2 = sinf(phase - 1.1f) * 0.055f;
     float fh = h * 0.42f;
@@ -2513,7 +2533,7 @@ static void draw_castle_3d(int r)
             Vector3 s0 = {c.x + (float)sx * sw * 1.12f, 0.075f, c.z + hw * 1.16f};
             Vector3 s1 = {c.x + (float)sx * sw * 0.80f, 0.32f, c.z + hw * 0.81f};
             DrawCylinderEx(s0, s1, rad * 0.032f, rad * 0.032f, 5, marble_top);
-            DrawSphere(s0, rad * 0.042f, marble_top);
+            draw_sphere_3d(s0, rad * 0.042f, marble_top);
         }
 
         /* 2. four double-tiered imperial corner watch-pavilions (Jiao-lou) */
@@ -2586,10 +2606,10 @@ static void draw_castle_3d(int r)
         if (vis) {
             for (int sx = -1; sx <= 1; sx += 2) {
                 for (int dy = 0; dy < 3; dy++) {
-                    DrawSphere((Vector3){c.x + (float)sx * pw * 0.14f, 0.33f + (float)dy * 0.05f, c.z + pd * 1.026f},
+                    draw_sphere_3d((Vector3){c.x + (float)sx * pw * 0.14f, 0.33f + (float)dy * 0.05f, c.z + pd * 1.026f},
                                rad * 0.015f, gold_c);
                 }
-                DrawSphere((Vector3){c.x + (float)sx * pw * 0.07f, 0.40f, c.z + pd * 1.032f}, rad * 0.024f, gold_c);
+                draw_sphere_3d((Vector3){c.x + (float)sx * pw * 0.07f, 0.40f, c.z + pd * 1.032f}, rad * 0.024f, gold_c);
             }
         }
         draw_frustum_box_3d(c.x, c.z + pd * 1.04f, 0.53f, pw * 0.35f, 0.026f, 0.608f, pw * 0.35f, 0.026f, gold_c,
@@ -2659,8 +2679,8 @@ static void draw_castle_3d(int r)
                            ink_edge, 5, true, vis, true);
         /* lotus pedestal + twin gourd spheres + golden spire needle */
         DrawCylinderEx((Vector3){c.x, 1.395f, c.z}, (Vector3){c.x, 1.430f, c.z}, rad * 0.115f, rad * 0.072f, 8, gold_c);
-        DrawSphere((Vector3){c.x, 1.456f, c.z}, rad * 0.068f, gold_c);
-        DrawSphere((Vector3){c.x, 1.508f, c.z}, rad * 0.046f, gold_c);
+        draw_sphere_3d((Vector3){c.x, 1.456f, c.z}, rad * 0.068f, gold_c);
+        draw_sphere_3d((Vector3){c.x, 1.508f, c.z}, rad * 0.046f, gold_c);
         DrawCylinderEx((Vector3){c.x, 1.528f, c.z}, (Vector3){c.x, 1.585f, c.z}, rad * 0.022f, 0.003f, 6, gold_c);
 
         /* 7. imperial courtyard details: gilded cauldrons, bonsai pines & twin dragon banners */
@@ -3236,30 +3256,40 @@ static void draw_marches_3d(void)
     }
 }
 
-void map_prepare_3d(void)
+/* Rings around the selected, cursor and hovered castles: they follow the mouse. */
+static void draw_board_rings(int active_src, Color me_c)
 {
-    if (g.map.width < 16.0f || g.map.height < 16.0f)
-        return;
-    update_camera();
-    ensure_rt();
-    if (map_rt.id == 0)
-        return;
-
     const Map *m = &g.s.map;
-    int active_src = g.dragging && g.drag_src >= 0 ? g.drag_src : g.src;
-    Color me_c = player_color(g.s.me);
-    Camera3D cam = make_camera();
+    /* 3D selection / cursor / hover ground rings */
+    if (active_src >= 0 && !g.s.replay) {
+        Vector3 sc = castle_pos_3d(active_src, 0.036f);
+        float sr = castle_rad_3d(active_src) * (m->type[active_src] == REGION_HQ ? 1.18f : 1.0f);
+        draw_ring_3d(sc, sr * 1.18f, sr * 1.36f, 0.0f, 360.0f, 24, me_c);
+        for (int j = 0; j < m->nadj[active_src]; j++) {
+            int o = m->adj[active_src][j];
+            Vector3 oc = castle_pos_3d(o, 0.036f);
+            float orad = castle_rad_3d(o) * (m->type[o] == REGION_HQ ? 1.18f : 1.0f);
+            bool hot = o == g.hover;
+            draw_ring_3d(oc, orad * 1.16f, orad * 1.30f, 0.0f, 360.0f, 24,
+                         Fade(me_c, hot ? 0.95f : 0.45f + 0.15f * sinf((float)g.now * 4.0f)));
+        }
+    }
+    if (g.cur >= 0 && g.cur < m->n) {
+        float cr = castle_rad_3d(g.cur) * (m->type[g.cur] == REGION_HQ ? 1.18f : 1.0f);
+        draw_ring_3d(castle_pos_3d(g.cur, 0.038f), cr * 1.15f, cr * 1.26f, 0.0f, 360.0f, 24,
+                     Fade(C_TEXT, 0.55f + 0.30f * sinf((float)g.now * 5.0f)));
+    }
+    if (g.hover >= 0 && g.hover != g.cur && ui_live()) {
+        float hr = castle_rad_3d(g.hover) * (m->type[g.hover] == REGION_HQ ? 1.18f : 1.0f);
+        draw_ring_3d(castle_pos_3d(g.hover, 0.038f), hr * 1.15f, hr * 1.25f, 0.0f, 360.0f, 24, Fade(C_TEXT, 0.38f));
+    }
+}
 
-    /* Build/update procedural textures before entering the offscreen 3D render pass */
-    ensure_ground_tex(theme_is_gufeng());
-    ensure_fog_shader();
-    update_territory_tex();
-    update_fog_mask_tex();
-
-    BeginTextureMode(map_rt);
-    ClearBackground(theme_is_gufeng() ? C_BG : (Color){14, 11, 9, 255});
-    BeginMode3D(cam);
-
+/* The board's still layer: table, territory, roads and castles; with_rings puts the rings in their
+ * place under the castles (high quality draws everything in one pass). */
+static void draw_board_still(int active_src, Color me_c, bool with_rings)
+{
+    const Map *m = &g.s.map;
     draw_table_3d();
 
     /* 3D contiguous Voronoi territory domain & frontier borders (depth-write off so ground/moats stay clean) */
@@ -3286,41 +3316,131 @@ void map_prepare_3d(void)
             draw_road_3d(ca, cb, linked, me_c, same_owner, any_vis);
         }
     }
-
-    /* 3D selection / cursor / hover ground rings */
-    if (active_src >= 0 && !g.s.replay) {
-        Vector3 sc = castle_pos_3d(active_src, 0.036f);
-        float sr = castle_rad_3d(active_src) * (m->type[active_src] == REGION_HQ ? 1.18f : 1.0f);
-        draw_ring_3d(sc, sr * 1.18f, sr * 1.36f, 0.0f, 360.0f, 24, me_c);
-        for (int j = 0; j < m->nadj[active_src]; j++) {
-            int o = m->adj[active_src][j];
-            Vector3 oc = castle_pos_3d(o, 0.036f);
-            float orad = castle_rad_3d(o) * (m->type[o] == REGION_HQ ? 1.18f : 1.0f);
-            bool hot = o == g.hover;
-            draw_ring_3d(oc, orad * 1.16f, orad * 1.30f, 0.0f, 360.0f, 24,
-                         Fade(me_c, hot ? 0.95f : 0.45f + 0.15f * sinf((float)g.now * 4.0f)));
-        }
-    }
-    if (g.cur >= 0 && g.cur < m->n) {
-        float cr = castle_rad_3d(g.cur) * (m->type[g.cur] == REGION_HQ ? 1.18f : 1.0f);
-        draw_ring_3d(castle_pos_3d(g.cur, 0.038f), cr * 1.15f, cr * 1.26f, 0.0f, 360.0f, 24,
-                     Fade(C_TEXT, 0.55f + 0.30f * sinf((float)g.now * 5.0f)));
-    }
-    if (g.hover >= 0 && g.hover != g.cur && ui_live()) {
-        float hr = castle_rad_3d(g.hover) * (m->type[g.hover] == REGION_HQ ? 1.18f : 1.0f);
-        draw_ring_3d(castle_pos_3d(g.hover, 0.038f), hr * 1.15f, hr * 1.25f, 0.0f, 360.0f, 24, Fade(C_TEXT, 0.38f));
-    }
+    if (with_rings)
+        draw_board_rings(active_src, me_c);
 
     /* 3D castles */
     for (int r = 0; r < m->n; r++)
         draw_castle_3d(r);
+}
 
-    /* 3D marches */
+/* Low quality's fog of war: the same mask as the volumetric clouds, laid flat as two washes of ink. */
+static void draw_fog_flat(void)
+{
+    if (!fog_has_hidden || fog_mask_tex.id == 0)
+        return;
+    Color wash = theme_is_gufeng() ? (Color){214, 216, 208, 255} : (Color){20, 24, 32, 255};
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();
+    draw_ground_quad_3d(fog_mask_tex, 0.30f, 5.0f, Fade(wash, 0.62f));
+    draw_ground_quad_3d(fog_mask_tex, 0.62f, 5.0f, Fade(wash, 0.55f));
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+}
+
+static uint64_t fnv(uint64_t h, const void *p, size_t n)
+{
+    const unsigned char *b = p;
+    for (size_t i = 0; i < n; i++) {
+        h ^= b[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+/* Everything draw_board_still shows, so its picture is redrawn only when this changes. */
+static uint64_t still_sig(int active_src)
+{
+    const Map *m = &g.s.map;
+    uint64_t h = 1469598103934665603ULL;
+    float cam[5] = {cam_yaw, cam_pitch, cam_dist, cam_pan_x, cam_pan_z};
+    int misc[6] = {rt_w, rt_h, g.theme, active_src, g.s.me, m->n};
+    h = fnv(h, cam, sizeof cam);
+    h = fnv(h, misc, sizeof misc);
+    for (int r = 0; r < m->n; r++) {
+        const Region *gr = &g.s.world.region[r];
+        bool exposed = gr->owner >= 0 && g.s.world.tick < g.s.world.exposed_until[gr->owner];
+        int st[6] = {gr->owner, gr->neutral_units, region_visible(r), g.s.watched[r], exposed,
+                     m->type[r] == REGION_HQ ? engine_hq_protected(&g.s.world, m, &g.s.params, r) : -2};
+        h = fnv(h, st, sizeof st);
+        h = fnv(h, gr->units, sizeof gr->units);
+    }
+    return h;
+}
+
+/* Copies static_rt, colour and depth, into map_rt; call inside BeginTextureMode(map_rt). */
+static void copy_still(void)
+{
+    rlDrawRenderBatchActive();
+    rlBindFramebuffer(RL_READ_FRAMEBUFFER, static_rt.id);
+    rlBindFramebuffer(RL_DRAW_FRAMEBUFFER, map_rt.id);
+    rlBlitFramebuffer(0, 0, rt_w, rt_h, 0, 0, rt_w, rt_h, 0x00004000 | 0x00000100); /* GL colour | depth */
+    rlEnableFramebuffer(map_rt.id);
+}
+
+void map_prepare_3d(void)
+{
+    if (g.map.width < 16.0f || g.map.height < 16.0f)
+        return;
+    update_camera();
+    ensure_rt();
+    if (map_rt.id == 0)
+        return;
+
+    int active_src = g.dragging && g.drag_src >= 0 ? g.drag_src : g.src;
+    Color me_c = player_color(g.s.me);
+    Camera3D cam = make_camera();
+    Color bg = theme_is_gufeng() ? C_BG : (Color){14, 11, 9, 255};
+
+    /* Build/update procedural textures before entering the offscreen 3D render pass */
+    ensure_ground_tex(theme_is_gufeng());
+    if (!gfx_low())
+        ensure_fog_shader();
+    update_territory_tex();
+    update_fog_mask_tex();
+
+    if (!gfx_low()) {
+        BeginTextureMode(map_rt);
+        ClearBackground(bg);
+        BeginMode3D(cam);
+        draw_board_still(active_src, me_c, true);
+        draw_marches_3d();
+        /* 3D atmospheric ink-wash fog clouds (soft depth-masked pass) */
+        draw_fog_3d(cam);
+        EndMode3D();
+        EndTextureMode();
+        static_at = -1.0;
+        return;
+    }
+
+    if (static_rt.id == 0 || static_rt.texture.width != rt_w || static_rt.texture.height != rt_h) {
+        if (static_rt.id != 0)
+            UnloadRenderTexture(static_rt);
+        static_rt = LoadRenderTexture(rt_w, rt_h);
+        static_at = -1.0;
+    }
+    uint64_t sig = still_sig(active_src);
+    /* the animated parts (banners, braziers) hold still at time 0; redraw now and then anyway for anything
+     * the signature misses */
+    if (static_at < 0.0 || sig != static_sig || g.now - static_at > 2.0) {
+        double now = g.now;
+        g.now = 0.0;
+        BeginTextureMode(static_rt);
+        ClearBackground(bg);
+        BeginMode3D(cam);
+        draw_board_still(active_src, me_c, false);
+        EndMode3D();
+        EndTextureMode();
+        g.now = now;
+        static_sig = sig;
+        static_at = now;
+    }
+    BeginTextureMode(map_rt);
+    copy_still();
+    BeginMode3D(cam);
+    draw_board_rings(active_src, me_c);
     draw_marches_3d();
-
-    /* 3D atmospheric ink-wash fog clouds (soft depth-masked pass) */
-    draw_fog_3d(cam);
-
+    draw_fog_flat();
     EndMode3D();
     EndTextureMode();
 }

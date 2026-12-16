@@ -175,7 +175,9 @@ int ui_run(void)
      * raylib scales our drawing (done in window points, as GetScreenWidth and the mouse report them) up
      * to it. Without it macOS stretches a 1x framebuffer and all text comes out blurred. */
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    gfx_detect_begin();
     InitWindow(1280, 800, "縱橫 Zongheng");
+    gfx_detect_end();
     if (!IsWindowReady()) {
         fprintf(stderr, "zh-gui: cannot open a window\n");
         ui_quit();
