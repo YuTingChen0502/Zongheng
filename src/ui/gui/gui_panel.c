@@ -21,7 +21,8 @@ void header_draw(void)
         draw_seal_stamp((Rectangle){FS(86), FS(14), FS(24), FS(24)}, "弈", C_SEAL);
         sub_x = FS(118);
     }
-    text(g.s.replay ? (g.s.local_replay ? "重播：剛才這一局" : "重播") : "即時外交策略", sub_x, FS(18), FS(16), C_DIM);
+    text(g.s.spectator ? "觀戰（即時）" : g.s.replay ? (g.s.local_replay ? "重播：剛才這一局" : "重播") : "即時外交策略", sub_x,
+         FS(18), FS(16), C_DIM);
 
     if (g.s.phase >= 4 && p->match_ticks > 0) {
         int left = (p->match_ticks - w->tick) / TICKS_PER_SEC;
