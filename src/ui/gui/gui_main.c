@@ -8,10 +8,14 @@
  *   match     board, side panel, log, status bar (phase 4; replays too)
  *   results   over the final board (phase 5), with the in-window replay
  */
+#include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#if defined(__linux__) || defined(__APPLE__)
+#include <unistd.h>
+#endif
 
 #include "gui.h"
 #include "rlgl.h"
@@ -160,7 +164,8 @@ void waiting_draw(void)
         char cd[16];
         snprintf(cd, sizeof cd, "%d", sec);
         float frac = (float)(g.s.countdown_ms % 1000) / 1000.0f;
-        float size = FS(60) * (1 + 0.3f * frac);
+        /* Fixed size so the 3s countdown doesn't bake dozens of CJK font atlases across fractional sizes */
+        float size = FS(74);
         Vector2 cm = text_size(cd, size);
         text(cd, W / 2 - cm.x / 2, cy + FS(210), size, Fade(C_GOLD, 0.4f + 0.6f * frac));
         if (sec != last_sec)
@@ -230,13 +235,53 @@ static void screenshot(const char *name)
     UnloadImage(img);
 }
 
+static bool str_contains_ci(const char *hay, const char *needle)
+{
+    if (!hay || !needle || !*needle)
+        return false;
+    size_t nlen = strlen(needle);
+    for (; *hay; hay++) {
+        size_t i = 0;
+        while (i < nlen && hay[i] && tolower((unsigned char)hay[i]) == tolower((unsigned char)needle[i]))
+            i++;
+        if (i == nlen)
+            return true;
+    }
+    return false;
+}
+
+static bool likely_sw_renderer_pre_init(void)
+{
+    const char *sw = getenv("LIBGL_ALWAYS_SOFTWARE");
+    if (sw && sw[0] && strcmp(sw, "0") != 0 && strcmp(sw, "false") != 0)
+        return true;
+    const char *gd = getenv("GALLIUM_DRIVER");
+    if (gd && (str_contains_ci(gd, "llvmpipe") || str_contains_ci(gd, "softpipe") || str_contains_ci(gd, "swrast")))
+        return true;
+#ifdef __linux__
+    /* On WSL2 without /dev/dri/renderD128 and without an explicit GALLIUM_DRIVER override,
+     * Mesa GLX defaults to llvmpipe. Skip 4x MSAA on the window to avoid 4x software fill cost. */
+    if (!gd && access("/dev/dri/renderD128", F_OK) != 0 && access("/dev/dxg", F_OK) == 0)
+        return true;
+#endif
+    return false;
+}
+
 int ui_run(void)
 {
     SetTraceLogLevel(LOG_WARNING);
     /* FLAG_WINDOW_HIGHDPI: on a Retina screen we get a framebuffer at the display's real resolution, and
      * raylib scales our drawing (done in window points, as GetScreenWidth and the mouse report them) up
      * to it. Without it macOS stretches a 1x framebuffer and all text comes out blurred. */
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    /* settings first: 畫質 decides the window's multisampling, which is fixed once it is open */
+    config_load();
+    unsigned int flags = FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT;
+    const char *q = getenv("ZH_QUALITY");
+    bool low = q ? strcmp(q, "low") == 0
+                 : cfg.quality == QUALITY_LOW || (cfg.quality == QUALITY_AUTO && likely_sw_renderer_pre_init());
+    if (!low) /* 4x MSAA on a CPU renderer is 4x the fill cost for every pixel of the window */
+        flags |= FLAG_MSAA_4X_HINT;
+    SetConfigFlags(flags);
     gfx_detect_begin();
     InitWindow(1280, 800, "縱橫 Zongheng");
     gfx_detect_end();
@@ -251,7 +296,6 @@ int ui_run(void)
     font_init(ui_font);
     draw_init();
     sfx_init();
-    config_load();
     config_apply();
     input_reset();
     fx_reset();
@@ -274,6 +318,7 @@ int ui_run(void)
         g.now = GetTime();
         g.dt = GetFrameTime();
         g.frame++;
+        g.sw_renderer = gfx_low(); /* 畫質：低 (or a CPU renderer on 自動): the board's cheaper paths */
         ui_snapshot(&g.s);
         compute_view();
         tick_clock();
