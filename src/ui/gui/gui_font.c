@@ -657,3 +657,26 @@ float text_wrap(const char *s, float x, float y, float size, float maxw, Color c
     }
     return yy - y;
 }
+
+/* s rendered once into a CPU image (white, coverage in alpha) at px pixels, from the serif face if there
+ * is one: for text painted into textures, such as place names on the map's ground. Unload with UnloadImage;
+ * an empty image (data NULL) if no font is loaded. */
+Image font_text_image(const char *s, int px)
+{
+    const unsigned char *d = data_serif ? data_serif : data_sans ? data_sans : data;
+    int dlen = data_serif ? data_serif_len : data_sans ? data_sans_len : data_len;
+    const char *e = data_serif ? ext_serif : data_sans ? ext_sans : ext;
+    if (!have_font || !d || !s || !*s)
+        return (Image){0};
+    int n = 0;
+    int *cps = LoadCodepoints(s, &n);
+    if (!cps || n == 0)
+        return (Image){0};
+    Font f = LoadFontFromMemory(e, d, dlen, px, cps, n);
+    UnloadCodepoints(cps);
+    if (f.glyphCount == 0)
+        return (Image){0};
+    Image im = ImageTextEx(f, s, (float)px, 0.0f, WHITE);
+    UnloadFont(f);
+    return im;
+}

@@ -138,6 +138,7 @@ float text_fit(const char *s, float x, float y, float size, float maxw, Color c)
 /* Wrap into lines no wider than maxw; returns the height used. Draws only if draw is true. */
 float text_wrap(const char *s, float x, float y, float size, float maxw, Color c, bool draw);
 void font_note(const char *s); /* include these glyphs in atlases made from now on */
+Image font_text_image(const char *s, int px); /* text baked into a CPU image (white + alpha), serif face */
 
 /* ---------- gui_map.c ---------- */
 

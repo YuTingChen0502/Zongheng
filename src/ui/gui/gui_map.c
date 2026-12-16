@@ -31,6 +31,10 @@ static int cam_drag_mode = 0; /* 0 = none, 1 = orbit, 2 = pan */
 static int cam_drag_btn = -1;
 static Vector2 cam_drag_prev = {0};
 
+/* World units across the map's 0..1 square. Named (historical) maps spread to nearly the whole table so the
+ * land between castles reads as open country; generated maps keep the original 8. */
+static float map_span(void) { return g.s.map.title[0] ? 9.4f : 8.0f; }
+
 static RenderTexture2D map_rt;
 static int rt_w = 0, rt_h = 0;
 
@@ -378,11 +382,11 @@ static float base_rad_3d(void)
         return 0.50f;
     float min_d2 = 1e9f;
     for (int a = 0; a < m->n; a++) {
-        float ax = (m->x[a] - 0.5f) * 8.0f;
-        float az = (m->y[a] - 0.5f) * 8.0f;
+        float ax = (m->x[a] - 0.5f) * map_span();
+        float az = (m->y[a] - 0.5f) * map_span();
         for (int b = a + 1; b < m->n; b++) {
-            float bx = (m->x[b] - 0.5f) * 8.0f;
-            float bz = (m->y[b] - 0.5f) * 8.0f;
+            float bx = (m->x[b] - 0.5f) * map_span();
+            float bz = (m->y[b] - 0.5f) * map_span();
             float dx = ax - bx, dz = az - bz;
             float d2 = dx * dx + dz * dz;
             if (d2 > 0.001f && d2 < min_d2)
@@ -392,7 +396,9 @@ static float base_rad_3d(void)
     float min_d = sqrtf(min_d2);
     float rad = min_d * (m->n > 14 ? 0.21f : 0.32f); /* big terrain maps: a little smaller, so walls and plaques fit */
     if (m->n > 14 && rad > 0.20f)
-        rad = 0.20f; /* keep big maps airy even when their castles are spread far apart */
+        rad = 0.20f;
+    if (m->title[0] && rad > 0.18f)
+        rad = 0.18f; /* named maps: smaller castles, more open land between them */ /* keep big maps airy even when their castles are spread far apart */
     if (rad < 0.17f)
         rad = 0.17f;
     if (rad > 0.56f)
@@ -415,9 +421,9 @@ static Vector3 castle_pos_3d(int r, float y)
     if (r < 0 || r >= g.s.map.n)
         return (Vector3){0.0f, y, 0.0f};
     return (Vector3){
-        (g.s.map.x[r] - 0.5f) * 8.0f,
+        (g.s.map.x[r] - 0.5f) * map_span(),
         y,
-        (g.s.map.y[r] - 0.5f) * 8.0f,
+        (g.s.map.y[r] - 0.5f) * map_span(),
     };
 }
 
@@ -1617,8 +1623,8 @@ static int river_cache_build(const Map *m)
         int np = m->tline_n[k];
         float px[MAX_TLINE_PTS], pz[MAX_TLINE_PTS];
         for (int i = 0; i < np; i++) {
-            px[i] = (m->tline_x[k][i] - 0.5f) * 8.0f;
-            pz[i] = (m->tline_y[k][i] - 0.5f) * 8.0f;
+            px[i] = (m->tline_x[k][i] - 0.5f) * map_span();
+            pz[i] = (m->tline_y[k][i] - 0.5f) * map_span();
         }
         int out = 0;
         float total = 0.0f, len[RC_MAXP];
@@ -1771,7 +1777,12 @@ static uint32_t ground_sig[2];
 static uint32_t scenery_sig(void)
 {
     const Map *m = &g.s.map;
-    uint32_t h = 2166136261u ^ m->ntlines;
+    uint32_t h = (2166136261u ^ m->ntlines ^ ((uint32_t)m->nlabels << 8)) * 16777619u;
+    for (const char *c = m->title; *c; c++)
+        h = (h ^ (uint8_t)*c) * 16777619u;
+    for (int k = 0; k < m->nlabels; k++)
+        for (const char *c = m->label_text[k]; *c; c++)
+            h = (h ^ (uint8_t)*c) * 16777619u;
     for (int k = 0; k < m->ntlines; k++)
         for (int i = 0; i < m->tline_n[k]; i++) {
             h = (h ^ (uint32_t)(m->tline_x[k][i] * 1000.0f)) * 16777619u;
@@ -1819,6 +1830,21 @@ static void ensure_ground_tex(bool gf)
             float e = n * 0.68f + detail * 0.12f + corner_lift * 0.44f;
             elev[(size_t)py * (size_t)S + (size_t)px] = e;
         }
+    }
+
+    /* sea polygons of named maps, in world units */
+    const Map *gm = &g.s.map;
+    bool named = gm->title[0] != '\0';
+    static float sea_x[4][MAX_TLINE_PTS], sea_z[4][MAX_TLINE_PTS];
+    int sea_n[4], nsea = 0;
+    for (int k = 0; k < gm->ntlines && nsea < 4; k++) {
+        if (gm->tline_kind[k] != TLINE_SEA || gm->tline_n[k] < 3)
+            continue;
+        for (int i = 0; i < gm->tline_n[k]; i++) {
+            sea_x[nsea][i] = (gm->tline_x[k][i] - 0.5f) * map_span();
+            sea_z[nsea][i] = (gm->tline_y[k][i] - 0.5f) * map_span();
+        }
+        sea_n[nsea++] = gm->tline_n[k];
     }
 
     /* Pass 2: render antique cartographic paper/sand, ink mountains, contours, river, compass & Huiwen border */
@@ -1938,8 +1964,50 @@ static void ensure_ground_tex(bool gf)
                 }
             }
 
-            /* 5. Subtle Jili Huafang dotted grid + intersection crosshairs */
-            if (inside_frame > 0.01f) {
+            /* 4b. Sea ("sea" polygons on named maps): flat wash, coast ink line, wave lines along the shore */
+            if (nsea > 0 && inside_frame > 0.01f) {
+                float coast = 1e9f;
+                bool in_sea = false;
+                for (int q = 0; q < nsea; q++) {
+                    bool in = false;
+                    for (int i = 0, j = sea_n[q] - 1; i < sea_n[q]; j = i++) {
+                        float xi = sea_x[q][i], zi = sea_z[q][i], xj = sea_x[q][j], zj = sea_z[q][j];
+                        if ((zi > wz) != (zj > wz) && wx < (xj - xi) * (wz - zi) / (zj - zi) + xi)
+                            in = !in;
+                        float dd = dist_to_seg2d(wx, wz, xi, zi, xj, zj);
+                        if (dd < coast)
+                            coast = dd;
+                    }
+                    in_sea = in_sea || in;
+                }
+                if (in_sea) {
+                    float body = smoothstepf(0.0f, px_w * 1.5f, coast) * inside_frame;
+                    float deep = smoothstepf(0.05f, 0.9f, coast);
+                    if (gf)
+                        blend_rgb(&r_c, &g_c, &b_c, 196.0f - deep * 26.0f, 212.0f - deep * 18.0f, 206.0f - deep * 8.0f, body * 0.85f);
+                    else
+                        blend_rgb(&r_c, &g_c, &b_c, 18.0f, 34.0f - deep * 4.0f, 44.0f + deep * 6.0f, body * 0.90f);
+                    /* wave lines parallel to the coast, fading out to sea, broken into strokes */
+                    float wave = smoothstepf(0.80f, 0.97f, sinf(coast * 34.0f)) *
+                                 smoothstepf(0.15f, 0.55f, sinf(wx * 2.3f + wz * 3.1f + coast * 5.0f) * 0.5f + 0.5f) *
+                                 (1.0f - smoothstepf(0.2f, 1.1f, coast)) * body;
+                    if (gf)
+                        blend_rgb(&r_c, &g_c, &b_c, 120.0f, 138.0f, 136.0f, wave * 0.50f);
+                    else
+                        blend_rgb(&r_c, &g_c, &b_c, 90.0f, 120.0f, 120.0f, wave * 0.40f);
+                }
+                float line = (1.0f - smoothstepf(px_w * 0.6f, px_w * 2.0f, coast)) * inside_frame;
+                if (line > 0.001f) {
+                    if (gf)
+                        blend_rgb(&r_c, &g_c, &b_c, 92.0f, 96.0f, 88.0f, line * 0.60f);
+                    else
+                        blend_rgb(&r_c, &g_c, &b_c, 150.0f, 130.0f, 84.0f, line * 0.55f);
+                }
+            }
+
+            /* 5. Subtle Jili Huafang dotted grid + intersection crosshairs (not on named maps: they are maps of
+             * a real land, not a game board) */
+            if (inside_frame > 0.01f && !named) {
                 float fx = fabsf(wx - floorf(wx + 0.5f));
                 float fz = fabsf(wz - floorf(wz + 0.5f));
                 float gx_ln = 1.0f - smoothstepf(0.0f, px_w * 1.15f, fx);
@@ -1961,7 +2029,7 @@ static void ensure_ground_tex(bool gf)
 
             /* 6. Central antique compass rose (8-point star + graduated rings) */
             float rad = sqrtf(wx * wx + wz * wz);
-            if (rad < 1.85f) {
+            if (rad < 1.85f && !named) {
                 float ang = atan2f(wz, wx);
                 float comp_a = 0.0f;
                 float ring1 = 1.0f - smoothstepf(0.004f, 0.004f + px_w * 1.4f, fabsf(rad - 1.62f));
@@ -2041,6 +2109,44 @@ static void ensure_ground_tex(bool gf)
             int bi = (int)fmaxf(0.0f, fminf(255.0f, b_c));
             pix[o] = (Color){(unsigned char)ri, (unsigned char)gi, (unsigned char)bi, 255};
         }
+    }
+
+    /* Place names ("label" lines): large pale ink characters painted into the paper, like a hand-drawn map */
+    for (int k = 0; k < gm->nlabels; k++) {
+        int lpx = (int)(gm->label_size[k] * map_span() / world_span * (float)S + 0.5f);
+        if (lpx < 8)
+            continue;
+        Image t = font_text_image(gm->label_text[k], lpx);
+        if (!t.data)
+            continue;
+        ImageFormat(&t, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        const Color *tp = t.data;
+        float cx = ((gm->label_x[k] - 0.5f) * map_span() / world_span + 0.5f) * (float)S;
+        float cy = ((gm->label_y[k] - 0.5f) * map_span() / world_span + 0.5f) * (float)S;
+        int x0 = (int)(cx - (float)t.width * 0.5f), y0 = (int)(cy - (float)t.height * 0.5f);
+        /* small labels (rivers, mountains, seas) a little lighter than the states' names */
+        float strength = gm->label_size[k] >= 0.07f ? (gf ? 0.30f : 0.26f) : (gf ? 0.42f : 0.36f);
+        for (int y = 0; y < t.height; y++) {
+            int py = y0 + y;
+            if (py < 0 || py >= S)
+                continue;
+            for (int x = 0; x < t.width; x++) {
+                int px = x0 + x;
+                if (px < 0 || px >= S)
+                    continue;
+                float a = (float)tp[y * t.width + x].a / 255.0f * strength;
+                if (a <= 0.002f)
+                    continue;
+                Color *c = &pix[(size_t)py * (size_t)S + (size_t)px];
+                float r = c->r, gg = c->g, b = c->b;
+                if (gf)
+                    blend_rgb(&r, &gg, &b, 52.0f, 40.0f, 30.0f, a);
+                else
+                    blend_rgb(&r, &gg, &b, 214.0f, 176.0f, 100.0f, a);
+                *c = (Color){(unsigned char)r, (unsigned char)gg, (unsigned char)b, 255};
+            }
+        }
+        UnloadImage(t);
     }
 
     Image img = {
@@ -2357,6 +2463,8 @@ static void draw_table_3d(void)
             {4.36f, 4.36f, 0.52f, 0.32f},   {3.76f, 4.46f, 0.36f, 0.22f},
         };
         for (int i = 0; i < 8; i++) {
+            if (g.s.map.title[0] && hills[i][0] > 0.0f)
+                continue; /* named maps: the east is sea (戰國七雄's 渤海 and 黃海) */
             draw_ink_hill_3d((Vector3){hills[i][0], 0.0f, hills[i][1]}, hills[i][2], hills[i][3]);
             if (i % 2 == 0) {
                 float sx = hills[i][0] > 0 ? -0.42f : 0.42f;
@@ -3614,8 +3722,8 @@ static bool draw_map_ranges_3d(void)
             continue;
         any = true;
         for (int i = 0; i + 1 < m->tline_n[k]; i++) {
-            float ax = (m->tline_x[k][i] - 0.5f) * 8.0f, az = (m->tline_y[k][i] - 0.5f) * 8.0f;
-            float bx = (m->tline_x[k][i + 1] - 0.5f) * 8.0f, bz = (m->tline_y[k][i + 1] - 0.5f) * 8.0f;
+            float ax = (m->tline_x[k][i] - 0.5f) * map_span(), az = (m->tline_y[k][i] - 0.5f) * map_span();
+            float bx = (m->tline_x[k][i + 1] - 0.5f) * map_span(), bz = (m->tline_y[k][i + 1] - 0.5f) * map_span();
             float len = sqrtf((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
             /* clumps every ~2.6 castle radii with jitter along and across the line, alternately near and far */
             int steps = (int)(len / (rad * 2.6f));

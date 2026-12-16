@@ -80,6 +80,13 @@ LON0, LON1, LAT0, LAT1 = 107.6, 119.2, 29.6, 40.8
 CX, CY = 113.6, 35.2  # 中原, between 洛陽 and 大梁
 
 
+def geo_raw(lon, lat):
+    dx, dy = (lon - CX) / 6.0, (CY - lat) / 5.6
+    r = math.hypot(dx, dy)
+    k = (r ** 0.55) / r if r > 1e-9 else 1.0
+    return 500 + dx * k * 500, 500 + dy * k * 500
+
+
 def geo(lon, lat):
     """Longitude/latitude to map coordinates. The middle is spread out (radial warp, exponent < 1) because
     the states crowd round 中原 while the edges are mostly empty; rivers and ranges use the same warp."""
@@ -137,10 +144,10 @@ QX_EDGES = [
 ]
 QX_RIVERS = [  # 黃河 (the course of the time, out to sea north of 齊), 渭水, 長江, 漢水
     [(110.5, 38.6), (110.4, 35.6), (110.3, 34.75), (111.4, 34.85), (112.6, 35.0), (113.7, 35.0),
-     (114.8, 35.6), (115.7, 36.7), (116.3, 37.7), (117.2, 38.5), (118.2, 38.9)],
+     (114.8, 35.6), (115.7, 36.7), (116.3, 37.7), (117.2, 38.5), (117.9, 38.7)],
     [(107.6, 34.45), (108.7, 34.4), (109.6, 34.5), (110.3, 34.75)],
     [(107.6, 30.6), (109.5, 30.9), (111.0, 30.7), (112.3, 30.0), (113.5, 29.9), (114.6, 30.5), (116.0, 29.8),
-     (117.4, 30.6), (118.6, 31.6), (119.2, 32.0)],
+     (117.4, 30.6), (118.6, 31.6), (119.8, 32.1)],
     [(108.2, 32.9), (110.0, 32.6), (111.5, 32.4), (112.3, 31.8), (113.3, 30.9), (114.2, 30.6)],
 ]
 QX_RANGES = [  # 秦嶺, 伏牛山, 太行山, 燕山, 泰山
@@ -150,6 +157,32 @@ QX_RANGES = [  # 秦嶺, 伏牛山, 太行山, 燕山, 泰山
     [(115.9, 40.7), (117.0, 40.5), (118.3, 40.3), (119.1, 40.1)],
     [(116.9, 35.7), (117.6, 35.6), (118.4, 35.5)],
 ]
+
+QX_SEAS = [  # 渤海 and 黃海, roughly the coast of the time (the 黃河 then reached the sea near 天津)
+    [(119.8, 40.0), (119.0, 39.5), (118.3, 39.1), (117.6, 38.9), (117.5, 38.4), (118.0, 37.8), (118.6, 37.3),
+     (119.2, 37.2), (119.9, 37.3), (120.5, 37.7), (125.0, 37.7), ("map", 1500, 335), ("map", 1500, -500),
+     ("map", 880, -500)],
+    [(121.0, 36.3), (120.2, 36.0), (119.6, 35.6), (119.3, 34.8), (119.8, 33.9), (120.3, 33.0), (120.0, 32.3),
+     (119.6, 32.0), (120.0, 31.5), (121.0, 30.8), ("map", 1500, 821), ("map", 1500, 417)],
+]
+QX_LABELS = [  # lon, lat, size (map units), text; or ("map", x, y, size, text): the states' names large, then seas and rivers
+    (109.2, 36.1, 150, "秦"),
+    (114.4, 31.2, 150, "楚"),
+    ("map", 850, 470, 110, "齊"),
+    ("map", 830, 50, 110, "燕"),
+    (111.9, 38.3, 120, "趙"),
+    ("map", 725, 700, 90, "魏"),
+    ("map", 425, 745, 90, "韓"),
+    ("map", 965, 165, 55, "渤海"),
+    (120.2, 33.3, 55, "黃海"),
+    (111.0, 37.4, 42, "黃河"),
+    ("map", 770, 905, 45, "長江"),
+]
+
+
+def east_room(x):
+    """Squeeze the land a little to the west so the 渤海/黃海 coast fits along the east edge."""
+    return 30 + x * 0.88
 
 
 def write_qixiong(path):
@@ -176,8 +209,15 @@ def write_qixiong(path):
             break
     ids = {lab: i for i, (_, lab, _, _) in enumerate(QX_NODES)}
 
+    for p in pts:
+        p[0] = east_room(p[0])
+
+    def at(lon, lat):
+        x, y = geo(lon, lat)
+        return east_room(x), y
+
     def line(kind, ll):
-        return kind + " " + " ".join("%d %d" % tuple(int(round(v)) for v in geo(lon, lat)) for lon, lat in ll)
+        return kind + " " + " ".join("%d %d" % tuple(int(round(v)) for v in at(lon, lat)) for lon, lat in ll)
 
     with open(path, "w", encoding="utf-8") as f:
         f.write("# 戰國七雄 (about 260 BC): 7 states at their capitals, 5 passes, 2 great cities (洛陽, 陶),\n"
@@ -192,6 +232,23 @@ def write_qixiong(path):
             f.write(line("river", r) + "\n")
         for r in QX_RANGES:
             f.write(line("range", r) + "\n")
+        for r in QX_SEAS:
+            pts_s = []
+            for pt in r:
+                if pt[0] == "map":  # already in map units: corners out past the map's edge
+                    pts_s.append((pt[1], pt[2]))
+                else:
+                    x, y = geo_raw(*pt)
+                    pts_s.append((east_room(x), y))
+            f.write("sea " + " ".join("%d %d" % tuple(int(round(min(1500, max(-500, v)))) for v in q)
+                                      for q in pts_s) + "\n")
+        for lab in QX_LABELS:
+            if lab[0] == "map":  # placed by hand in map units, in open ground south of the castles
+                _, x, y, size, text = lab
+            else:
+                lon, lat, size, text = lab
+                x, y = at(lon, lat)
+            f.write("label %d %d %d %s\n" % (int(round(x)), int(round(y)), size, text))
 
 
 if __name__ == "__main__":
