@@ -135,7 +135,7 @@ static float scoreboard(float x, float y, float w)
         else if (wd->tick < wd->exposed_until[k])
             text("倒戈曝光", tx, y + FS(4), FS(12), C_RED);
         else if (g.v.spotlit[k] && wd->score[k] > 0 && nspot < g.s.n)
-            text("領先・全場可見", tx, y + FS(4), FS(12), C_GOLD);
+            text("領先·全場可見", tx, y + FS(4), FS(12), C_GOLD);
         else if (!g.s.replay && k != g.s.me && !(wd->allow[g.s.me] >> k & 1))
             text("不准加入", tx, y + FS(4), FS(12), C_FAINT);
         char sc[24];

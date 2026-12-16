@@ -311,7 +311,7 @@ static void note_into(uint8_t *set, const char *s)
         int len = 0;
         int cp = GetCodepointNext(s, &len);
         s += len > 0 ? len : 1;
-        if (cp > 0 && cp < 0x10000)
+        if (cp >= 32 && cp < 0x10000)
             set_bit(set, cp);
     }
 }
@@ -322,7 +322,7 @@ static bool covers(const uint8_t *set, const char *s)
         int len = 0;
         int cp = GetCodepointNext(s, &len);
         s += len > 0 ? len : 1;
-        if (cp > 0 && cp < 0x10000 && !bit(set, cp))
+        if (cp >= 32 && cp < 0x10000 && !bit(set, cp))
             return false;
     }
     return true;
