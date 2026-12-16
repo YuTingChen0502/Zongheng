@@ -236,18 +236,18 @@ void ui_snapshot(UiSnapshot *s)
     int64_t now = now_ms();
     int64_t dt = L.last_ms ? now - L.last_ms : 0;
     L.last_ms = now;
-    if (!L.paused && L.w.tick < L.P.match_ticks) {
+    if (!L.paused && !engine_match_over(&L.w, &L.P)) {
         L.carry_ms += dt * speeds_x4[L.speed] / 4;
         int n = (int)(L.carry_ms / TICK_MS);
         L.carry_ms -= (int64_t)n * TICK_MS;
         if (n > 64) /* a stalled frame: do not try to catch up all at once */
             n = 64;
-        for (int i = 0; i < n && L.w.tick < L.P.match_ticks; i++)
+        for (int i = 0; i < n && !engine_match_over(&L.w, &L.P); i++)
             step();
     }
 
     memset(s, 0, sizeof *s);
-    s->phase = L.w.tick >= L.P.match_ticks ? 5 : 4;
+    s->phase = engine_match_over(&L.w, &L.P) ? 5 : 4;
     s->world = L.w;
     s->map = L.map;
     s->params = L.P;
@@ -300,7 +300,7 @@ void ui_snapshot(UiSnapshot *s)
     s->replay_ticks = L.P.match_ticks;
 }
 
-static bool can_queue(void) { return !L.auto_a && L.w.tick < L.P.match_ticks && L.nqueue < MAX_CMDS - 4; }
+static bool can_queue(void) { return !L.auto_a && !engine_match_over(&L.w, &L.P) && L.nqueue < MAX_CMDS - 4; }
 
 static void queue(const Cmd *c)
 {
