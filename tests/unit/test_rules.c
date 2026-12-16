@@ -167,18 +167,41 @@ int main(void)
     CHECK(!saw(EV_HQ_BLOCKED) && !saw(EV_FIGHT) && w.region[4].units[0] == 2);
     CHECK(engine_alliance_at(&w, 4, 0) >= 0);
 
-    /* ... and once it runs out, the HQ can be attacked as usual */
+    /* ... and once it runs out, the HQ can be attacked, with hq_defense_pct bonus for the original owner */
     reset();
     p.hq_protect_ticks = p.march_ticks; /* over by the time the march lands */
-    w.region[3].units[0] = 9;
-    march(0, 3, 9, 32, 4, 4, 32, true);
+    w.region[3].units[0] = 6;           /* 6 vs 6 at 150% HQ defense -> defender wins with 2 left */
+    march(0, 3, 6, 32, 4, 4, 32, true);
+    CHECK(!saw(EV_HQ_BLOCKED) && saw(EV_FIGHT) && w.region[4].owner == 1);
+    CHECK(w.region[4].units[0] == 0 && w.region[4].units[1] == 2);
+
+    /* overwhelming the HQ defense captures it; a captured HQ is no longer protected or boosted */
+    reset();
+    p.hq_protect_ticks = p.march_ticks;
+    w.region[3].units[0] = 10;          /* 1000 vs 6*150=900 -> attacker wins with 1 left */
+    march(0, 3, 10, 33, 4, 4, 33, true);
     CHECK(!saw(EV_HQ_BLOCKED) && saw(EV_FIGHT) && w.region[4].owner == 0);
+    CHECK(w.region[4].units[0] == 1 && w.region[4].units[1] == 0);
     CHECK(engine_hq_protected(&w, &m, &p, 4) == NO_PLAYER);
 
     /* a captured HQ is no longer protected, even early */
     reset();
     w.region[4].owner = 0;
     CHECK(engine_hq_protected(&w, &m, &p, 4) == NO_PLAYER);
+
+    /* R2.9 last-castle boost: after opening protection, a player with only 1 castle spawns faster */
+    reset();
+    p.spawn_interval = SEC(6);
+    p.hq_protect_ticks = 0;
+    p.last_castle_mult = 2;
+    w.region[2].owner = 0; /* player 0 has 2 castles; player 1 has only 1 castle */
+    int p0_hq = w.region[0].units[0], p1_hq = w.region[4].units[1];
+    for (int t = 0; t < p.spawn_interval / 2; t++)
+        step();
+    CHECK(w.region[0].units[0] == p0_hq && w.region[4].units[1] == p1_hq + 1);
+    for (int t = 0; t < p.spawn_interval / 2; t++)
+        step();
+    CHECK(w.region[0].units[0] == p0_hq + 1 && w.region[4].units[1] == p1_hq + 2);
 
     CHECK_DONE("test_rules");
 }

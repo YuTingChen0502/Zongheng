@@ -8,10 +8,6 @@ node 5 T 740 500 N2
 node 6 T 500 740 N3
 node 7 T 260 500 N4
 node 8 T 500 500 N5
-edge 0 1
-edge 1 2
-edge 2 3
-edge 3 0
 edge 0 4
 edge 0 7
 edge 1 4

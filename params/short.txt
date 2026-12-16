@@ -1,12 +1,14 @@
 # 縱橫 parameters: times in seconds, scores in points
-march_ticks         = 4        # 行軍時間
-spawn_interval      = 4        # 城池產兵間隔
+march_ticks         = 7        # 行軍時間
+spawn_interval      = 6        # 城池產兵間隔
 city_cap            = 20       # 單城駐軍上限
 start_units         = 6        # 開局兵數
 neutral_units       = 4        # 中立守軍數
 merit_coeff         = 30       # 戰功係數
 defect_expose_ticks = 15       # 倒戈曝光時長
 hq_protect_ticks    = 60       # 主城開局保護
+hq_defense_pct      = 150      # 主城防禦加成
+last_castle_mult    = 2        # 單城產兵倍率
 territory_centi     = 1.00     # 城池每秒得分
 match_ticks         = 300      # 對局長度
 endgame_ticks       = 90       # 收網時長

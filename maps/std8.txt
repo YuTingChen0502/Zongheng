@@ -13,14 +13,6 @@ node 10 T 700 500 N3
 node 11 T 610 690 N4
 node 12 T 390 690 N5
 node 13 T 300 500 N6
-edge 0 1
-edge 1 2
-edge 2 3
-edge 3 4
-edge 4 5
-edge 5 6
-edge 6 7
-edge 7 0
 edge 0 8
 edge 0 9
 edge 1 9

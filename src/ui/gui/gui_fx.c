@@ -459,10 +459,8 @@ void fx_update(float dt)
     }
 }
 
-void fx_draw_board(void)
+void fx_draw_board_under(void)
 {
-    Rectangle clip = rect_inset(g.map, FS(2.0f));
-    BeginScissorMode((int)ceilf(clip.x), (int)ceilf(clip.y), (int)floorf(clip.width), (int)floorf(clip.height));
     for (int i = 0; i < NRING; i++) {
         RingFx *rf = &ring[i];
         if (rf->life <= 0 || rf->region < 0 || rf->region >= g.s.map.n || !cell_in_front(rf->region))
@@ -486,6 +484,13 @@ void fx_draw_board(void)
     }
     if (!gf)
         EndBlendMode();
+}
+
+void fx_draw_board(void)
+{
+    Rectangle clip = rect_inset(g.map, FS(2.0f));
+    BeginScissorMode((int)ceilf(clip.x), (int)ceilf(clip.y), (int)floorf(clip.width), (int)floorf(clip.height));
+    bool gf = theme_is_gufeng();
     for (int i = 0; i < NFLOAT; i++) {
         Floater *f = &flt[i];
         if (f->life <= 0 || f->region < 0 || f->region >= g.s.map.n || !cell_in_front(f->region))
@@ -510,8 +515,10 @@ void fx_draw_board(void)
             DrawRectangleRounded(box, 0.5f, 8, Fade(C_INK, 0.90f * a));
             DrawRectangleRoundedLinesEx(box, 0.5f, 8, FS(1.6f), Fade(f->border, a));
         }
-        Color sh = gf ? Fade(C_BG2, a * 0.88f) : Fade(BLACK, a * 0.75f);
-        text(f->s, p.x - m.x / 2 + FS(1.2f), p.y - m.y / 2 + FS(1.2f), size, sh);
+        if (!f->pill) {
+            Color sh = gf ? Fade(C_BG2, a * 0.88f) : Fade(BLACK, a * 0.75f);
+            text(f->s, p.x - m.x / 2 + FS(1.2f), p.y - m.y / 2 + FS(1.2f), size, sh);
+        }
         text(f->s, p.x - m.x / 2, p.y - m.y / 2, size, Fade(f->c, a));
     }
     EndScissorMode();

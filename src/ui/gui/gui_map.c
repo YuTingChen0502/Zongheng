@@ -38,16 +38,29 @@ static int rt_w = 0, rt_h = 0;
  * and dynamic contiguous Voronoi territory overlay (512x512). */
 #define GROUND_TEX_SZ 1024
 #define TERR_TEX_SZ   512
+#define FOG_TEX_SZ    256
 
 static Texture2D ground_tex[2];
 static Texture2D terr_tex;
-static Texture2D fog_cloud_tex;
+static Texture2D fog_mask_tex;
+static Shader fog_shader;
+static int fog_loc_time = -1;
+static int fog_loc_step = -1;
+static int fog_loc_gufeng = -1;
+static bool fog_shader_tried = false;
 static float *terr_warp_x = NULL;
 static float *terr_warp_z = NULL;
 static float *terr_grain = NULL;
 static Color *terr_pixels = NULL;
 static uint64_t terr_cache_sig = 0;
 static bool terr_cache_valid = false;
+static float *fog_warp_x = NULL;
+static float *fog_warp_z = NULL;
+static float *fog_wisp = NULL;
+static Color *fog_pixels = NULL;
+static uint64_t fog_cache_sig = 0;
+static bool fog_cache_valid = false;
+static bool fog_has_hidden = false;
 
 static float cam_target_y(float dist)
 {
@@ -306,10 +319,15 @@ void map_free(void)
         UnloadTexture(terr_tex);
         terr_tex.id = 0;
     }
-    if (fog_cloud_tex.id != 0) {
-        UnloadTexture(fog_cloud_tex);
-        fog_cloud_tex.id = 0;
+    if (fog_mask_tex.id != 0) {
+        UnloadTexture(fog_mask_tex);
+        fog_mask_tex.id = 0;
     }
+    if (fog_shader.id != 0) {
+        UnloadShader(fog_shader);
+        fog_shader.id = 0;
+    }
+    fog_shader_tried = false;
     free(terr_warp_x);
     free(terr_warp_z);
     free(terr_grain);
@@ -319,6 +337,16 @@ void map_free(void)
     terr_grain = NULL;
     terr_pixels = NULL;
     terr_cache_valid = false;
+    free(fog_warp_x);
+    free(fog_warp_z);
+    free(fog_wisp);
+    free(fog_pixels);
+    fog_warp_x = NULL;
+    fog_warp_z = NULL;
+    fog_wisp = NULL;
+    fog_pixels = NULL;
+    fog_cache_valid = false;
+    fog_has_hidden = false;
 }
 
 /* ---------- 3D coordinates & 2D projection ---------- */
@@ -2753,138 +2781,386 @@ static void group_marches(void)
     }
 }
 
-static void ensure_fog_tex(void)
+static void ensure_fog_shader(void)
 {
-    if (fog_cloud_tex.id != 0)
+    if (fog_shader_tried)
         return;
-    const int S = 256;
-    Color *pix = malloc((size_t)S * (size_t)S * sizeof *pix);
-    if (!pix)
+    fog_shader_tried = true;
+
+    static const char *vs =
+        "#version 330\n"
+        "in vec3 vertexPosition;\n"
+        "in vec2 vertexTexCoord;\n"
+        "in vec4 vertexColor;\n"
+        "uniform mat4 mvp;\n"
+        "out vec3 vWorldPos;\n"
+        "void main() {\n"
+        "    vWorldPos = vertexPosition;\n"
+        "    gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
+        "}\n";
+
+    static const char *fs =
+        "#version 330\n"
+        "in vec3 vWorldPos;\n"
+        "uniform sampler2D texture0;\n"
+        "uniform float uTime;\n"
+        "uniform float uStepLen;\n"
+        "uniform float uGufeng;\n"
+        "out vec4 finalColor;\n"
+        "float hash3(vec3 p) {\n"
+        "    p = fract(p * 0.3183099 + 0.1);\n"
+        "    p *= 17.0;\n"
+        "    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));\n"
+        "}\n"
+        "float vnoise3(vec3 x) {\n"
+        "    vec3 i = floor(x);\n"
+        "    vec3 f = fract(x);\n"
+        "    f = f * f * (3.0 - 2.0 * f);\n"
+        "    float n000 = hash3(i + vec3(0.0, 0.0, 0.0));\n"
+        "    float n100 = hash3(i + vec3(1.0, 0.0, 0.0));\n"
+        "    float n010 = hash3(i + vec3(0.0, 1.0, 0.0));\n"
+        "    float n110 = hash3(i + vec3(1.0, 1.0, 0.0));\n"
+        "    float n001 = hash3(i + vec3(0.0, 0.0, 1.0));\n"
+        "    float n101 = hash3(i + vec3(1.0, 0.0, 1.0));\n"
+        "    float n011 = hash3(i + vec3(0.0, 1.0, 1.0));\n"
+        "    float n111 = hash3(i + vec3(1.0, 1.0, 1.0));\n"
+        "    float nx00 = mix(n000, n100, f.x);\n"
+        "    float nx10 = mix(n010, n110, f.x);\n"
+        "    float nx01 = mix(n001, n101, f.x);\n"
+        "    float nx11 = mix(n011, n111, f.x);\n"
+        "    return mix(mix(nx00, nx10, f.y), mix(nx01, nx11, f.y), f.z);\n"
+        "}\n"
+        "float vfbm3(vec3 p) {\n"
+        "    float v = 0.0;\n"
+        "    float a = 0.54;\n"
+        "    v += a * vnoise3(p); p = p * 2.04 + vec3(13.1, 7.7, 19.3); a *= 0.50;\n"
+        "    v += a * vnoise3(p); p = p * 2.03 + vec3(5.3, 17.1, 11.7); a *= 0.50;\n"
+        "    v += a * vnoise3(p);\n"
+        "    return v;\n"
+        "}\n"
+        "void main() {\n"
+        "    vec3 p = vWorldPos;\n"
+        "    if (p.x < -5.0 || p.x > 5.0 || p.z < -5.0 || p.z > 5.0 || p.y < 0.0 || p.y > 1.82)\n"
+        "        discard;\n"
+        "    vec2 uv = p.xz * 0.1 + 0.5;\n"
+        "    float mask = texture(texture0, uv).a;\n"
+        "    if (mask < 0.01)\n"
+        "        discard;\n"
+        "    vec3 drift = vec3(uTime * 0.085, -uTime * 0.014, uTime * 0.052);\n"
+        "    float b1 = vfbm3(p * vec3(0.52, 0.88, 0.52) + drift);\n"
+        "    float b2 = vfbm3(p * vec3(1.22, 1.55, 1.22) - drift * 1.35 + vec3(b1 * 0.82));\n"
+        "    float n3 = b1 * 0.65 + b2 * 0.35;\n"
+        "    float domeH = (0.58 + 1.18 * b1) * (0.34 + 0.66 * mask);\n"
+        "    float topFade = 1.0 - smoothstep(domeH * 0.32, domeH, p.y);\n"
+        "    if (topFade < 0.005)\n"
+        "        discard;\n"
+        "    float hRatio = clamp(p.y / max(domeH, 0.12), 0.0, 1.0);\n"
+        "    float dens = topFade * mask * smoothstep(0.18, 0.72, n3 + (1.0 - hRatio) * 0.42);\n"
+        "    if (dens < 0.004)\n"
+        "        discard;\n"
+        "    float nUp = vfbm3((p + vec3(0.14, 0.28, 0.10)) * vec3(0.52, 0.88, 0.52) + drift);\n"
+        "    float lit = clamp(0.18 + hRatio * 0.62 + (n3 - nUp) * 0.85, 0.0, 1.0);\n"
+        "    vec3 col;\n"
+        "    if (uGufeng > 0.5) {\n"
+        "        vec3 cShad = vec3(0.58, 0.65, 0.64);\n"
+        "        vec3 cMid  = vec3(0.84, 0.86, 0.83);\n"
+        "        vec3 cHi   = vec3(0.98, 0.97, 0.93);\n"
+        "        col = lit < 0.5 ? mix(cShad, cMid, lit * 2.0) : mix(cMid, cHi, (lit - 0.5) * 2.0);\n"
+        "    } else {\n"
+        "        vec3 cShad = vec3(0.05, 0.07, 0.10);\n"
+        "        vec3 cMid  = vec3(0.14, 0.18, 0.24);\n"
+        "        vec3 cHi   = vec3(0.30, 0.36, 0.44);\n"
+        "        col = lit < 0.5 ? mix(cShad, cMid, lit * 2.0) : mix(cMid, cHi, (lit - 0.5) * 2.0);\n"
+        "    }\n"
+        "    float sigma = uGufeng > 0.5 ? 2.30 : 2.50;\n"
+        "    float alpha = 1.0 - exp(-dens * sigma * uStepLen);\n"
+        "    finalColor = vec4(col, alpha);\n"
+        "}\n";
+
+    fog_shader = LoadShaderFromMemory(vs, fs);
+    if (fog_shader.id != 0) {
+        fog_loc_time = GetShaderLocation(fog_shader, "uTime");
+        fog_loc_step = GetShaderLocation(fog_shader, "uStepLen");
+        fog_loc_gufeng = GetShaderLocation(fog_shader, "uGufeng");
+    }
+}
+
+static void ensure_fog_tables(void)
+{
+    if (fog_warp_x && fog_warp_z && fog_wisp && fog_pixels)
         return;
+    const int S = FOG_TEX_SZ;
+    size_t n = (size_t)S * (size_t)S;
+    fog_warp_x = malloc(n * sizeof *fog_warp_x);
+    fog_warp_z = malloc(n * sizeof *fog_warp_z);
+    fog_wisp = malloc(n * sizeof *fog_wisp);
+    fog_pixels = calloc(n, sizeof *fog_pixels);
+    if (!fog_warp_x || !fog_warp_z || !fog_wisp || !fog_pixels)
+        return;
+
     for (int py = 0; py < S; py++) {
-        float v = ((float)py + 0.5f) / (float)S * 2.0f - 1.0f;
+        float wz = (((float)py + 0.5f) / (float)S - 0.5f) * 10.0f;
         for (int px = 0; px < S; px++) {
-            float u = ((float)px + 0.5f) / (float)S * 2.0f - 1.0f;
-            float d = sqrtf(u * u + v * v);
-            float radial = fmaxf(0.0f, 1.0f - d * d);
-            radial = radial * radial * (3.0f - 2.0f * radial);
-
-            /* Domain-warped FBM for swirling Chinese ink-wash cloud wisps */
-            float wx = map_fbm(u * 2.1f + 1.3f, v * 2.1f + 0.7f, 3, 9101u) - 0.5f;
-            float wy = map_fbm(u * 2.1f + 4.1f, v * 2.1f + 2.9f, 3, 9202u) - 0.5f;
-            float f = map_fbm(u * 3.0f + wx * 1.45f, v * 3.0f + wy * 1.45f, 4, 9303u);
-            float fine = map_fbm(u * 6.5f - wy * 0.9f, v * 6.5f + wx * 0.9f, 3, 9409u);
-
-            float density = (f - 0.12f) * 2.35f + radial * 0.65f + (fine - 0.5f) * 0.25f;
-            float cloud = radial * fmaxf(0.0f, fminf(1.0f, density));
-            /* top-lit ink-wash cloud shading: bright crest, cool shadowed underside */
-            float shade = fminf(1.0f, fmaxf(0.0f, f * 0.9f + (0.5f - v * 0.35f) * 0.45f));
-            float lum = 164.0f + 91.0f * shade;
-            unsigned char li = (unsigned char)lum;
-            unsigned char al = (unsigned char)(fmaxf(0.0f, fminf(1.0f, cloud)) * 255.0f);
-            pix[py * S + px] = (Color){li, li, li, al};
+            float wx = (((float)px + 0.5f) / (float)S - 0.5f) * 10.0f;
+            size_t o = (size_t)py * (size_t)S + (size_t)px;
+            float dwx = map_fbm(wx * 0.42f + 1.9f, wz * 0.42f - 2.7f, 3, 7103u) - 0.5f;
+            float dwz = map_fbm(wx * 0.42f - 4.3f, wz * 0.42f + 3.1f, 3, 7211u) - 0.5f;
+            fog_warp_x[o] = dwx * 0.72f;
+            fog_warp_z[o] = dwz * 0.72f;
+            float b = map_fbm(wx * 0.65f + dwx * 1.15f, wz * 0.65f + dwz * 1.15f, 3, 7309u);
+            fog_wisp[o] = (b - 0.5f) * 1.15f;
         }
     }
-    Image img = {
-        .data = pix,
-        .width = S,
-        .height = S,
-        .mipmaps = 1,
-        .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
-    };
-    fog_cloud_tex = LoadTextureFromImage(img);
-    if (fog_cloud_tex.id != 0) {
-        SetTextureFilter(fog_cloud_tex, TEXTURE_FILTER_BILINEAR);
-        SetTextureWrap(fog_cloud_tex, TEXTURE_WRAP_CLAMP);
-    }
-    free(pix);
 }
 
-static void draw_fog_quad_3d(Vector3 c, float radius, float ang_rad, Color tint)
+static uint64_t compute_fog_sig(void)
 {
-    float cs = cosf(ang_rad) * radius;
-    float sn = sinf(ang_rad) * radius;
-    rlSetTexture(fog_cloud_tex.id);
-    rlBegin(RL_QUADS);
-    rlColor4ub(tint.r, tint.g, tint.b, tint.a);
-    rlNormal3f(0.0f, 1.0f, 0.0f);
-    rlTexCoord2f(0.0f, 0.0f);
-    rlVertex3f(c.x - cs + sn, c.y, c.z - sn - cs);
-    rlTexCoord2f(0.0f, 1.0f);
-    rlVertex3f(c.x - cs - sn, c.y, c.z - sn + cs);
-    rlTexCoord2f(1.0f, 1.0f);
-    rlVertex3f(c.x + cs - sn, c.y, c.z + sn + cs);
-    rlTexCoord2f(1.0f, 0.0f);
-    rlVertex3f(c.x + cs + sn, c.y, c.z + sn - cs);
-    rlEnd();
-    rlSetTexture(0);
+    const Map *m = &g.s.map;
+    uint64_t h = 1469598103934665603ULL;
+    h ^= (uint64_t)m->n;
+    h *= 1099511628211ULL;
+    for (int r = 0; r < m->n; r++) {
+        uint64_t vis = (uint64_t)(region_visible(r) ? 1 : 0);
+        uint64_t hq = (uint64_t)(m->type[r] == REGION_HQ ? 1 : 0);
+        uint64_t qx = (uint64_t)(int)floorf(m->x[r] * 1000.0f + 0.5f);
+        uint64_t qy = (uint64_t)(int)floorf(m->y[r] * 1000.0f + 0.5f);
+        h ^= (vis << 20) ^ (hq << 18) ^ (qx << 9) ^ qy;
+        h *= 1099511628211ULL;
+    }
+    return h;
 }
 
+static void update_fog_mask_tex(void)
+{
+    const Map *m = &g.s.map;
+    if (m->n <= 0) {
+        fog_has_hidden = false;
+        return;
+    }
+    ensure_fog_tables();
+    if (!fog_warp_x || !fog_warp_z || !fog_wisp || !fog_pixels)
+        return;
+
+    uint64_t sig = compute_fog_sig();
+    if (fog_cache_valid && sig == fog_cache_sig && (!fog_has_hidden || fog_mask_tex.id != 0))
+        return;
+
+    float cx[MAX_R], cz[MAX_R];
+    bool vis[MAX_R];
+    bool any_vis = false, any_hid = false;
+    for (int r = 0; r < m->n; r++) {
+        Vector3 p = castle_pos_3d(r, 0.0f);
+        cx[r] = p.x;
+        cz[r] = p.z;
+        vis[r] = region_visible(r);
+        if (vis[r])
+            any_vis = true;
+        else
+            any_hid = true;
+    }
+
+    fog_has_hidden = any_hid;
+    if (!any_hid) {
+        fog_cache_sig = sig;
+        fog_cache_valid = true;
+        return;
+    }
+
+    const int S = FOG_TEX_SZ;
+    float b_rad = base_rad_3d();
+
+    for (int py = 0; py < S; py++) {
+        float wz = (((float)py + 0.5f) / (float)S - 0.5f) * 10.0f;
+        float az = fabsf(wz);
+        for (int px = 0; px < S; px++) {
+            float wx = (((float)px + 0.5f) / (float)S - 0.5f) * 10.0f;
+            size_t o = (size_t)py * (size_t)S + (size_t)px;
+
+            float frame_fade = 1.0f - smoothstepf(4.62f, 4.92f, fmaxf(fabsf(wx), az));
+            if (frame_fade <= 0.001f) {
+                fog_pixels[o] = (Color){255, 255, 255, 0};
+                continue;
+            }
+
+            float qx = wx + fog_warp_x[o];
+            float qz = wz + fog_warp_z[o];
+            float d_vis2 = 1e9f, d_vis_raw2 = 1e9f, d_inv2 = 1e9f;
+            for (int r = 0; r < m->n; r++) {
+                float dx = qx - cx[r], dz = qz - cz[r];
+                float d2 = dx * dx + dz * dz;
+                if (vis[r]) {
+                    if (d2 < d_vis2)
+                        d_vis2 = d2;
+                    float rdx = wx - cx[r], rdz = wz - cz[r];
+                    float rd2 = rdx * rdx + rdz * rdz;
+                    if (rd2 < d_vis_raw2)
+                        d_vis_raw2 = rd2;
+                } else {
+                    if (d2 < d_inv2)
+                        d_inv2 = d2;
+                }
+            }
+
+            float m_fog = 1.0f;
+            if (any_vis) {
+                float diff = sqrtf(d_vis2) - sqrtf(d_inv2);
+                m_fog = smoothstepf(-0.42f, 0.58f, diff + fog_wisp[o] * 0.55f);
+                /* Keep visible castles and their immediate perimeter crisp and clear */
+                float clear_pocket = smoothstepf(b_rad * 1.10f, b_rad * 1.85f, sqrtf(d_vis_raw2));
+                m_fog *= clear_pocket;
+            }
+
+            float alpha = m_fog * frame_fade;
+            fog_pixels[o] = (Color){
+                255,
+                255,
+                255,
+                (unsigned char)fmaxf(0.0f, fminf(255.0f, alpha * 255.0f)),
+            };
+        }
+    }
+
+    if (fog_mask_tex.id == 0) {
+        Image img = {
+            .data = fog_pixels,
+            .width = S,
+            .height = S,
+            .mipmaps = 1,
+            .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+        };
+        fog_mask_tex = LoadTextureFromImage(img);
+        if (fog_mask_tex.id != 0) {
+            SetTextureFilter(fog_mask_tex, TEXTURE_FILTER_BILINEAR);
+            SetTextureWrap(fog_mask_tex, TEXTURE_WRAP_CLAMP);
+        }
+    } else {
+        UpdateTexture(fog_mask_tex, fog_pixels);
+    }
+
+    fog_cache_sig = sig;
+    fog_cache_valid = true;
+}
+
+/* True 3D volumetric fog rendered via back-to-front view-aligned slices through the
+ * board volume [-5,5] x [0,1.82] x [-5,5]. Hardware depth testing clips slices cleanly
+ * around castles, while the 3D FBM fragment shader evaluates true volumetric cloud domes
+ * and top-lit shading from every camera angle (top-down to eye-level side views). */
 static void draw_fog_3d(Camera3D cam)
 {
-    if (fog_cloud_tex.id == 0)
+    if (!fog_has_hidden || fog_mask_tex.id == 0 || fog_shader.id == 0)
         return;
-    const Map *m = &g.s.map;
-    bool gf = theme_is_gufeng();
-    /* Ink-wash contrast: cool celadon-slate shadow mist + bright xuan-paper cloud crests */
-    Color shadow_c = gf ? (Color){142, 154, 148, 255} : (Color){14, 18, 24, 255};
-    Color cool_c = gf ? (Color){184, 192, 184, 255} : (Color){28, 34, 44, 255};
-    Color warm_c = gf ? (Color){248, 244, 234, 255} : (Color){52, 60, 72, 255};
-    Rectangle src = {0.0f, 0.0f, (float)fog_cloud_tex.width, (float)fog_cloud_tex.height};
-    Vector3 up = {0.0f, 1.0f, 0.0f};
 
-    rlDisableDepthMask();
-    for (int r = 0; r < m->n; r++) {
-        if (region_visible(r))
-            continue;
-        Vector3 c = castle_pos_3d(r, 0.0f);
-        float rad = castle_rad_3d(r);
-        bool is_hq = m->type[r] == REGION_HQ;
-        float sc = is_hq ? 1.18f : 1.0f;
-        float t = (float)g.now * 0.25f + (float)r * 1.91f;
+    Vector3 fwd = {cam.target.x - cam.position.x, cam.target.y - cam.position.y, cam.target.z - cam.position.z};
+    float flen = sqrtf(fwd.x * fwd.x + fwd.y * fwd.y + fwd.z * fwd.z);
+    if (flen < 1e-4f)
+        return;
+    fwd.x /= flen;
+    fwd.y /= flen;
+    fwd.z /= flen;
 
-        /* 1. dark ink-wash base shadow + counter-rotating ground cloud sea layers */
-        draw_fog_quad_3d((Vector3){c.x, 0.024f, c.z}, rad * sc * 1.88f, t * 0.22f,
-                         Fade(shadow_c, gf ? 0.78f : 0.85f));
-        draw_fog_quad_3d((Vector3){c.x, 0.044f, c.z}, rad * sc * 1.56f, -t * 0.28f + 1.2f,
-                         Fade(cool_c, gf ? 0.72f : 0.76f));
+    Vector3 right = {-fwd.z, 0.0f, fwd.x};
+    float rlen = sqrtf(right.x * right.x + right.z * right.z);
+    if (rlen < 1e-4f) {
+        right = (Vector3){cosf(cam_yaw), 0.0f, -sinf(cam_yaw)};
+    } else {
+        right.x /= rlen;
+        right.z /= rlen;
+    }
+    Vector3 cup = {
+        right.y * fwd.z - right.z * fwd.y,
+        right.z * fwd.x - right.x * fwd.z,
+        right.x * fwd.y - right.y * fwd.x,
+    };
 
-        /* 2. 12 dense low-altitude billboard clouds hugging the walls & moat */
-        for (int i = 0; i < 12; i++) {
-            float ang = (float)i * 0.5236f + t * 0.24f + sinf(t * 0.6f + (float)i) * 0.20f;
-            float orbit = rad * sc * (0.34f + 0.44f * sinf((float)i * 1.7f + t * 0.4f));
-            Vector3 pos = {
-                c.x + cosf(ang) * orbit,
-                (0.14f + 0.070f * (float)(i % 3)) * sc + sinf(t * 0.8f + (float)i * 1.3f) * 0.015f,
-                c.z + sinf(ang) * orbit,
-            };
-            float bw = rad * sc * (1.28f + 0.30f * (float)(i % 3));
-            float bh = bw * 0.64f;
-            float rot = (float)i * 37.0f + sinf(t * 0.45f + (float)i) * 18.0f;
-            Color tint = (i % 3 == 0) ? Fade(shadow_c, gf ? 0.76f : 0.82f)
-                       : (i % 3 == 1) ? Fade(cool_c, gf ? 0.80f : 0.84f)
-                                      : Fade(warm_c, gf ? 0.84f : 0.76f);
-            DrawBillboardPro(cam, fog_cloud_tex, src, pos, up, (Vector2){bw, bh},
-                             (Vector2){bw * 0.5f, bh * 0.5f}, rot, tint);
-        }
-
-        /* 3. 7 mid/upper cloud veils shrouding the tower and upper eaves */
-        for (int i = 0; i < 7; i++) {
-            float ang = (float)i * 0.8976f - t * 0.20f + (float)r * 0.7f;
-            float orbit = rad * sc * (0.18f + 0.32f * cosf(t * 0.5f + (float)i * 1.5f));
-            Vector3 pos = {
-                c.x + cosf(ang) * orbit,
-                (is_hq ? 0.56f : 0.42f) + 0.10f * (float)(i % 3) + sinf(t * 0.6f + (float)i) * 0.02f,
-                c.z + sinf(ang) * orbit,
-            };
-            float bw = rad * sc * (1.18f + 0.24f * (float)(i % 2));
-            float bh = bw * 0.52f;
-            float rot = -(float)i * 29.0f + cosf(t * 0.35f + (float)i) * 15.0f;
-            Color tint = (i % 2 == 0) ? Fade(warm_c, gf ? 0.68f : 0.72f) : Fade(cool_c, gf ? 0.62f : 0.68f);
-            DrawBillboardPro(cam, fog_cloud_tex, src, pos, up, (Vector2){bw, bh},
-                             (Vector2){bw * 0.5f, bh * 0.5f}, rot, tint);
+    /* Project the 8 corners of the 3D fog volume onto the camera basis */
+    float d_min = 1e9f, d_max = -1e9f;
+    float rx_min = 1e9f, rx_max = -1e9f;
+    float ry_min = 1e9f, ry_max = -1e9f;
+    const float bx[2] = {-5.0f, 5.0f};
+    const float by[2] = {0.0f, 1.82f};
+    const float bz[2] = {-5.0f, 5.0f};
+    for (int ix = 0; ix < 2; ix++) {
+        for (int iy = 0; iy < 2; iy++) {
+            for (int iz = 0; iz < 2; iz++) {
+                float dx = bx[ix] - cam.position.x;
+                float dy = by[iy] - cam.position.y;
+                float dz = bz[iz] - cam.position.z;
+                float d = dx * fwd.x + dy * fwd.y + dz * fwd.z;
+                float rx = dx * right.x + dy * right.y + dz * right.z;
+                float ry = dx * cup.x + dy * cup.y + dz * cup.z;
+                if (d < d_min)
+                    d_min = d;
+                if (d > d_max)
+                    d_max = d;
+                if (rx < rx_min)
+                    rx_min = rx;
+                if (rx > rx_max)
+                    rx_max = rx;
+                if (ry < ry_min)
+                    ry_min = ry;
+                if (ry > ry_max)
+                    ry_max = ry;
+            }
         }
     }
+
+    if (d_min < 0.25f)
+        d_min = 0.25f;
+    if (d_max <= d_min + 0.01f)
+        return;
+
+    const int N_SLICES = 56;
+    float step_len = (d_max - d_min) / (float)N_SLICES;
+    float now = (float)g.now;
+    float gf_f = theme_is_gufeng() ? 1.0f : 0.0f;
+
+    /* Flush opaque geometry before disabling depth writes so volumetric slices blend cleanly */
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();
+    rlDisableBackfaceCulling();
+
+    BeginShaderMode(fog_shader);
+    if (fog_loc_time >= 0)
+        SetShaderValue(fog_shader, fog_loc_time, &now, SHADER_UNIFORM_FLOAT);
+    if (fog_loc_step >= 0)
+        SetShaderValue(fog_shader, fog_loc_step, &step_len, SHADER_UNIFORM_FLOAT);
+    if (fog_loc_gufeng >= 0)
+        SetShaderValue(fog_shader, fog_loc_gufeng, &gf_f, SHADER_UNIFORM_FLOAT);
+
+    rlCheckRenderBatchLimit(N_SLICES * 4);
+    rlSetTexture(fog_mask_tex.id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(255, 255, 255, 255);
+    for (int s = N_SLICES - 1; s >= 0; s--) {
+        float d = d_min + ((float)s + 0.5f) * step_len;
+        float cx0 = cam.position.x + fwd.x * d;
+        float cy0 = cam.position.y + fwd.y * d;
+        float cz0 = cam.position.z + fwd.z * d;
+
+        Vector3 v0 = {cx0 + right.x * rx_min + cup.x * ry_min, cy0 + right.y * rx_min + cup.y * ry_min,
+                      cz0 + right.z * rx_min + cup.z * ry_min};
+        Vector3 v1 = {cx0 + right.x * rx_min + cup.x * ry_max, cy0 + right.y * rx_min + cup.y * ry_max,
+                      cz0 + right.z * rx_min + cup.z * ry_max};
+        Vector3 v2 = {cx0 + right.x * rx_max + cup.x * ry_max, cy0 + right.y * rx_max + cup.y * ry_max,
+                      cz0 + right.z * rx_max + cup.z * ry_max};
+        Vector3 v3 = {cx0 + right.x * rx_max + cup.x * ry_min, cy0 + right.y * rx_max + cup.y * ry_min,
+                      cz0 + right.z * rx_max + cup.z * ry_min};
+
+        rlTexCoord2f(0.0f, 0.0f);
+        rlVertex3f(v0.x, v0.y, v0.z);
+        rlTexCoord2f(0.0f, 1.0f);
+        rlVertex3f(v1.x, v1.y, v1.z);
+        rlTexCoord2f(1.0f, 1.0f);
+        rlVertex3f(v2.x, v2.y, v2.z);
+        rlTexCoord2f(1.0f, 0.0f);
+        rlVertex3f(v3.x, v3.y, v3.z);
+    }
+    rlEnd();
+    rlSetTexture(0);
+    EndShaderMode();
+
+    rlDrawRenderBatchActive();
+    rlEnableBackfaceCulling();
     rlEnableDepthMask();
 }
 
@@ -2976,8 +3252,9 @@ void map_prepare_3d(void)
 
     /* Build/update procedural textures before entering the offscreen 3D render pass */
     ensure_ground_tex(theme_is_gufeng());
-    ensure_fog_tex();
+    ensure_fog_shader();
     update_territory_tex();
+    update_fog_mask_tex();
 
     BeginTextureMode(map_rt);
     ClearBackground(theme_is_gufeng() ? C_BG : (Color){14, 11, 9, 255});
@@ -3072,20 +3349,72 @@ static void arrow_2d(Vector2 a, Vector2 b, float thick, Color c)
     DrawTriangle(tip, l, rgt, c);
 }
 
+static Color mul_alpha(Color c, float a)
+{
+    if (a >= 0.999f)
+        return c;
+    if (a <= 0.0f)
+        a = 0.0f;
+    c.a = (unsigned char)lroundf((float)c.a * a);
+    return c;
+}
+
+/* True if the camera-to-point ray hits a nearer castle's 3D volume (used to fade occluded 2D HUD at low angles). */
+static bool point_occluded_by_castle(Vector3 pt, int skip_r)
+{
+    const Map *m = &g.s.map;
+    Camera3D cam = make_camera();
+    Vector3 o = cam.position;
+    Vector3 d = {pt.x - o.x, pt.y - o.y, pt.z - o.z};
+    float a = d.x * d.x + d.z * d.z;
+    for (int c = 0; c < m->n; c++) {
+        if (c == skip_r)
+            continue;
+        bool hq = m->type[c] == REGION_HQ;
+        Vector3 cc = castle_pos_3d(c, 0.0f);
+        float R = castle_rad_3d(c) * (hq ? 0.92f : 0.82f);
+        float H = hq ? 1.48f : 0.90f;
+        float ox = o.x - cc.x, oz = o.z - cc.z;
+        if (a < 1e-6f) {
+            if (ox * ox + oz * oz < R * R && pt.y < H && o.y > H)
+                return true;
+            continue;
+        }
+        float b = ox * d.x + oz * d.z;
+        float cv = ox * ox + oz * oz - R * R;
+        float disc = b * b - a * cv;
+        if (disc <= 0.0f)
+            continue;
+        float sq = sqrtf(disc);
+        float lo = fmaxf(0.04f, (-b - sq) / a);
+        float hi = fminf(0.95f, (-b + sq) / a);
+        if (lo >= hi)
+            continue;
+        float ya = o.y + lo * d.y;
+        float yb = o.y + hi * d.y;
+        if (fminf(ya, yb) <= H && fmaxf(ya, yb) >= 0.0f)
+            return true;
+    }
+    return false;
+}
+
 static void draw_castle_hud(int r, Rectangle clip)
 {
     const Map *m = &g.s.map;
     const Region *gr = &g.s.world.region[r];
     bool vis = region_visible(r);
     bool is_hq = m->type[r] == REGION_HQ;
+    bool focus = r == g.hover || r == g.cur || r == g.src || (g.dragging && r == g.drag_src);
     float rad3 = castle_rad_3d(r);
     float pr = projected_rad(r);
     Color owner_c = gr->owner >= 0 ? player_color(gr->owner) : C_NEUTRAL;
 
     /* 1. unit count capsule floating above castle roof */
     float top_y = is_hq ? 1.66f : 1.06f;
+    Vector3 top3 = castle_pos_3d(r, top_y);
     Vector2 top;
-    if (project_3d_vis(castle_pos_3d(r, top_y), &top, NULL)) {
+    if (project_3d_vis(top3, &top, NULL)) {
+        float ta = (!focus && point_occluded_by_castle(top3, r)) ? 0.24f : 1.0f;
         float fsz = fmaxf(FS(15), fminf(FS(24), pr * 0.65f));
         float badge_r = fsz * 0.68f;
 
@@ -3110,22 +3439,22 @@ static void draw_castle_hud(int r, Rectangle clip)
             Rectangle cap = {top.x - bw * 0.5f, top.y - bh * 0.5f, bw, bh};
             if (CheckCollisionRecs(cap, clip)) {
                 float cround = theme_is_gufeng() ? 0.20f : 0.5f;
-                DrawRectangleRounded(cap, cround, 8, C_INK);
-                DrawRectangleRoundedLinesEx(cap, cround, 8, FS(1.6f), owner_c);
+                DrawRectangleRounded(cap, cround, 8, mul_alpha(C_INK, ta));
+                DrawRectangleRoundedLinesEx(cap, cround, 8, FS(1.6f), mul_alpha(owner_c, ta));
                 Color num_col = total_vis > 0 ? C_TEXT : C_DIM;
                 if (gr->neutral_units > 0 && total_vis == gr->neutral_units)
                     num_col = theme_is_gufeng() ? (Color){92, 82, 68, 255} : (Color){222, 210, 188, 255};
-                text_center(num, cap, fsz, num_col);
+                text_center(num, cap, fsz, mul_alpha(num_col, ta));
             }
             if (allied_count >= 2) {
                 float afsz = fmaxf(FS(13), fsz * 0.56f);
                 float aw = text_size(ally_tag, afsz).x + FS(10);
                 Rectangle acap = {top.x - aw * 0.5f, cap.y + cap.height + FS(2), aw, afsz + FS(4)};
                 if (CheckCollisionRecs(acap, clip)) {
-                    DrawRectangleRounded(acap, theme_is_gufeng() ? 0.15f : 0.4f, 6, C_INK);
+                    DrawRectangleRounded(acap, theme_is_gufeng() ? 0.15f : 0.4f, 6, mul_alpha(C_INK, ta));
                     if (theme_is_gufeng())
-                        DrawRectangleRoundedLinesEx(acap, 0.15f, 6, 1.0f, Fade(C_BRONZE, 0.6f));
-                    text_center(ally_tag, acap, afsz, C_GOLD);
+                        DrawRectangleRoundedLinesEx(acap, 0.15f, 6, 1.0f, mul_alpha(Fade(C_BRONZE, 0.6f), ta));
+                    text_center(ally_tag, acap, afsz, mul_alpha(C_GOLD, ta));
                 }
             }
         } else {
@@ -3139,9 +3468,10 @@ static void draw_castle_hud(int r, Rectangle clip)
             Rectangle cap = {top.x - bw * 0.5f, top.y - bh * 0.5f, bw, bh};
             if (CheckCollisionRecs(cap, clip)) {
                 float cround = theme_is_gufeng() ? 0.20f : 0.5f;
-                DrawRectangleRounded(cap, cround, 8, Fade(C_INK, 0.90f));
-                DrawRectangleRoundedLinesEx(cap, cround, 8, 1.0f, spot > 0 ? C_GOLD : Fade(C_EDGE, 0.7f));
-                text_center(num, cap, fsz * 0.92f, spot > 0 ? C_GOLD : Fade(C_DIM, 0.80f));
+                DrawRectangleRounded(cap, cround, 8, mul_alpha(Fade(C_INK, 0.90f), ta));
+                DrawRectangleRoundedLinesEx(cap, cround, 8, 1.0f,
+                                            mul_alpha(spot > 0 ? C_GOLD : Fade(C_EDGE, 0.7f), ta));
+                text_center(num, cap, fsz * 0.92f, mul_alpha(spot > 0 ? C_GOLD : Fade(C_DIM, 0.80f), ta));
             }
         }
     }
@@ -3154,6 +3484,7 @@ static void draw_castle_hud(int r, Rectangle clip)
     Vector2 front;
     if (!project_3d_vis(front3, &front, NULL))
         return;
+    float fa = (!focus && point_occluded_by_castle(front3, r)) ? 0.24f : 1.0f;
     char rn[8];
     gui_region_name(r, rn);
     float nfsz = fmaxf(FS(15), fminf(FS(17), pr * 0.42f));
@@ -3174,9 +3505,9 @@ static void draw_castle_hud(int r, Rectangle clip)
         ptx = is_hq ? C_DARK_TEXT : C_TEXT;
     }
     float pround = theme_is_gufeng() ? 0.14f : 0.35f;
-    DrawRectangleRounded(plaque, pround, 6, pbg);
-    DrawRectangleRoundedLinesEx(plaque, pround, 6, 1.0f, Fade(pbd, 0.85f));
-    text_center(rn, plaque, nfsz, ptx);
+    DrawRectangleRounded(plaque, pround, 6, mul_alpha(pbg, fa));
+    DrawRectangleRoundedLinesEx(plaque, pround, 6, 1.0f, mul_alpha(Fade(pbd, 0.85f), fa));
+    text_center(rn, plaque, nfsz, mul_alpha(ptx, fa));
 
     /* 3. opening protection (R2.10): seconds left under the name plaque */
     if (engine_hq_protected(&g.s.world, m, &g.s.params, r) != NO_PLAYER) {
@@ -3184,8 +3515,14 @@ static void draw_castle_hud(int r, Rectangle clip)
         char tag[32];
         snprintf(tag, sizeof tag, "保護 %d 秒", left);
         Vector2 ts = text_size(tag, nfsz);
-        text(tag, front.x - ts.x / 2 + FS(1), plaque.y + plaque.height + FS(2) + FS(1), nfsz, Fade(BLACK, 0.8f));
-        text(tag, front.x - ts.x / 2, plaque.y + plaque.height + FS(2), nfsz, C_CYAN);
+        float tw = ts.x + FS(10), th = ts.y + FS(3);
+        Rectangle pill = {front.x - tw * 0.5f, plaque.y + plaque.height + FS(3), tw, th};
+        if (CheckCollisionRecs(pill, clip)) {
+            float tround = theme_is_gufeng() ? 0.2f : 0.4f;
+            DrawRectangleRounded(pill, tround, 6, mul_alpha(Fade(C_INK, theme_is_gufeng() ? 0.88f : 0.80f), fa));
+            DrawRectangleRoundedLinesEx(pill, tround, 6, 1.0f, mul_alpha(Fade(C_CYAN, 0.45f), fa));
+            text_center(tag, pill, nfsz, mul_alpha(C_CYAN, fa));
+        }
     }
 }
 
@@ -3217,9 +3554,10 @@ static void draw_marches_hud(Rectangle clip)
         Rectangle mbox = {sp.x - brad - FS(2), sp.y - brad - FS(2), (brad + FS(2)) * 2.0f, (brad + FS(2)) * 2.0f};
         if (!CheckCollisionRecs(mbox, clip))
             continue;
-        DrawCircleV(sp, brad, C_INK);
-        DrawRing(sp, brad - FS(1.2f), brad + FS(1.5f), -90, -90 + 360 * (1 - p), 20, pc);
-        text_center(lab, (Rectangle){sp.x - brad, sp.y - brad, brad * 2, brad * 2}, FS(15), C_TEXT);
+        float ma = point_occluded_by_castle(pos, -1) ? 0.35f : 1.0f;
+        DrawCircleV(sp, brad, mul_alpha(C_INK, ma));
+        DrawRing(sp, brad - FS(1.2f), brad + FS(1.5f), -90, -90 + 360 * (1 - p), 20, mul_alpha(pc, ma));
+        text_center(lab, (Rectangle){sp.x - brad, sp.y - brad, brad * 2, brad * 2}, FS(15), mul_alpha(C_TEXT, ma));
 
         if (mouse_in(clip) && CheckCollisionPointCircle(GetMousePosition(), sp, brad * 1.3f) && ui_live()) {
             char tipbuf[160], fr[8], de[8];
@@ -3233,7 +3571,7 @@ static void draw_marches_hud(Rectangle clip)
                 snprintf(tipbuf, sizeof tipbuf,
                          "%c %s 的 %d 人離開 %s，約 %.1f 秒後抵達某個鄰城（目的地保密，監視卡可揭曉）",
                          pletter(mv->player), g.s.name[mv->player], grp_count[i], fr, secs);
-            tooltip(tipbuf);
+            tooltip_in(tipbuf, g.map);
             g.mouse_taken = true;
         }
     }
@@ -3259,6 +3597,9 @@ void map_draw(void)
     /* clip all 2D board HUD inside the ornate frame so close-up zoom never bleeds onto panels */
     Rectangle clip = rect_inset(g.map, FS(2.0f));
     BeginScissorMode((int)ceilf(clip.x), (int)ceilf(clip.y), (int)floorf(clip.width), (int)floorf(clip.height));
+
+    /* 1.5. board shockwave rings & burst particles underneath castle HUD badges */
+    fx_draw_board_under();
 
     /* 2. crisp 2D castle HUD badges & name plaques (back-to-front by camera depth) */
     int order[MAX_R];
@@ -3365,5 +3706,5 @@ void map_draw_hover_card(void)
     if (!vis)
         n += snprintf(buf + n, sizeof buf - (size_t)n, "\n（迷霧中：派兵靠近或用監視卡查看）");
     (void)n;
-    tooltip(buf);
+    tooltip_in(buf, g.map);
 }
