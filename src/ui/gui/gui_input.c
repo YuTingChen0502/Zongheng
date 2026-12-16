@@ -507,7 +507,7 @@ static void count_chooser(void)
     if (!cell_in_front(g.src))
         return;
     Rectangle c = cell_rect(g.src);
-    float w = FS(210), h = FS(34);
+    float w = FS(254), h = FS(44);
     Rectangle r = {c.x + c.width / 2 - w / 2, c.y + c.height + FS(4), w, h};
     if (r.y + h > g.map.y + g.map.height)
         r.y = c.y - h - FS(4);
@@ -521,9 +521,9 @@ static void count_chooser(void)
     DrawRectangleRoundedLinesEx(r, 0.4f, 8, 1, player_color(g.s.me));
     if (mouse_in(r) && ui_live())
         g.mouse_taken = true;
-    Rectangle minus = {r.x + FS(4), r.y + FS(4), FS(30), h - FS(8)};
-    Rectangle plus = {r.x + FS(118), r.y + FS(4), FS(30), h - FS(8)};
-    Rectangle all = {r.x + FS(152), r.y + FS(4), FS(54), h - FS(8)};
+    Rectangle minus = {r.x + FS(4), r.y + FS(4), FS(40), h - FS(8)};
+    Rectangle plus = {r.x + FS(140), r.y + FS(4), FS(40), h - FS(8)};
+    Rectangle all = {r.x + FS(184), r.y + FS(4), FS(66), h - FS(8)};
     if (button(minus, "−", n > 1, false))
         g.count = n - 1 > 0 ? n - 1 : 1;
     if (button(plus, "+", n < have, false))
@@ -532,7 +532,7 @@ static void count_chooser(void)
         g.count = 0;
     char lab[32];
     snprintf(lab, sizeof lab, "%d / %d", n, have);
-    text_center(lab, (Rectangle){minus.x + minus.width, r.y, plus.x - minus.x - minus.width, h}, FS(16), C_TEXT);
+    text_center(lab, (Rectangle){minus.x + minus.width, r.y, plus.x - minus.x - minus.width, h}, FS(18), C_TEXT);
 }
 
 static void compose_box(void)
@@ -540,24 +540,24 @@ static void compose_box(void)
     if (g.mode != MODE_COMPOSE || !playing())
         return;
     int peer = g.s.world.line[g.s.me];
-    Rectangle r = {g.map.x, g.map.y + g.map.height - FS(96), g.map.width, FS(92)};
+    Rectangle r = {g.map.x, g.map.y + g.map.height - FS(112), g.map.width, FS(108)};
     DrawRectangleRounded(r, theme_is_gufeng() ? 0.04f : 0.15f, 8, C_COMPOSE_BG);
     DrawRectangleRoundedLinesEx(r, theme_is_gufeng() ? 0.04f : 0.15f, 8, FS(1.5f), C_MAGENTA);
     if (mouse_in(r) && ui_live())
         g.mouse_taken = true;
     char head[64];
     snprintf(head, sizeof head, "密線 → %c %s", peer >= 0 ? pletter(peer) : '?', peer >= 0 ? g.s.name[peer] : "");
-    text(head, r.x + FS(12), r.y + FS(8), FS(14), C_MAGENTA);
-    Rectangle field = {r.x + FS(12), r.y + FS(28), r.width - FS(150), FS(30)};
+    text(head, r.x + FS(12), r.y + FS(8), FS(16), C_MAGENTA);
+    Rectangle field = {r.x + FS(12), r.y + FS(32), r.width - FS(170), FS(36)};
     DrawRectangleRounded(field, theme_is_gufeng() ? 0.10f : 0.3f, 6, C_FIELD_BG);
     if (theme_is_gufeng())
         DrawRectangleRoundedLinesEx(field, 0.10f, 6, 1.0f, Fade(C_EDGE, 0.65f));
     char shown[LINE_TEXT_MAX + 8];
     bool blink = fmod(g.now, 1.0) < 0.55;
     snprintf(shown, sizeof shown, "%s%s", g.draft, blink ? "|" : " ");
-    text_fit(shown, field.x + FS(8), field.y + FS(6), FS(16), field.width - FS(16), C_TEXT);
-    Rectangle send = {field.x + field.width + FS(8), field.y, FS(60), field.height};
-    Rectangle cancel = {send.x + FS(66), field.y, FS(54), field.height};
+    text_fit(shown, field.x + FS(8), field.y + FS(8), FS(18), field.width - FS(16), C_TEXT);
+    Rectangle send = {field.x + field.width + FS(8), field.y, FS(70), field.height};
+    Rectangle cancel = {send.x + FS(76), field.y, FS(66), field.height};
     if (button_colored(send, "送出", C_MAGENTA, g.draft_len > 0)) {
         if (!ui_send_line(g.draft)) {
             flash("密線已斷，訊息沒送出");
@@ -573,21 +573,21 @@ static void compose_box(void)
         return;
     }
     /* quick phrases (Tab cycles them, like the terminal) */
-    float x = r.x + FS(12), y = r.y + FS(64);
+    float x = r.x + FS(12), y = r.y + FS(76);
     char where[8];
     gui_region_name(g.cur, where);
     for (int i = 0; i < NQUICK; i++) {
         char q[64];
         snprintf(q, sizeof q, quick[i], where);
-        float w = text_size(q, FS(13)).x + FS(18);
-        Rectangle chip = {x, y, w, FS(22)};
+        float w = text_size(q, FS(15)).x + FS(20);
+        Rectangle chip = {x, y, w, FS(26)};
         if (button_colored(chip, q, C_MAGENTA, true)) {
             snprintf(g.draft, sizeof g.draft, "%s", q);
             g.draft_len = (int)strlen(g.draft);
         }
         x += w + FS(6);
     }
-    text_right("Tab 快捷短句  Enter 送出  Esc 取消  Cmd/Ctrl+V 貼上", r.x + r.width - FS(12), y + FS(3), FS(12), C_FAINT);
+    text_right("Tab 快捷短句  Enter 送出  Esc 取消  Cmd/Ctrl+V 貼上", r.x + r.width - FS(12), y + FS(4), FS(14), C_FAINT);
 }
 
 static void prompt_line(void)
@@ -648,7 +648,7 @@ static void context_menu(void)
     char rn[8], title[32];
     gui_region_name(r, rn);
     snprintf(title, sizeof title, "城池 %s", rn);
-    float w = FS(250), ih = FS(32), h = FS(34) + ih * (float)n;
+    float w = FS(290), ih = FS(42), h = FS(40) + ih * (float)n;
     Rectangle box = {g.menu_pos.x, g.menu_pos.y, w, h};
     if (box.x + w > GetScreenWidth())
         box.x = (float)GetScreenWidth() - w - FS(4);
@@ -656,9 +656,9 @@ static void context_menu(void)
         box.y = (float)GetScreenHeight() - h - FS(4);
     DrawRectangleRounded(box, 0.08f, 8, C_INK);
     DrawRectangleRoundedLinesEx(box, 0.08f, 8, 1, C_BRONZE);
-    text(title, box.x + FS(12), box.y + FS(8), FS(14), C_DIM);
+    text(title, box.x + FS(12), box.y + FS(9), FS(16), C_DIM);
     for (int i = 0; i < n; i++) {
-        Rectangle it = {box.x + FS(6), box.y + FS(30) + ih * (float)i, w - FS(12), ih - FS(4)};
+        Rectangle it = {box.x + FS(6), box.y + FS(36) + ih * (float)i, w - FS(12), ih - FS(4)};
         if (button_colored(it, items[i].label, i == 2 ? C_GOLD : C_BLUE, items[i].on)) {
             g.modal = MODAL_NONE;
             switch (i) {
@@ -703,14 +703,14 @@ static void picker(void)
     float bw = FS(170), bh = FS(48), gap = FS(10);
     int cols = g.s.n > 4 ? 4 : g.s.n;
     int rows = (g.s.n + cols - 1) / cols;
-    float pw = (float)cols * (bw + gap) + gap + FS(20), ph = FS(110) + (float)rows * (bh + gap);
+    float pw = (float)cols * (bw + gap) + gap + FS(20), ph = FS(116) + (float)rows * (bh + gap);
     Rectangle box = {W / 2 - pw / 2, H / 2 - ph / 2, pw, ph};
     DrawRectangleRounded(box, 0.08f, 8, C_PANEL);
     DrawRectangleRoundedLinesEx(box, 0.08f, 8, 1, C_BRONZE);
     text(title, box.x + FS(20), box.y + FS(16), FS(20), C_TEXT);
-    text(hint, box.x + FS(20), box.y + FS(44), FS(13), C_DIM);
+    text(hint, box.x + FS(20), box.y + FS(44), FS(15), C_DIM);
     for (int k = 0; k < g.s.n; k++) {
-        Rectangle b = {box.x + FS(20) + (float)(k % cols) * (bw + gap), box.y + FS(70) + (float)(k / cols) * (bh + gap), bw, bh};
+        Rectangle b = {box.x + FS(20) + (float)(k % cols) * (bw + gap), box.y + FS(76) + (float)(k / cols) * (bh + gap), bw, bh};
         bool en = (g.mode == MODE_TAP1 || g.mode == MODE_TAP2) ? !(g.mode == MODE_TAP2 && k == g.tap_first) : k != me;
         char lab[64];
         const char *state = "";
@@ -726,7 +726,7 @@ static void picker(void)
             return;
         }
     }
-    Rectangle cancel = {box.x + box.width - FS(100), box.y + FS(14), FS(80), FS(30)};
+    Rectangle cancel = {box.x + box.width - FS(120), box.y + FS(12), FS(100), FS(38)};
     if (button(cancel, "取消 Esc", true, false) || click_outside(box)) {
         g.modal = MODAL_NONE;
         g.mode = MODE_MAP;
@@ -747,9 +747,9 @@ static void quit_confirm(void)
     }
     text("離開這一局？", box.x + FS(24), box.y + FS(20), FS(22), C_TEXT);
     text_wrap("離開後你算離線：人馬原地不動、行軍退回出發地（R7.4），其他人照常繼續。", box.x + FS(24),
-              box.y + FS(58), FS(14), box.width - FS(48), C_DIM, true);
-    Rectangle stay = {box.x + box.width - FS(220), box.y + box.height - FS(54), FS(96), FS(36)};
-    Rectangle leave = {box.x + box.width - FS(116), box.y + box.height - FS(54), FS(96), FS(36)};
+              box.y + FS(58), FS(16), box.width - FS(48), C_DIM, true);
+    Rectangle stay = {box.x + box.width - FS(236), box.y + box.height - FS(58), FS(104), FS(40)};
+    Rectangle leave = {box.x + box.width - FS(124), box.y + box.height - FS(58), FS(104), FS(40)};
     if (button(stay, "繼續 N", true, false))
         g.modal = MODAL_NONE;
     if (button_colored(leave, "離開 Y", C_RED, true))

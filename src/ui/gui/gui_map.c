@@ -3118,7 +3118,7 @@ static void draw_castle_hud(int r, Rectangle clip)
                 text_center(num, cap, fsz, num_col);
             }
             if (allied_count >= 2) {
-                float afsz = fmaxf(FS(10), fsz * 0.52f);
+                float afsz = fmaxf(FS(13), fsz * 0.56f);
                 float aw = text_size(ally_tag, afsz).x + FS(10);
                 Rectangle acap = {top.x - aw * 0.5f, cap.y + cap.height + FS(2), aw, afsz + FS(4)};
                 if (CheckCollisionRecs(acap, clip)) {
@@ -3156,15 +3156,16 @@ static void draw_castle_hud(int r, Rectangle clip)
         return;
     char rn[8];
     gui_region_name(r, rn);
-    float nfsz = fmaxf(FS(11), fminf(FS(14), pr * 0.36f));
-    float pw = fmaxf(FS(30), text_size(rn, nfsz).x + FS(12));
-    float ph = fmaxf(FS(16), nfsz + FS(4));
+    float nfsz = fmaxf(FS(15), fminf(FS(17), pr * 0.42f));
+    float pw = fmaxf(FS(32), text_size(rn, nfsz).x + FS(14));
+    float ph = fmaxf(FS(20), nfsz + FS(6));
     Rectangle plaque = {front.x - pw * 0.5f, front.y - ph * 0.35f, pw, ph};
     if (!CheckCollisionRecs(plaque, clip))
         return;
     Color pbg, pbd, ptx;
     if (theme_is_gufeng()) {
-        pbg = is_hq ? (vis ? C_SEAL : Fade(C_SEAL, 0.72f)) : (Color){56, 44, 34, 232};
+        Color hq = m->hq_of[r] >= 0 ? player_color(m->hq_of[r]) : C_SEAL; /* whose capital, at a glance */
+        pbg = is_hq ? (vis ? hq : Fade(hq, 0.72f)) : (Color){56, 44, 34, 232};
         pbd = is_hq ? (Color){244, 224, 184, 255} : C_BRONZE;
         ptx = (Color){248, 242, 228, 255};
     } else {
@@ -3212,13 +3213,13 @@ static void draw_marches_hud(Rectangle clip)
         Color pc = player_color(mv->player);
         char lab[24];
         snprintf(lab, sizeof lab, known ? "%d" : "%d?", grp_count[i]);
-        float brad = FS(12);
+        float brad = FS(14);
         Rectangle mbox = {sp.x - brad - FS(2), sp.y - brad - FS(2), (brad + FS(2)) * 2.0f, (brad + FS(2)) * 2.0f};
         if (!CheckCollisionRecs(mbox, clip))
             continue;
         DrawCircleV(sp, brad, C_INK);
         DrawRing(sp, brad - FS(1.2f), brad + FS(1.5f), -90, -90 + 360 * (1 - p), 20, pc);
-        text_center(lab, (Rectangle){sp.x - brad, sp.y - brad, brad * 2, brad * 2}, FS(12), C_TEXT);
+        text_center(lab, (Rectangle){sp.x - brad, sp.y - brad, brad * 2, brad * 2}, FS(15), C_TEXT);
 
         if (mouse_in(clip) && CheckCollisionPointCircle(GetMousePosition(), sp, brad * 1.3f) && ui_live()) {
             char tipbuf[160], fr[8], de[8];
@@ -3328,7 +3329,7 @@ void map_draw(void)
 
     /* 5. subtle camera control hint in bottom-right corner */
     text_right("滾輪縮放 · 拖曳/中鍵轉角 · Shift+拖曳平移 · R 復位", g.map.x + g.map.width - FS(16),
-               g.map.y + g.map.height - FS(24), FS(11), Fade(C_DIM, 0.55f));
+               g.map.y + g.map.height - FS(26), FS(14), Fade(C_DIM, 0.7f));
 
     EndScissorMode();
     draw_ornate_frame(g.map, Fade(C_EDGE, 0.85f), Fade(C_GOLD, 0.28f));

@@ -99,6 +99,7 @@ void theme_toggle(void);
 void draw_theme_button(Rectangle r);
 void draw_seal_stamp(Rectangle r, const char *ch, Color seal_col);
 Color player_color(int k);
+Color on_player(void);
 Color tone_color(int tone);
 char pletter(int k);
 void gui_region_name(int r, char out[8]);

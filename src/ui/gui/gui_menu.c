@@ -444,7 +444,7 @@ void lobby_card(void)
             Rectangle chip = {c.x + FS(12), c.y + FS(12), FS(32), FS(32)};
             box_fill(chip, player_color(k));
             char lt[2] = {pletter(k), 0};
-            text_center(lt, chip, FS(M_LABEL), C_DARK_TEXT);
+            text_center(lt, chip, FS(M_LABEL), on_player());
             char nm[48];
             snprintf(nm, sizeof nm, "%s%s", g.s.lobby_name[k], me ? "（你）" : "");
             text_fit(nm, c.x + FS(56), c.y + (c.height - FS(M_BODY + 1)) / 2, FS(M_BODY + 1), c.width - FS(66), C_TEXT);
