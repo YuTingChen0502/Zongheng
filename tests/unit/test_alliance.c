@@ -76,8 +76,58 @@ int main(void)
     w.region[3].units[1] = 3;
     join(1, 0, 3);
     step();
-    CHECK(engine_alliance_at(&w, 3, 1) < 0 && count_events(EV_JOIN) == 1 && ev.ev[0].value == 0);
+    /* R4.8: it becomes a request, but the two armies fight right away, so it lapses */
+    CHECK(engine_alliance_at(&w, 3, 1) < 0 && count_events(EV_ASK) == 2 && w.ask_until[1] == 0);
     CHECK(count_events(EV_FIGHT) == 1 && w.region[3].units[1] == 1 && w.region[3].units[0] == 0);
+
+    /* R4.8 request on the way: the leader allows it, the march joins on arrival */
+    reset();
+    w.region[3].neutral_units = 0;
+    w.region[3].units[0] = 2;
+    w.region[2].units[1] = 3;
+    join(1, 0, 3);
+    step();
+    CHECK(count_events(EV_ASK) == 1 && engine_asking(&w, 1, 0) && w.intent[1].leader == 0);
+    allow(0, 1);
+    step();
+    CHECK(!engine_asking(&w, 1, 0) && ((w.allow[0] >> 1) & 1) && w.intent[1].leader == 0);
+    depart(1, 2, 3, 21, 3);
+    step();
+    run_until(w.tick + p.march_ticks - 1);
+    reveal(1, 21, 3);
+    step();
+    CHECK(engine_side_of(&w, 3, 1) == 0 && count_events(EV_FIGHT) == 0);
+
+    /* R4.8 unanswered: lapses after 〔求盟時限〕; arriving later is an attack */
+    reset();
+    w.region[3].neutral_units = 0;
+    w.region[3].units[0] = 2;
+    w.region[2].units[1] = 3;
+    int32_t asked = w.tick;
+    join(1, 0, 3);
+    step();
+    run_until(asked + p.ask_ticks);
+    step();
+    CHECK(!engine_asking(&w, 1, 0) && w.ask_until[1] == 0 && w.intent[1].leader == NO_PLAYER && count_events(EV_ASK) == 1);
+
+    /* R4.8 both ask each other: both are allowed, no answer needed */
+    reset();
+    w.region[3].units[0] = 2;
+    w.region[2].units[1] = 3;
+    join(1, 0, 3);
+    step();
+    join(0, 1, 2);
+    step();
+    CHECK(((w.allow[0] >> 1) & 1) && ((w.allow[1] >> 0) & 1) && !engine_asking(&w, 1, 0) && !engine_asking(&w, 0, 1));
+
+    /* R4.8 a permission holds until the one it was given to defects */
+    reset();
+    allow(0, 1);
+    allow(2, 1);
+    step();
+    add(1, CMD_DEFECT);
+    step();
+    CHECK(!((w.allow[0] >> 1) & 1) && !((w.allow[2] >> 1) & 1));
 
     /* With permission, same-region join succeeds and captures for leader */
     reset();

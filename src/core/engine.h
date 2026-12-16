@@ -76,6 +76,7 @@ typedef struct {
         int8_t leader;       /* join this side when one of our marches arrives at region (R4.2) */
         uint8_t region;
     } intent[MAX_P];
+    int32_t ask_until[MAX_P]; /* R4.8: intent[k] is an open request to its leader until this tick (0 = none) */
     Rng rng;
 } World;
 
@@ -101,6 +102,7 @@ enum EventType {
     EV_CARD_USED,            /* a used an intel card (R6.2: public, kind hidden) */
     EV_ELIMINATED,           /* a = player eliminated (0 castles, 0 units) */
     EV_HQ_BLOCKED,           /* a = player turned back from b's protected HQ in region, value = units (R2.10) */
+    EV_ASK,                  /* a asks leader b to let them join in region (R4.8); value 1 = new, 0 = lapsed */
 };
 
 typedef struct {
@@ -130,6 +132,8 @@ bool engine_match_over(const World *w, const Params *p);
 /* R2.10: the HQ's original owner while region r is a protected HQ (early in the match, still
  * held by that owner), else NO_PLAYER. */
 int engine_hq_protected(const World *w, const Map *m, const Params *p, int r);
+/* R4.8: is k's request to leader `to` open right now (not yet allowed)? */
+bool engine_asking(const World *w, int k, int to);
 uint64_t world_fingerprint(const World *w); /* public state only (5.8) */
 
 /* Can this command apply to this world? engine_step calls it on every command first

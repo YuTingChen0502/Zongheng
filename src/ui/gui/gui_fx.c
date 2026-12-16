@@ -335,6 +335,10 @@ static void event(const Event *e)
             sfx_play(e->value ? SFX_LINE : SFX_ERROR);
         }
         break;
+    case EV_ASK: /* R4.8: no popup; the seal on 結盟 shows it, a soft sound says so */
+        if (e->value && e->b == me)
+            sfx_play(SFX_MSG);
+        break;
     case EV_DEFECT:
         if (vis) {
             floater(r, "倒戈！", C_RED, 0.2f);

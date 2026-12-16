@@ -187,6 +187,10 @@ void bot_decide(const BotView *v, const BotIO *io)
     /* About once every 2 seconds, at a random tick. A fixed stagger ((tick + me) % 8) let the bot
      * that always moved last in each round react to everyone else's departures, and with instant
      * captures that compounded: player B won 57% of 6-player zh-sim matches (docs/balance.md). */
+    /* R4.8: answer requests to join us at once; one who just defected stays out */
+    for (int k = 0; k < n; k++)
+        if (k != me && engine_asking(w, k, me) && w->tick >= w->exposed_until[k])
+            simple(io, CMD_ALLOW, 1, k);
     if (rng_below(v->rng, 2 * TICKS_PER_SEC) != 0)
         return;
 
@@ -274,14 +278,20 @@ void bot_decide(const BotView *v, const BotIO *io)
         if (units - keep <= 0)
             continue;
         if (a < 0 && units - keep > 0) { /* a stronger neighbour that lets us in: walk over and join it (R4.2) */
-            int join_at = -1, join_side = NO_PLAYER;
+            int join_at = -1, join_side = NO_PLAYER, ask_at = -1, ask_side = NO_PLAYER;
             for (int i = 0; i < m->nadj[r] && join_at < 0; i++) {
                 int nb = m->adj[r][i], their, side = bot_strongest_other(w, n, nb, me, &their);
                 if (side >= 0 && their > mine && ((w->allow[side] >> me) & 1)) {
                     join_at = nb;
                     join_side = side;
+                } else if (side >= 0 && their > mine && ask_at < 0) {
+                    ask_at = nb;
+                    ask_side = side;
                 }
             }
+            /* R4.8: a stronger neighbour that has not let us in yet: ask first, walk over once allowed */
+            if (join_at < 0 && ask_at >= 0 && w->ask_until[me] <= w->tick && rng_below(v->rng, 4) == 0)
+                simple(io, CMD_JOIN, ask_side, ask_at);
             if (join_at >= 0 && rng_below(v->rng, 2) == 0) {
                 simple(io, CMD_JOIN, join_side, join_at);
                 io->move(io->ctx, r, units - keep, join_at);

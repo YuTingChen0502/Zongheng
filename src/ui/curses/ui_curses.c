@@ -322,7 +322,15 @@ static void draw_side(int src, int count)
             allow[n++] = pletter(k);
         }
     allow[n] = 0;
-    mvprintw(y++, SIDE_X, "許盟：%s", n ? allow : "無");
+    mvprintw(y++, SIDE_X, "已准：%s", n ? allow : "無");
+    char asks[24];
+    n = 0;
+    for (int k = 0; k < snap.n; k++) /* R4.8: p + their letter grants it */
+        if (k != snap.me && engine_asking(w, k, snap.me) && n < (int)sizeof asks - 2)
+            asks[n++] = pletter(k);
+    asks[n] = 0;
+    if (n)
+        mvprintw(y++, SIDE_X, "求盟：%s（p+字母 准）", asks);
 
     int peer = w->line[snap.me];
     if (peer >= 0) {
@@ -342,7 +350,7 @@ static void draw_side(int src, int count)
     y++;
     static const char *help[] = {
         "方向鍵/hjkl 游標",  "Enter 選人馬/出發", "1-9 人數  Esc 取消", "a 結盟",
-        "d 倒戈 p+字母 許盟", "c+字母 遣使/召回",  "m 寫密函  q 離開",    "w 斥候 e+兩字母細作",
+        "d 倒戈 p+字母 准盟", "c+字母 遣使/召回",  "m 寫密函  q 離開",    "w 斥候 e+兩字母細作",
     };
     static const char *replay_help[] = {
         "空白 暫停/播放",    "+ - 速度",          ", . 單步（暫停時）", "[ ] 倒退/快進 10 秒",

@@ -35,6 +35,7 @@ typedef struct {
     int city_score_mult;     /* R2.12: a great city's points per second, x territory */
     int city_spawn_mult;     /* R2.12: a great city's spawn speed multiplier */
     int last_castle_mult;    /* R2.9: spawn speed multiplier when a player holds only 1 castle after opening protection */
+    int ask_ticks;           /* R4.8: an unanswered request to join lapses after this */
     int idle_ticks;          /* R6.4 */
     int hand_max;            /* R6.6 */
     int watch_ticks;         /* R6.6 */

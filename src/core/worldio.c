@@ -97,6 +97,7 @@ static void walk(Io *io, World *w)
         F(w->line[k]);
         F(w->intent[k].leader);
         F(w->intent[k].region);
+        F(w->ask_until[k]);
     }
     F(w->rng.s);
 }

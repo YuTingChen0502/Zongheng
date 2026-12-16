@@ -57,19 +57,47 @@ static int join_sides(int r, int count[MAX_P])
     return n;
 }
 
+/* Players asking to join us (R4.8), in id order; returns how many. */
+int gui_requests(int who[MAX_P])
+{
+    int n = 0;
+    if (!playing())
+        return 0;
+    for (int k = 0; k < g.s.n; k++)
+        if (k != g.s.me && engine_asking(&g.s.world, k, g.s.me))
+            who[n++] = k;
+    return n;
+}
+
 static void join_side(int r, int leader)
 {
+    const World *w = &g.s.world;
+    int side = engine_side_of(w, r, leader);
+    bool open = side >= 0 && ((w->allow[side] >> g.s.me) & 1);
     if (!ui_queue_join(r, leader)) {
         flash("這座城沒有可以加入的一方");
         sfx_play(SFX_ERROR);
         return;
     }
-    char m[160];
-    if (g.s.world.region[r].units[g.s.me] == 0)
-        snprintf(m, sizeof m, "已表明要與 %s 結盟，人馬到了這座城就會會合（要他許盟）", pname(leader));
+    char m[200];
+    if (!open)
+        snprintf(m, sizeof m, "已向 %s 求盟，等他准許；沒准之前派兵過去會交戰", pname(side >= 0 ? side : leader));
+    else if (w->region[r].units[g.s.me] == 0)
+        snprintf(m, sizeof m, "%s 已准你結盟，人馬到了這座城就會會合", pname(side));
     else
-        snprintf(m, sizeof m, "已送出：投入 %s 的盟軍", pname(leader));
+        snprintf(m, sizeof m, "已送出：投入 %s 的盟軍", pname(side));
     flash(m);
+}
+
+/* R4.8: grant k's request to join us */
+static void accept_request(int k)
+{
+    if (!(g.s.world.allow[g.s.me] >> k & 1))
+        ui_toggle_allow(k);
+    char m[96];
+    snprintf(m, sizeof m, "已准 %s 結盟", pname(k));
+    flash(m);
+    sfx_play(SFX_LINE);
 }
 
 /* 聯手 at castle r: the picker lists every player, the ones leading a side there to choose from, so it is
@@ -78,8 +106,8 @@ void act_join(int r)
 {
     if (!playing() || r < 0)
         return;
-    int count[MAX_P];
-    if (join_sides(r, count) == 0) {
+    int count[MAX_P], req[MAX_P];
+    if (join_sides(r, count) == 0 && gui_requests(req) == 0) {
         flash("這座城沒有可以加入的一方：把游標移到對方人馬所在的城");
         sfx_play(SFX_ERROR);
         return;
@@ -194,12 +222,17 @@ static void pick_player(int k)
         }
     } else if (k != g.s.me) {
         int jc[MAX_P];
+        if (g.mode == MODE_JOIN && engine_asking(&g.s.world, k, g.s.me) &&
+            (join_sides(g.join_region, jc) == 0 || jc[k] == 0)) {
+            accept_request(k); /* R4.8: their letter grants their request */
+            g.mode = MODE_MAP;
+            g.modal = MODAL_NONE;
+            return;
+        }
         if (g.mode == MODE_JOIN && join_sides(g.join_region, jc) > 0 && jc[k] == 0)
             return; /* not a side there: keep asking */
         if (g.mode == MODE_JOIN)
             join_side(g.join_region, k);
-        else if (g.mode == MODE_ALLOW)
-            ui_toggle_allow(k);
         else if (g.mode == MODE_CALL) {
             if (g.s.world.line[g.s.me] != k) { /* open the letter box once the envoy gets there */
                 call_pending = k;
@@ -528,7 +561,6 @@ static void map_key(int ch)
     case 'x': g.src = -1; g.count = 0; break;
     case 'a': act_join(g.cur); break;
     case 'd': act_defect(); break;
-    case 'p': act_mode(MODE_ALLOW); break;
     case 'c': act_line(); break;
     case 'e': act_mode(MODE_TAP1); break;
     case 'w': act_watch(g.cur); break;
@@ -931,10 +963,7 @@ static void picker(void)
         gui_region_name(g.join_region, rn);
         join_sides(g.join_region, jcount);
         snprintf(title, sizeof title, "在 %s 與誰結盟？", rn);
-        hint = "選盟主；他要先許盟（他按 P）你才加得進去";
-    } else if (g.mode == MODE_ALLOW) {
-        snprintf(title, sizeof title, "許誰與你結盟？");
-        hint = "再選一次可以撤回";
+        hint = "選盟主就向他求盟，他准了才算盟友；朱紅的人在求你，點他就准";
     } else if (g.mode == MODE_CALL) {
         snprintf(title, sizeof title, "遣密使去見誰？");
         hint = "接通後就能寫密函；正在往來的那位：選他就召回密使";
@@ -948,14 +977,46 @@ static void picker(void)
     float bw = FS(170), bh = FS(48), gap = FS(10);
     int cols = g.s.n > 4 ? 4 : g.s.n;
     int rows = (g.s.n + cols - 1) / cols;
-    float pw = (float)cols * (bw + gap) + gap + FS(20), ph = FS(116) + (float)rows * (bh + gap);
+    /* R4.8: requests to join us come first, in seal red; one click grants it */
+    int req[MAX_P], nreq = g.mode == MODE_JOIN ? gui_requests(req) : 0;
+    int rrows = nreq > 0 ? (nreq + cols - 1) / cols : 0;
+    float rh = nreq > 0 ? FS(30) + (float)rrows * (bh + gap) + FS(28) : 0;
+    float pw = (float)cols * (bw + gap) + gap + FS(20), ph = FS(116) + rh + (float)rows * (bh + gap);
     Rectangle box = {W / 2 - pw / 2, H / 2 - ph / 2, pw, ph};
     DrawRectangleRounded(box, 0.08f, 8, C_PANEL);
     DrawRectangleRoundedLinesEx(box, 0.08f, 8, 1, C_BRONZE);
     text(title, box.x + FS(20), box.y + FS(16), FS(20), C_TEXT);
     text(hint, box.x + FS(20), box.y + FS(44), FS(15), C_DIM);
+    float gy = box.y + FS(76);
+    if (nreq > 0) {
+        Color seal = C_SEAL;
+        char head[48];
+        snprintf(head, sizeof head, "求盟中（%d）", nreq);
+        text(head, box.x + FS(20), gy, FS(15), seal);
+        gy += FS(26);
+        for (int i = 0; i < nreq; i++) {
+            int k = req[i];
+            Rectangle b = {box.x + FS(20) + (float)(i % cols) * (bw + gap), gy + (float)(i / cols) * (bh + gap), bw, bh};
+            char lab[64];
+            snprintf(lab, sizeof lab, "%s  點一下准", pname(k));
+            bool hit = button_colored(b, lab, seal, true);
+            DrawRectangleRoundedLinesEx(b, 0.12f, 6, FS(2), seal);
+            draw_seal_stamp((Rectangle){b.x + b.width - FS(14), b.y - FS(8), FS(20), FS(20)}, "求", seal);
+            if (hit) {
+                accept_request(k);
+                return;
+            }
+        }
+        gy += (float)rrows * (bh + gap) + FS(4);
+        char rn[REGION_NAME_LEN];
+        gui_region_name(g.join_region, rn);
+        char sub2[64];
+        snprintf(sub2, sizeof sub2, "在 %s 可以加入的一方", rn);
+        text(sub2, box.x + FS(20), gy, FS(15), C_DIM);
+        gy += FS(26);
+    }
     for (int k = 0; k < g.s.n; k++) {
-        Rectangle b = {box.x + FS(20) + (float)(k % cols) * (bw + gap), box.y + FS(76) + (float)(k / cols) * (bh + gap), bw, bh};
+        Rectangle b = {box.x + FS(20) + (float)(k % cols) * (bw + gap), gy + (float)(k / cols) * (bh + gap), bw, bh};
         bool en = (g.mode == MODE_TAP1 || g.mode == MODE_TAP2) ? !(g.mode == MODE_TAP2 && k == g.tap_first)
                   : g.mode == MODE_JOIN                         ? jcount[k] > 0
                                                                 : k != me;
@@ -965,12 +1026,12 @@ static void picker(void)
         if (g.mode == MODE_JOIN && k != me) {
             if (jcount[k] > 0)
                 snprintf(jst, sizeof jst, "  %d 人", jcount[k]);
+            else if (w->allow[me] >> k & 1)
+                snprintf(jst, sizeof jst, "  已准");
             else
                 snprintf(jst, sizeof jst, "  不在這");
             state = jst;
         }
-        if (g.mode == MODE_ALLOW && k != me && (w->allow[me] >> k & 1))
-            state = "  已許盟";
         if (g.mode == MODE_CALL && w->line[me] == k)
             state = "  召回";
         else if (g.mode == MODE_CALL && w->line[k] >= 0 && k != me)

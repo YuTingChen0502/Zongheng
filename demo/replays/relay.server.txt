@@ -1,46 +1,49 @@
-[server] listening on port 42249, waiting for 4 players
-[server] spawned bot1 (pid 1956)
-[server] spawned bot2 (pid 1957)
-[server] spawned bot3 (pid 1958)
-[server] spawned bot4 (pid 1959)
+[server] listening on port 41477, waiting for 4 players
+[server] spawned bot1 (pid 10169)
+[server] spawned bot2 (pid 10170)
+[server] spawned bot3 (pid 10171)
+[server] spawned bot4 (pid 10172)
 [server] bot1 joined (1/4)
-[server] bot2 joined (2/4)
-[server] bot3 joined (3/4)
-[server] bot4 joined (4/4)
-[server] game set up: 4 players, map maps/short4.txt, seed f4cee0e024c69fba, log build/itest-relay.zhlog
+[server] bot3 joined (2/4)
+[server] bot4 joined (3/4)
+[server] bot2 joined (4/4)
+[bot2] anomaly: msg 0x43 from unidentified peer in state WAIT_SETUP, ignored
+[bot2] anomaly: msg 0x43 from unidentified peer in state WAIT_SETUP, ignored
+[bot2] anomaly: msg 0x43 from unidentified peer in state WAIT_SETUP, ignored
+[server] game set up: 4 players, map maps/short4.txt, seed 42ba3403898b6b2a, log build/itest-relay.zhlog
 [server] state WAIT_PLAYERS -> MESHING
 [server] player 0 (bot1) meshed
-[server] player 1 (bot2) meshed
-[server] player 2 (bot3) meshed
-[server] player 3 (bot4) meshed
+[server] player 1 (bot3) meshed
+[server] player 2 (bot4) meshed
+[server] player 3 (bot2) meshed
 [server] everyone meshed; match starts in 3000 ms
 [server] state MESHING -> RUNNING
 [bot3] lost peer 0 (bot1): test: link cut
-[bot1] lost peer 2 (bot3): connection closed
-[bot3] tick 61: waiting for player 0 (bot1), reporting a stall
-[server] player 2 is stuck at tick 61 waiting for player 0
-[server] backup relay: player 2 lost its link to player 0, who is still here; relaying player 0's commands to player 2 (4 tick(s) at once)
-[bot3] 與 bot1 的直連斷了，改由 server 備援轉送他的指令
-[bot1] tick 62: waiting for player 2 (bot3), reporting a stall
-[server] player 0 is stuck at tick 62 waiting for player 2
-[server] backup relay: player 0 lost its link to player 2, who is still here; relaying player 2's commands to player 0 (6 tick(s) at once)
+[bot1] lost peer 1 (bot3): connection closed
+[bot1] tick 62: waiting for player 1 (bot3), reporting a stall
+[server] player 0 is stuck at tick 62 waiting for player 1
+[bot3] tick 62: waiting for player 0 (bot1), reporting a stall
+[server] backup relay: player 0 lost its link to player 1, who is still here; relaying player 1's commands to player 0 (3 tick(s) at once)
 [bot1] 與 bot3 的直連斷了，改由 server 備援轉送他的指令
-[server] player 3 watches region 1 until tick 176
-[server] player 1 watches region 0 until tick 183
-[server] player 2 watches region 0 until tick 201
-[server] player 0 taps 2<->3 until tick 275
-[bot1] finished at tick 160, fingerprint cb30d0038e304c60, score 100.00, fights 8 joins 0 defects 0 lines 2 cards 1 intel 0 voice 0/0
-[bot3] finished at tick 160, fingerprint cb30d0038e304c60, score 94.00, fights 8 joins 0 defects 0 lines 2 cards 1 intel 0 voice 0/0
-[bot2] finished at tick 160, fingerprint cb30d0038e304c60, score 104.00, fights 8 joins 0 defects 0 lines 2 cards 1 intel 0 voice 0/0
-[server] player 0 finished at tick 160, fingerprint cb30d0038e304c60
-[server] player 1 finished at tick 160, fingerprint cb30d0038e304c60
-[server] player 2 finished at tick 160, fingerprint cb30d0038e304c60
-[bot4] finished at tick 160, fingerprint cb30d0038e304c60, score 104.00, fights 8 joins 0 defects 0 lines 2 cards 1 intel 0 voice 0/0
-[server] player 3 finished at tick 160, fingerprint cb30d0038e304c60
-[server] all 4 online players finished; final fingerprints AGREE (cb30d0038e304c60)
-[bot1] match over; server says fingerprints agree
+[server] player 1 is stuck at tick 62 waiting for player 0
+[server] backup relay: player 1 lost its link to player 0, who is still here; relaying player 0's commands to player 1 (6 tick(s) at once)
+[bot3] 與 bot1 的直連斷了，改由 server 備援轉送他的指令
+[server] player 1 watches region 3 until tick 153
+[server] player 3 taps 0<->2 until tick 213
+[server] player 0 taps 1<->3 until tick 215
+[server] player 2 watches region 8 until tick 167
+[bot2] finished at tick 160, fingerprint 6753cbfabf4cf5a4, score 118.00, fights 4 joins 0 defects 0 lines 2 cards 1 intel 11 voice 0/0
+[server] player 3 finished at tick 160, fingerprint 6753cbfabf4cf5a4
+[bot4] finished at tick 160, fingerprint 6753cbfabf4cf5a4, score 116.00, fights 4 joins 0 defects 0 lines 2 cards 1 intel 0 voice 0/0
+[bot1] finished at tick 160, fingerprint 6753cbfabf4cf5a4, score 114.00, fights 4 joins 0 defects 0 lines 2 cards 1 intel 5 voice 0/0
+[bot3] finished at tick 160, fingerprint 6753cbfabf4cf5a4, score 116.00, fights 4 joins 0 defects 0 lines 2 cards 1 intel 0 voice 0/0
+[server] player 0 finished at tick 160, fingerprint 6753cbfabf4cf5a4
+[server] player 1 finished at tick 160, fingerprint 6753cbfabf4cf5a4
+[server] player 2 finished at tick 160, fingerprint 6753cbfabf4cf5a4
+[server] all 4 online players finished; final fingerprints AGREE (6753cbfabf4cf5a4)
 [bot3] match over; server says fingerprints agree
-[bot4] match over; server says fingerprints agree
-[bot2] match over; server says fingerprints agree
+[bot1] match over; server says fingerprints agree
 [server] state RUNNING -> ENDED
+[bot2] match over; server says fingerprints agree
+[bot4] match over; server says fingerprints agree
 server exit 0
