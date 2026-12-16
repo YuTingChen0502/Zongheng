@@ -11,7 +11,7 @@
 CC      ?= cc
 SAN     ?= -fsanitize=address,undefined
 CFLAGS  ?= -std=c11 -Wall -Wextra -Wpedantic -Wshadow -O1 -g $(SAN)
-CPPFLAGS += -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L -Isrc/core -Isrc/net
+CPPFLAGS += -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -D_POSIX_C_SOURCE=200809L -Isrc/core -Isrc/net
 LDFLAGS += $(SAN)
 LDLIBS  += -lpthread
 
