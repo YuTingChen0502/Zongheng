@@ -524,7 +524,7 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
             "usage: %s [-p port] [-n players] [-m map] [-o log] [-t match_ticks] [--standard]\n"
-            "          [--autostart] [--room ID] [--client path] [--test-drop-bot N:TICK] [--test-no-mesh-bot N]\n"
+            "          [--autostart] [--room ID] [--intro SEC] [--client path] [--test-drop-bot N:TICK] [--test-no-mesh-bot N]\n"
             "          [--test-cut-bot N:TICK] [--test-corrupt-bot N:TICK] [--test-voice-bots]\n"
             "          [--llm-bots N]\n"
             "  -n          seats in the match (default 4)\n"
@@ -533,6 +533,7 @@ static void usage(const char *argv0)
             "  --autostart fill every seat with bots right away (tests)\n"
             "  --room ID   a room set up from the lobby: map room_maps[ID] (0 問鼎 1 合縱 2 棋枰 3 赤壁 4 會盟 5 鴻門);\n"
             "              stdin 'seats N' / 'map ID' change it, it grows as people join, and starts only on 'start'\n"
+            "  --intro SEC lengthen the start countdown by SEC (up to %d): zh-gui plays its intro over the map then\n"
             "  --test-drop-bot N:TICK  bot N vanishes at TICK after a partial send (5.7 test)\n"
             "  --test-no-mesh-bot N    bot N never links with its peers (mesh timeout test)\n"
             "  --test-cut-bot N:TICK   bot N cuts its link to one peer at TICK, for good (backup relay test)\n"
@@ -540,7 +541,7 @@ static void usage(const char *argv0)
             "  --llm-bots N            the first N bots are LLM players (zh-client --llm; needs Claude credentials)\n"
             "  --test-voice-bots       every bot turns its microphone on on its first secret line (voice test)\n"
             "  stdin: 'start' fills the remaining seats with bots\n",
-            argv0);
+            argv0, INTRO_MAX_SEC);
 }
 
 int main(int argc, char **argv)
@@ -556,11 +557,13 @@ int main(int argc, char **argv)
     S.client_path = "build/zh-client";
     S.preset = PRESET_SHORT;
     S.room_map = -1;
+    S.countdown_ms = COUNTDOWN_MS;
 
     static struct option opts[] = {
         {"standard", no_argument, NULL, 'S'},
         {"autostart", no_argument, NULL, 'A'},
         {"room", required_argument, NULL, 'R'},
+        {"intro", required_argument, NULL, 'I'},
         {"client", required_argument, NULL, 'C'},
         {"test-drop-bot", required_argument, NULL, 'D'},
         {"test-no-mesh-bot", required_argument, NULL, 'M'},
@@ -582,6 +585,12 @@ int main(int argc, char **argv)
         case 'S': S.preset = PRESET_STANDARD; break;
         case 'A': S.autostart = true; break;
         case 'R': S.room_map = atoi(optarg); break;
+        case 'I': {
+            int sec = atoi(optarg);
+            sec = sec < 0 ? 0 : sec > INTRO_MAX_SEC ? INTRO_MAX_SEC : sec;
+            S.countdown_ms = COUNTDOWN_MS + sec * 1000;
+            break;
+        }
         case 'C': S.client_path = optarg; break;
         case 'M': S.test_no_mesh_bot = atoi(optarg); break;
         case 'V': S.test_voice_bots = true; break;

@@ -421,10 +421,10 @@ void maybe_start(void)
     for (int p = 0; p < S.nplayers; p++)
         if (S.by_player[p] < 0 || !S.conn[S.by_player[p]].mesh_done)
             return;
-    uint8_t b[2] = {COUNTDOWN_MS >> 8, COUNTDOWN_MS & 0xff};
+    uint8_t b[2] = {(uint8_t)(S.countdown_ms >> 8), (uint8_t)(S.countdown_ms & 0xff)};
     broadcast(MSG_START, b, sizeof b);
     to_spectators(MSG_START, b, sizeof b);
-    printf("[server] everyone meshed; match starts in %d ms\n", COUNTDOWN_MS);
+    printf("[server] everyone meshed; match starts in %d ms\n", S.countdown_ms);
     set_state(S_RUNNING);
 }
 

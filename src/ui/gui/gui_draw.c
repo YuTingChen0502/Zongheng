@@ -168,6 +168,50 @@ void gui_region_name(int r, char out[REGION_NAME_LEN])
         map_region_name(&g.s.map, r, out);
 }
 
+const char *gui_castle_type(int r)
+{
+    const Map *m = &g.s.map;
+    if (r < 0 || r >= m->n || m->type[r] == REGION_HQ)
+        return NULL;
+    if (m->kind[r] == KIND_PASS)
+        return "關隘";
+    if (m->kind[r] == KIND_CITY)
+        return "重鎮";
+    return m->trait[r] != TRAIT_NONE ? map_trait_name(m->trait[r]) : NULL;
+}
+
+const char *gui_castle_type_short(int r)
+{
+    const Map *m = &g.s.map;
+    if (r < 0 || r >= m->n)
+        return NULL;
+    if (m->type[r] == REGION_HQ)
+        return "主";
+    if (m->kind[r] == KIND_PASS)
+        return "關";
+    if (m->kind[r] == KIND_CITY)
+        return "鎮";
+    return m->trait[r] == TRAIT_BARRACKS ? "兵" : m->trait[r] == TRAIT_FORT ? "塞" : m->trait[r] == TRAIT_RICH ? "富" : NULL;
+}
+
+void gui_castle_type_note(int r, char *out, size_t len)
+{
+    const Map *m = &g.s.map;
+    const Params *p = &g.s.params;
+    out[0] = '\0';
+    if (!gui_castle_type(r))
+        return;
+    int pct = engine_hold_pct(m, p, r);
+    if (pct > 100)
+        snprintf(out, len, "守方戰力 ×%d.%02d", pct / 100, pct % 100);
+    else if (m->kind[r] == KIND_CITY)
+        snprintf(out, len, "每秒 %d 倍分、產兵快 %d 倍", engine_score_mult(m, p, r), engine_spawn_mult(m, p, r));
+    else if (m->trait[r] == TRAIT_RICH)
+        snprintf(out, len, "每秒 %d 倍分", engine_score_mult(m, p, r));
+    else if (m->trait[r] == TRAIT_BARRACKS)
+        snprintf(out, len, "可囤兵到 %d 人", engine_unit_cap(m, p, r));
+}
+
 Rectangle rect_inset(Rectangle r, float d) { return (Rectangle){r.x + d, r.y + d, r.width - 2 * d, r.height - 2 * d}; }
 
 /* The right-hand panel's width in pixels, kept where the panel's buttons still fit (min) and the board

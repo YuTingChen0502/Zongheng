@@ -23,6 +23,7 @@ GuiConfig cfg = {
     .quality = QUALITY_AUTO,
     .host_seats = 4,
     .host_standard = false,
+    .host_intro = true,
     .host_port = 7700,
 };
 
@@ -93,6 +94,8 @@ void config_load(void)
             cfg.host_seats = clampi(atoi(v), 2, MAX_P);
         else if (strcmp(k, "host_standard") == 0)
             cfg.host_standard = atoi(v) != 0;
+        else if (strcmp(k, "host_intro") == 0)
+            cfg.host_intro = atoi(v) != 0;
         else if (strcmp(k, "host_map") == 0)
             cfg.host_map = clampi(atoi(v), 0, 5);
         else if (strcmp(k, "side_w") == 0)
@@ -115,6 +118,7 @@ void config_save(void)
             cfg.volume, g.muted, cfg.fullscreen, cfg.win, g.theme == THEME_CLASSIC ? "classic" : "gufeng");
     fprintf(f, "host_seats=%d\nhost_standard=%d\nhost_map=%d\nhost_port=%d\n", cfg.host_seats, cfg.host_standard,
             cfg.host_map, cfg.host_port);
+    fprintf(f, "host_intro=%d\n", cfg.host_intro);
     fprintf(f, "side_w=%.0f\n", cfg.side_w);
     static const char *const qname[] = {"auto", "high", "low"};
     fprintf(f, "quality=%s\n", qname[cfg.quality]);

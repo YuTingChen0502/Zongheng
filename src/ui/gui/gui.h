@@ -109,6 +109,12 @@ const char *pname(int k);
 const char *pinitial(int k);
 const char *name_initial(const char *name);
 void gui_region_name(int r, char out[REGION_NAME_LEN]);
+/* What kind of castle r is, for the chip left of its name: 關隘, 重鎮 (R2.11, R2.12) or its specialty 兵營, 要塞,
+ * 富庶 (R2.13); NULL for an HQ or an ordinary castle. gui_castle_type_note: what that does, in one short line. */
+const char *gui_castle_type(int r);
+/* The same cut to one character for the chip on the board: 主 關 鎮 兵 塞 富; NULL for an ordinary castle. */
+const char *gui_castle_type_short(int r);
+void gui_castle_type_note(int r, char *out, size_t len);
 void draw_init(void);
 void draw_free(void);
 void draw_sand_texture(Rectangle r, float alpha);
@@ -159,10 +165,19 @@ int cell_at(Vector2 p);
 /* Can our stack at src be sent to r: a neighbour, or a 遠征 through our own castles (engine_route)? */
 bool can_send_to(int src, int r);
 void map_prepare_3d(void);
+/* The intro's camera: glide to castle r seen from `dist` (13.6 is the usual whole-board view), the castle
+ * raised on screen by `lift` (a fraction of dist: room for a card below it); map_cam_frame looks at a point of
+ * the board (0, 0 = its centre), map_cam_overview is the usual view (R); map_cam_ease sets how fast it glides
+ * (per second; 12 is the usual, 0 restores it). */
+void map_cam_focus(int r, float dist, float lift);
+void map_cam_frame(float pan_x, float pan_z, float dist);
+void map_cam_overview(void);
+void map_cam_ease(float per_sec);
 void map_free(void);
 void map_draw(void);
 void map_draw_hover_card(void);
 bool region_visible(int r);
+Color gui_castle_kind_color(int r); /* the chip left of a castle's name: 主, 關, 鎮, 兵, 塞, 富 */
 
 /* ---------- gui_panel.c ---------- */
 
@@ -207,6 +222,15 @@ void fx_pulse(int region, Color c);
 float fx_cell_pulse(int region, Color *c);
 float fx_spawn_fx(int region, Color *c, bool *mine);
 
+/* ---------- gui_intro.c ---------- */
+
+/* 開局介紹: a long start countdown (zh-server --intro) plays a guided tour of the map until tick 0. */
+void intro_reset(void);
+void intro_update(void);   /* each frame, after the snapshot and before compute_view */
+bool intro_active(void);   /* the tour is on: the board and keys are its own */
+bool intro_reveal(void);   /* lift the fog (the opening scenes) */
+void intro_draw(void);     /* over the match screen, before the modals */
+
 /* ---------- gui_sfx.c ---------- */
 
 enum Sfx {
@@ -232,6 +256,7 @@ typedef struct {
     bool shake;               /* 畫面晃動: the board jolts on battles and defections; off by default */
     int host_seats;           /* 建立房間 */
     bool host_standard;
+    bool host_intro;          /* 開局介紹: the room starts with a ~50 s intro over the map (zh-server --intro) */
     int host_map; /* 0 逐鹿 (maps/short<n>, std<n>), 1 戰國七雄, 2 舊版 (maps/classic/), 3 三國鼎立, 4 春秋爭霸,
                    * 5 楚漢相爭 (maps/qixiong7, sanguo7, chunqiu8, chuhan8) */
     int host_port;
@@ -255,7 +280,8 @@ void settings_draw(Rectangle area);
 
 /* ---------- gui_host.c ---------- */
 
-bool host_launch(int seats, bool standard, int map, int port, char *err, size_t errlen); /* map: room_maps[] id */
+bool host_launch(int seats, bool standard, int map, bool intro, int port, char *err, size_t errlen); /* map: room_maps[] id */
+#define HOST_INTRO_SEC 50 /* 開局介紹: seconds added to the start countdown (zh-server --intro) */
 void host_set_room(int seats, int map); /* lobby: the room's size and map (the server keeps them within bounds) */
 bool host_alive(void);
 bool host_running(void);

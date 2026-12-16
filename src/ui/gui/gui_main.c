@@ -43,6 +43,7 @@ static void reset_gui_match(void)
     g.log_scroll = 0;
     input_reset();
     fx_reset();
+    intro_reset();
 }
 
 void gui_rematch(void)
@@ -58,7 +59,7 @@ void gui_rematch(void)
     if (was_host) {
         host_stop();
         char err[160];
-        if (host_launch(cfg.host_seats, cfg.host_standard, cfg.host_map, cfg.host_port, err, sizeof err)) {
+        if (host_launch(cfg.host_seats, cfg.host_standard, cfg.host_map, cfg.host_intro, cfg.host_port, err, sizeof err)) {
             rematch_connect_at = g.now + 0.5;
         } else {
             in_rematch = false;
@@ -85,7 +86,7 @@ static void compute_view(void)
     make_view(&g.s.world, &g.s.map, g.s.me, &g.v);
     for (int r = 0; r < g.s.map.n; r++)
         g.v.visible[r] |= g.s.watched[r]; /* R6.6: our watch shows the region and its neighbours */
-    if (g.s.no_fog)
+    if (g.s.no_fog || intro_reveal()) /* the intro's opening scenes: before tick 0 nothing is secret yet */
         for (int r = 0; r < g.s.map.n; r++)
             g.v.visible[r] = true;
 }
@@ -193,8 +194,9 @@ void waiting_draw(void)
 static void match_draw(void)
 {
     bool results = g.s.phase == 5 && !g.hide_results;
-    g.blocked = results;
-    input_keys();
+    g.blocked = results || intro_active(); /* the intro has the board until it ends or is skipped */
+    if (!intro_active())
+        input_keys();
     map_draw();
     fx_draw_board();
     overlays_draw();
@@ -208,6 +210,7 @@ static void match_draw(void)
     transport_draw();
     map_draw_hover_card();
     fx_draw_overlay();
+    intro_draw();
     if (g.s.phase == 5) {
         g.blocked = false;
         g.in_modal = results;
@@ -322,13 +325,14 @@ int ui_run(void)
         g.frame++;
         g.sw_renderer = gfx_low(); /* 畫質：低 (or a CPU renderer on 自動): the board's cheaper paths */
         ui_snapshot(&g.s);
+        intro_update();
         compute_view();
         tick_clock();
 
         /* phase changes */
         if (g.s.phase == 4 && last_phase != 4) {
-            if (!g.s.replay && last_phase >= 0 && last_phase < 4)
-                sfx_play(SFX_GO);
+            if (!g.s.replay && last_phase >= 0 && last_phase < 4 && g.s.countdown_ms <= 0)
+                sfx_play(SFX_GO); /* else gui_intro.c sounds it when the countdown runs out */
             if (last_phase == 5) { /* a replay started over */
                 g.results_seen = false;
                 g.hide_results = false;

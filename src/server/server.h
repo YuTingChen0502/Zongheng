@@ -32,7 +32,8 @@
 
 #define MAX_CONN 16
 #define HEARTBEAT_TIMEOUT_MS 3000 /* 〔斷線判定〕 */
-#define COUNTDOWN_MS 3000         /* 〔開局倒數〕 */
+#define COUNTDOWN_MS 3000         /* 〔開局倒數〕; --intro SEC adds SEC for the graphical intro */
+#define INTRO_MAX_SEC 57          /* MSG_START carries the countdown in 16 bits: stay under 60 s */
 #define FP_WINDOW 16
 #define TIMER_MS 100 /* timer thread period */
 #define REJOIN_MARGIN SEC(3)    /* rejoin tick = newest logged tick + 1 + this: time for the announcement */
@@ -100,6 +101,7 @@ typedef struct {
     uint8_t preset;
     uint32_t match_ticks;
     bool autostart;
+    int countdown_ms;        /* sent in MSG_START: COUNTDOWN_MS, plus --intro */
     int room_map;            /* --room: room_maps[] id, set from the lobby (stdin `map`, `seats`); -1 = fixed by -n/-m */
     bool start_asked;        /* the host typed start: begin as soon as every seat is filled */
     int nnations;            /* the map's capitals players may pick (nations_scan), -1 = not scanned yet */

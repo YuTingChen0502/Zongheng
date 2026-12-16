@@ -273,7 +273,7 @@ static void start_host(void)
 {
     char err[160];
     local_error[0] = '\0';
-    if (host_launch(cfg.host_seats, cfg.host_standard, cfg.host_map, cfg.host_port, err, sizeof err)) {
+    if (host_launch(cfg.host_seats, cfg.host_standard, cfg.host_map, cfg.host_intro, cfg.host_port, err, sizeof err)) {
         connect_at = g.now + 0.5; /* let it open its port first */
         config_save();
     } else {
@@ -284,7 +284,7 @@ static void start_host(void)
 static void play_screen(void)
 {
     /* the card grows down from a fixed top, so the tabs stay put when its height changes */
-    float ch = play_tab == 0 ? 586 : 680;
+    float ch = play_tab == 0 ? 640 : 680;
     Rectangle card = centered(640, 680);
     card.height = FS(ch);
     mcard(card);
@@ -325,6 +325,14 @@ static void play_screen(void)
         static const char *len[] = {"短局 5 分鐘", "標準 15 分鐘"};
         cfg.host_standard = msegment((Rectangle){cx, y, w - FS(110), FS(54)}, len, 2, cfg.host_standard, !waiting) == 1;
         y += FS(74);
+        text("開局介紹", x, y + FS(7), FS(M_BODY), C_TEXT);
+        Rectangle sw = {cx, y + FS(2), FS(62), FS(34)};
+        bool intro = cfg.host_intro;
+        if (mswitch(sw, &intro) && !waiting)
+            cfg.host_intro = intro;
+        text_fit("開局前約 50 秒，用這局的地圖講目標、計分與城池", sw.x + sw.width + FS(52), y + FS(9), FS(M_HINT),
+                 x + w - (sw.x + sw.width + FS(52)), mhint());
+        y += FS(54);
         const char *hint = "人數和地圖進了房間再選，空位由電腦玩家補上。建立後，其他人在「加入房間」輸入你畫面上的位址。";
         text_wrap(hint, x, y, FS(M_HINT), w, mhint(), true);
     } else {
@@ -422,7 +430,7 @@ static void settings_screen(void)
 static const char *map_about(int id)
 {
     switch (id) {
-    case 0: return "問鼎：對稱的天下，主城在外圈，靠關隘守門，中間是大城。2 到 8 人。";
+    case 0: return "問鼎：對稱的天下，主城在外圈，靠關隘守門，中間是重鎮。2 到 8 人。";
     case 1: return "合縱：戰國七雄照歷史位置，秦有函谷關天險，最多 7 人。";
     case 2: return "棋枰：舊版方格圖，只有 4、6、7、8 人；其他人數會改用問鼎。";
     case 3: return "赤壁：赤壁前夕，曹、孫、劉與四方諸侯，最多 7 人；3 人就是三國。";

@@ -27,13 +27,14 @@ static float cam_yaw = 0.0f, cam_pitch = 0.92f, cam_dist = 13.6f;
 static float tgt_yaw = 0.0f, tgt_pitch = 0.92f, tgt_dist = 13.6f;
 static float cam_pan_x = 0.0f, cam_pan_z = 0.0f;
 static float tgt_pan_x = 0.0f, tgt_pan_z = 0.0f;
+static float cam_ease = 12.0f; /* how fast the camera closes on its target, per second (map_cam_ease) */
 static int cam_drag_mode = 0; /* 0 = none, 1 = orbit, 2 = pan */
 static int cam_drag_btn = -1;
 static Vector2 cam_drag_prev = {0};
 
-/* World units across the map's 0..1 square. Named (historical) maps spread to nearly the whole table so the
- * land between castles reads as open country; generated maps keep the original 8. */
-static float map_span(void) { return g.s.map.title[0] ? 9.4f : 8.0f; }
+/* World units across the map's 0..1 square. Spread every map across nearly the whole table so the
+ * land between castles reads as open country instead of crowding the middle. */
+static float map_span(void) { return 9.4f; }
 
 static RenderTexture2D map_rt;
 static int rt_w = 0, rt_h = 0;
@@ -320,7 +321,7 @@ static void update_camera(void)
     }
 
     float dt = g.dt > 0.0f && g.dt < 0.1f ? g.dt : 0.016f;
-    float k = 1.0f - expf(-12.0f * dt);
+    float k = 1.0f - expf(-cam_ease * dt);
     cam_yaw += (tgt_yaw - cam_yaw) * k;
     cam_pitch += (tgt_pitch - cam_pitch) * k;
     cam_dist += (tgt_dist - cam_dist) * k;
@@ -449,15 +450,15 @@ static float base_rad_3d(void)
         }
     }
     float min_d = sqrtf(min_d2);
-    float rad = min_d * (m->n > 14 ? 0.21f : 0.32f); /* big terrain maps: a little smaller, so walls and plaques fit */
-    if (m->n > 14 && rad > 0.20f)
-        rad = 0.20f;
-    if (m->title[0] && rad > 0.18f)
-        rad = 0.18f; /* named maps: smaller castles, more open land between them */ /* keep big maps airy even when their castles are spread far apart */
-    if (rad < 0.17f)
-        rad = 0.17f;
-    if (rad > 0.56f)
-        rad = 0.56f;
+    float rad = min_d * (m->n > 14 ? 0.15f : 0.20f); /* leave airy open ground between castles on all maps */
+    if (m->n > 14 && rad > 0.16f)
+        rad = 0.16f;
+    if (m->title[0] && rad > 0.15f)
+        rad = 0.15f; /* named maps: slightly smaller castles, more open country between them */
+    if (rad < 0.13f)
+        rad = 0.13f;
+    if (rad > 0.30f)
+        rad = 0.30f;
     base_rad_sig = sig;
     base_rad_cached = rad;
     base_rad_valid = true;
@@ -470,8 +471,28 @@ static float castle_rad_3d(int r)
     if (r >= 0 && r < g.s.map.n && g.s.map.type[r] == REGION_HQ)
         return base * 1.16f;
     if (r >= 0 && r < g.s.map.n && g.s.map.kind[r] == KIND_CITY)
-        return base * 1.20f; /* 大城 (R2.12) reads a size bigger than an ordinary castle */
+        return base * 1.20f; /* 重鎮 (R2.12) reads a size bigger than an ordinary castle */
     return base;
+}
+
+/* Vertical scale for castle geometry so smaller castles on dense maps keep balanced proportions
+ * and do not tower over and occlude neighbouring castles behind them. */
+static float castle_y_scale(int r)
+{
+    float rad = castle_rad_3d(r);
+    float ys = 0.50f + rad * 1.45f;
+    if (ys < 0.65f)
+        ys = 0.65f;
+    if (ys > 1.0f)
+        ys = 1.0f;
+    return ys;
+}
+
+static float scale_castle_y(float y, float ys)
+{
+    if (y <= 0.025f)
+        return y;
+    return 0.025f + (y - 0.025f) * ys;
 }
 
 static Vector3 castle_pos_3d(int r, float y)
@@ -561,7 +582,7 @@ Vector2 cell_hud_top(int r)
 {
     if (r < 0 || r >= g.s.map.n)
         return cell_center(r);
-    float top_y = g.s.map.type[r] == REGION_HQ ? 1.66f : 1.06f;
+    float top_y = scale_castle_y(g.s.map.type[r] == REGION_HQ ? 1.66f : 1.06f, castle_y_scale(r));
     return project_3d(castle_pos_3d(r, top_y));
 }
 
@@ -3006,7 +3027,7 @@ static void draw_road_3d(Vector3 a, Vector3 b, bool linked, Color link_c, int sa
     }
 }
 
-/* ---------- terrain castles (R2.11 關隘, R2.12 大城) ---------- */
+/* ---------- terrain castles (R2.11 關隘, R2.12 重鎮) ---------- */
 
 /* One straight crenellated wall run from a to b (ground level), merlons capped in the owner's colour. */
 static void draw_wall_run_3d(Vector3 a, Vector3 b, float thick, float h, Color wall_c, Color top_c, Color cap_c,
@@ -3042,7 +3063,7 @@ static void draw_watch_tower_3d(Vector3 p, float hw, float h, Color stone_c, Col
 
 /* 關隘: wing walls run out from both sides of the fortress across the approach from the map centre,
  * each ending in a watch tower - the castle reads as a gate in a long wall, the one way through.
- * 大城: a bigger castle inside an outer square city wall with a gate gap on every side and corner towers. */
+ * 重鎮: a bigger castle inside an outer square city wall with a gate gap on every side and corner towers. */
 static void draw_terrain_extras_3d(int r, Vector3 c, float rad, bool vis, Color owner_c, Color ink_edge)
 {
     const Map *m = &g.s.map;
@@ -3060,6 +3081,7 @@ static void draw_terrain_extras_3d(int r, Vector3 c, float rad, bool vis, Color 
                       : (vis ? ColorLerp((Color){46, 52, 58, 255}, owner_c, 0.40f) : (Color){34, 32, 30, 255});
     Color ridge_c = vis ? (owned ? ColorLerp(owner_c, C_GOLD, 0.5f) : C_BRONZE) : C_EDGE;
 
+    float ys = castle_y_scale(r);
     if (kind == KIND_PASS) {
         /* the wall runs across the line from this pass to the map centre */
         float dx = -c.x, dz = -c.z, dl = sqrtf(dx * dx + dz * dz);
@@ -3071,20 +3093,20 @@ static void draw_terrain_extras_3d(int r, Vector3 c, float rad, bool vis, Color 
             dz /= dl;
         }
         float px = -dz, pz = dx; /* perpendicular */
-        float h = 0.26f, thick = rad * 0.17f;
+        float h = 0.26f * ys, thick = rad * 0.17f;
         for (int sgn = -1; sgn <= 1; sgn += 2) {
             Vector3 a = {c.x + px * rad * 0.92f * (float)sgn, 0.0f, c.z + pz * rad * 0.92f * (float)sgn};
-            Vector3 b = {c.x + px * rad * 2.30f * (float)sgn + dx * rad * 0.18f, 0.0f,
-                         c.z + pz * rad * 2.30f * (float)sgn + dz * rad * 0.18f};
+            Vector3 b = {c.x + px * rad * 1.85f * (float)sgn + dx * rad * 0.15f, 0.0f,
+                         c.z + pz * rad * 1.85f * (float)sgn + dz * rad * 0.15f};
             draw_wall_run_3d(a, b, thick, h, wall_c, top_c, cap_c, ink_edge);
-            draw_watch_tower_3d(b, rad * 0.17f, h + 0.10f, stone, top_c, tile_c, ridge_c, ink_edge);
+            draw_watch_tower_3d(b, rad * 0.17f, h + 0.10f * ys, stone, top_c, tile_c, ridge_c, ink_edge);
             /* the wall runs into a clump of mountains, lower than the castle so the castle stays the subject */
-            Vector3 hc = {b.x + px * rad * 0.80f * (float)sgn - dx * rad * 0.15f, 0.0f,
-                          b.z + pz * rad * 0.80f * (float)sgn - dz * rad * 0.15f};
-            draw_hill_cluster_3d(hc, rad * 0.85f, 0.34f, (uint32_t)(r * 2 + (sgn > 0)), 0.0f);
+            Vector3 hc = {b.x + px * rad * 0.62f * (float)sgn - dx * rad * 0.12f, 0.0f,
+                          b.z + pz * rad * 0.62f * (float)sgn - dz * rad * 0.12f};
+            draw_hill_cluster_3d(hc, rad * 0.72f, 0.34f * ys, (uint32_t)(r * 2 + (sgn > 0)), 0.0f);
         }
     } else {
-        float R = rad * 1.45f, h = 0.20f, thick = rad * 0.13f, gap = rad * 0.30f;
+        float R = rad * 1.32f, h = 0.20f * ys, thick = rad * 0.13f, gap = rad * 0.28f;
         Vector3 k[4] = {{c.x - R, 0, c.z - R}, {c.x + R, 0, c.z - R}, {c.x + R, 0, c.z + R}, {c.x - R, 0, c.z + R}};
         for (int i = 0; i < 4; i++) {
             Vector3 a = k[i], b = k[(i + 1) % 4];
@@ -3099,10 +3121,10 @@ static void draw_terrain_extras_3d(int r, Vector3 c, float rad, bool vis, Color 
             /* gate towers either side of each gap */
             for (int sgn = -1; sgn <= 1; sgn += 2)
                 draw_frustum_box_3d(mid.x + ex * gap * (float)sgn, mid.z + ez * gap * (float)sgn, 0.0f, thick * 0.9f,
-                                    thick * 0.9f, h + 0.07f, thick * 0.8f, thick * 0.8f, stone, cap_c, ink_edge);
+                                    thick * 0.9f, h + 0.07f * ys, thick * 0.8f, thick * 0.8f, stone, cap_c, ink_edge);
         }
         for (int i = 0; i < 4; i++)
-            draw_watch_tower_3d(k[i], rad * 0.16f, h + 0.12f, stone, top_c, tile_c, ridge_c, ink_edge);
+            draw_watch_tower_3d(k[i], rad * 0.16f, h + 0.12f * ys, stone, top_c, tile_c, ridge_c, ink_edge);
     }
 }
 
@@ -3241,12 +3263,23 @@ static CastleLook castle_look(int r)
     bool hq = m->type[r] == REGION_HQ;
     int kind = m->kind[r];
     L.seed = s;
-    L.tower = (uint8_t)(kind == KIND_PASS ? s % 3 : s % 4); /* a pass is no hall */
-    L.drums = (uint8_t)((s >> 4) & 1);
-    L.earth = (uint8_t)((s >> 5) % 3 == 0);
-    L.tile = (uint8_t)((s >> 7) % 4);
-    if (hq)
+    int trait = m->trait[r];
+    /* What looks sturdy, rich or martial is what is (R2.11-R2.13): round drum towers on a pass or a 要塞 (rammed
+     * earth walls on a 要塞), glazed roofs only on a 富庶 castle or a great city, twin drum towers on a 兵營;
+     * the rest - tower type of the others, which plain roof - comes from the name. */
+    bool fort = trait == TRAIT_FORT;
+    L.tower = (uint8_t)(kind == KIND_PASS || fort ? s % 3 : s % 4); /* a pass or fort is no hall */
+    if (trait == TRAIT_BARRACKS)
+        L.tower = 2;
+    L.drums = (uint8_t)(kind == KIND_PASS || fort);
+    L.earth = (uint8_t)fort;
+    L.tile = (uint8_t)((s >> 7) & 1);           /* 青灰, 黛黑 */
+    if (kind == KIND_CITY || trait == TRAIT_RICH)
+        L.tile = (uint8_t)(2 + ((s >> 7) & 1)); /* 琉璃綠, 赭紅 */
+    if (hq) {
         L.tower = 0;
+        L.tile = (uint8_t)((s >> 7) % 4); /* the palace's own glaze (hq_glaze) */
+    }
 
     Vector3 c = castle_pos_3d(r, 0.0f);
     float rad = castle_rad_3d(r);
@@ -3259,41 +3292,44 @@ static CastleLook castle_look(int r)
         oz /= ol;
     }
 
-    /* 1. water near enough for a jetty: the shortest one that stays clear of roads */
-    float pier0 = rad * (kind == KIND_CITY ? 1.55f : hq ? 1.35f : 1.12f);
-    float best_len = 1e9f;
-    for (int i = 0; i < 16; i++) {
-        float a = (float)i * (6.2831853f / 16.0f);
-        float dx = cosf(a), dz = sinf(a);
-        if (kind == KIND_PASS && dx * ox + dz * oz < 0.30f)
-            continue;
-        if (dz > 0.80f)
-            continue; /* straight in front: the gate stair and the name plate */
-        for (float t = pier0; t < rad * 3.0f; t += rad * 0.08f) {
-            float px = c.x + dx * t, pz = c.z + dz * t;
-            if (look_water_gap(px, pz) < -rad * 0.05f) {
-                float mx = c.x + dx * (pier0 + t) * 0.5f, mz = c.z + dz * (pier0 + t) * 0.5f;
-                if (t < best_len && look_room(r, mx, mz) > rad * 0.12f &&
-                    look_room(r, c.x + dx * pier0, c.z + dz * pier0) > rad * 0.05f) {
-                    best_len = t;
-                    L.sx = c.x + dx * pier0;
-                    L.sz = c.z + dz * pier0;
-                    L.wx = px;
-                    L.wz = pz;
+    /* 1. water near enough for a jetty: the shortest one that stays clear of roads (a 要塞 or 兵營 keeps its own
+     * setting below; a 富庶 castle by the water is a port) */
+    if (!fort && trait != TRAIT_BARRACKS) {
+        float pier0 = rad * (kind == KIND_CITY ? 1.55f : hq ? 1.35f : 1.12f);
+        float best_len = 1e9f;
+        for (int i = 0; i < 16; i++) {
+            float a = (float)i * (6.2831853f / 16.0f);
+            float dx = cosf(a), dz = sinf(a);
+            if (kind == KIND_PASS && dx * ox + dz * oz < 0.30f)
+                continue;
+            if (dz > 0.80f)
+                continue; /* straight in front: the gate stair and the name plate */
+            for (float t = pier0; t < rad * 3.0f; t += rad * 0.08f) {
+                float px = c.x + dx * t, pz = c.z + dz * t;
+                if (look_water_gap(px, pz) < -rad * 0.05f) {
+                    float mx = c.x + dx * (pier0 + t) * 0.5f, mz = c.z + dz * (pier0 + t) * 0.5f;
+                    if (t < best_len && look_room(r, mx, mz) > rad * 0.12f &&
+                        look_room(r, c.x + dx * pier0, c.z + dz * pier0) > rad * 0.05f) {
+                        best_len = t;
+                        L.sx = c.x + dx * pier0;
+                        L.sz = c.z + dz * pier0;
+                        L.wx = px;
+                        L.wz = pz;
+                    }
+                    break;
                 }
-                break;
+                if (look_room(r, px, pz) < -rad * 0.2f)
+                    break; /* ran into a road or another castle first */
             }
-            if (look_room(r, px, pz) < -rad * 0.2f)
-                break; /* ran into a road or another castle first */
         }
-    }
-    if (best_len < 1e8f && look_water_gap(c.x, c.z) > 0.0f) {
-        L.setting = LOOK_DOCK;
-        return L;
+        if (best_len < 1e8f && look_water_gap(c.x, c.z) > 0.0f) {
+            L.setting = LOOK_DOCK;
+            return L;
+        }
     }
 
     /* 2. otherwise the roomiest spot round the back or the sides */
-    float dist = rad * (kind == KIND_CITY ? 2.55f : hq ? 2.20f : 2.00f);
+    float dist = rad * (kind == KIND_CITY ? 2.15f : hq ? 1.95f : 1.75f);
     float best = -1e9f;
     for (int i = 0; i < 12; i++) {
         float a = (float)i * (6.2831853f / 12.0f) + (float)(s % 7) * 0.04f;
@@ -3313,18 +3349,22 @@ static CastleLook castle_look(int r)
 
     if (kind == KIND_PASS)
         L.setting = (s >> 10) & 1 ? LOOK_BEACON : LOOK_GROVE;
+    else if (fort)
+        L.setting = LOOK_BEACON;  /* 烽火台 */
+    else if (trait == TRAIT_RICH)
+        L.setting = LOOK_VILLAGE; /* a market town */
+    else if (trait == TRAIT_BARRACKS)
+        L.setting = LOOK_FIELDS;  /* 屯田 */
     else if (look_range_dist(c.x, c.z) < rad * 3.2f || look_range_dist(L.sx, L.sz) < rad * 1.6f)
         L.setting = LOOK_CRAG;
-    else {
-        static const uint8_t pick[5] = {LOOK_VILLAGE, LOOK_GROVE, LOOK_PAGODA, LOOK_FIELDS, LOOK_VILLAGE};
-        L.setting = pick[(s >> 10) % 5];
-    }
+    else
+        L.setting = (s >> 10) & 1 ? LOOK_PAGODA : LOOK_GROVE;
     return L;
 }
 
 /* castle_look() searches the land round every castle, so it runs once per map, not on every capture (the
  * static castle mesh is rebuilt whenever an owner or the fog changes). Keyed on what it reads: castle
- * names, places, kinds and roads, and the map's rivers, ranges and seas. */
+ * names, places, kinds, specialties and roads, and the map's rivers, ranges and seas. */
 static CastleLook look_cache[MAX_R];
 static uint64_t look_cache_sig = 0;
 static bool look_cache_valid = false;
@@ -3339,7 +3379,7 @@ static uint64_t look_sig(void)
     for (int r = 0; r < m->n; r++) {
         LOOK_MIX((int64_t)floorf(m->x[r] * 1000.0f + 0.5f));
         LOOK_MIX((int64_t)floorf(m->y[r] * 1000.0f + 0.5f));
-        LOOK_MIX(m->kind[r] | (m->type[r] << 4) | (m->nadj[r] << 8));
+        LOOK_MIX(m->kind[r] | (m->type[r] << 4) | (m->nadj[r] << 8) | (m->trait[r] << 16));
         for (int e = 0; e < m->nadj[r]; e++)
             LOOK_MIX(m->adj[r][e]);
         for (const unsigned char *c = (const unsigned char *)m->label[r]; *c; c++)
@@ -3568,7 +3608,7 @@ static void draw_castle_setting_3d(int r, const CastleLook *L, Vector3 c, float 
     }
 
     /* the surroundings are drawn a size up: at castle scale a house or a boat is lost on the board */
-    float rs = rad * 1.7f, ss = sc * 1.7f;
+    float rs = rad * 1.40f, ss = sc * 1.40f;
     Vector3 s = {L->sx, 0.0f, L->sz};
     switch (L->setting) {
     case LOOK_DOCK: {
@@ -4240,8 +4280,20 @@ static void ensure_static_castles(void)
     static_line_n = 0;
 
     geom_recording = true;
-    for (int r = 0; r < m->n; r++)
+    for (int r = 0; r < m->n; r++) {
+        int tri0 = rec_tri_n;
+        int line0 = static_line_n;
         emit_castle_static_3d(r);
+        float ys = castle_y_scale(r);
+        if (ys < 0.999f) {
+            for (int i = tri0; i < rec_tri_n; i++)
+                rec_tri_v[i * 3 + 1] = scale_castle_y(rec_tri_v[i * 3 + 1], ys);
+            for (int i = line0; i < static_line_n; i++) {
+                static_lines[i].a.y = scale_castle_y(static_lines[i].a.y, ys);
+                static_lines[i].b.y = scale_castle_y(static_lines[i].b.y, ys);
+            }
+        }
+    }
     geom_recording = false;
 
     if (rec_tri_n > 0 && rec_tri_v && rec_tri_c) {
@@ -4309,20 +4361,21 @@ static void draw_castle_dynamic_3d(int r)
     bool is_hq = m->type[r] == REGION_HQ;
     Color owner_c = gr->owner >= 0 ? player_color(gr->owner) : C_NEUTRAL;
 
+    float ys = castle_y_scale(r);
     if (!is_hq) {
         float hw = rad * 0.85f;
         float pw = hw * 0.87f;
         float b_sc = rad / 0.45f;
-        draw_brazier_3d((Vector3){c.x - pw * 0.78f, 0.36f, c.z + pw * 0.62f}, b_sc * 0.85f,
+        draw_brazier_3d((Vector3){c.x - pw * 0.78f, scale_castle_y(0.36f, ys), c.z + pw * 0.62f}, b_sc * 0.85f,
                         vis && (gr->owner >= 0 || gr->neutral_units > 0), (float)g.now * 7.5f + (float)r);
         if (vis && gr->owner >= 0) {
             /* front-right corner of the wall walk: in front of the gatehouse's lower eave (which reaches
              * z = +0.52 rad), behind the front merlons and clear of the corner pier; the cloth flies out
              * over the wall, where nothing stands as high */
-            Vector3 fb = {c.x + pw * 0.82f, 0.36f, c.z + pw * 0.81f};
+            Vector3 fb = {c.x + pw * 0.82f, scale_castle_y(0.36f, ys), c.z + pw * 0.81f};
             /* with round drum towers on the corners the cloth flies inwards, clear of the drum's roof */
             float fdir = castle_look_cached(r)->drums ? -1.0f : 1.0f;
-            draw_castle_banner_3d(fb, 0.46f, rad * 0.50f, fdir, owner_c, (float)g.now * 5.2f + (float)r * 1.3f);
+            draw_castle_banner_3d(fb, 0.46f * ys, rad * 0.50f, fdir, owner_c, (float)g.now * 5.2f + (float)r * 1.3f);
         }
     } else {
         float hw = rad * 0.94f;
@@ -4338,11 +4391,12 @@ static void draw_castle_dynamic_3d(int r)
             for (int sx = -1; sx <= 1; sx += 2) {
                 float tx = c.x + (float)sx * hw * 0.84f;
                 float tz = c.z + hw * 0.84f;
-                draw_lantern_3d((Vector3){tx, 0.36f, tz + cw * 1.24f}, rad * 0.95f, lan_c, gold_c);
-                draw_lantern_3d((Vector3){c.x + (float)sx * pw * 0.44f, 0.61f, c.z + pd * 1.09f}, rad * 1.15f, lan_c,
-                                gold_c);
+                draw_lantern_3d((Vector3){tx, scale_castle_y(0.36f, ys), tz + cw * 1.24f}, rad * 0.95f, lan_c, gold_c);
+                draw_lantern_3d((Vector3){c.x + (float)sx * pw * 0.44f, scale_castle_y(0.61f, ys), c.z + pd * 1.09f},
+                                rad * 1.15f, lan_c, gold_c);
                 for (int sz = -1; sz <= 1; sz += 2) {
-                    draw_lantern_3d((Vector3){c.x + (float)sx * pw * 1.40f, 0.675f, c.z + (float)sz * pd * 1.42f},
+                    draw_lantern_3d((Vector3){c.x + (float)sx * pw * 1.40f, scale_castle_y(0.675f, ys),
+                                              c.z + (float)sz * pd * 1.42f},
                                     rad * 0.98f, lan_c, gold_c);
                 }
             }
@@ -4351,15 +4405,15 @@ static void draw_castle_dynamic_3d(int r)
                  * (z = 0.85 rad, y 0.63) and short enough to stay under it; the cloths fly inwards towards
                  * the stair, because outwards they would run into the front corner pavilions */
                 for (int sx = -1; sx <= 1; sx += 2) {
-                    Vector3 fb = {c.x + (float)sx * rad * 0.42f, 0.11f, c.z + hw * 0.99f};
-                    draw_castle_banner_3d(fb, 0.44f, rad * 0.32f, -(float)sx, owner_c,
+                    Vector3 fb = {c.x + (float)sx * rad * 0.42f, scale_castle_y(0.11f, ys), c.z + hw * 0.99f};
+                    draw_castle_banner_3d(fb, 0.44f * ys, rad * 0.32f, -(float)sx, owner_c,
                                           (float)g.now * 4.6f + (float)r + (float)sx * 0.7f);
                 }
             }
         }
     }
 
-    /* 關隘 / 大城 walls: drawn each frame (their bars are transformed cubes, which the mesh recorder can't take) */
+    /* 關隘 / 重鎮 walls: drawn each frame (their bars are transformed cubes, which the mesh recorder can't take) */
     if (!is_hq) {
         Color ink_edge = gf ? Fade((Color){48, 40, 32, 255}, vis ? 0.52f : 0.28f) : Fade(C_BRONZE, vis ? 0.34f : 0.16f);
         draw_terrain_extras_3d(r, c, rad, vis, owner_c, ink_edge);
@@ -5270,6 +5324,49 @@ static void copy_still(void)
     rlEnableFramebuffer(map_rt.id);
 }
 
+/* ---------- camera moves for the intro (gui_intro.c) ---------- */
+
+static void cam_unwrap_yaw(void)
+{
+    float w = fmodf(cam_yaw, 2.0f * CAM_PI); /* the shortest turn back to DEF_YAW */
+    if (w > CAM_PI)
+        w -= 2.0f * CAM_PI;
+    if (w < -CAM_PI)
+        w += 2.0f * CAM_PI;
+    cam_yaw = w;
+}
+
+void map_cam_focus(int r, float dist, float lift)
+{
+    if (r < 0 || r >= g.s.map.n)
+        return;
+    Vector3 p = castle_pos_3d(r, 0.0f);
+    map_cam_frame(p.x, p.z + dist * lift, dist);
+}
+
+void map_cam_frame(float pan_x, float pan_z, float dist)
+{
+    cam_unwrap_yaw();
+    tgt_yaw = DEF_YAW;
+    tgt_pitch = DEF_PITCH;
+    tgt_dist = fminf(MAX_DIST, fmaxf(MIN_DIST, dist));
+    tgt_pan_x = pan_x;
+    tgt_pan_z = pan_z;
+    clamp_pan();
+}
+
+void map_cam_overview(void)
+{
+    cam_unwrap_yaw();
+    tgt_yaw = DEF_YAW;
+    tgt_pitch = DEF_PITCH;
+    tgt_dist = DEF_DIST;
+    tgt_pan_x = 0.0f;
+    tgt_pan_z = 0.0f;
+}
+
+void map_cam_ease(float per_sec) { cam_ease = per_sec > 0.0f ? per_sec : 12.0f; }
+
 void map_prepare_3d(void)
 {
     if (g.map.width < 16.0f || g.map.height < 16.0f)
@@ -5433,7 +5530,7 @@ static bool point_occluded_by_castle(Vector3 pt, int skip_r)
         bool hq = m->type[c] == REGION_HQ;
         Vector3 cc = castle_pos_3d(c, 0.0f);
         float R = castle_rad_3d(c) * (hq ? 0.92f : 0.82f);
-        float H = hq ? 1.48f : 0.90f;
+        float H = scale_castle_y(hq ? 1.48f : 0.90f, castle_y_scale(c));
         float ox = o.x - cc.x, oz = o.z - cc.z;
         if (a < 1e-6f) {
             if (ox * ox + oz * oz < R * R && pt.y < H && o.y > H)
@@ -5456,6 +5553,18 @@ static bool point_occluded_by_castle(Vector3 pt, int skip_r)
             return true;
     }
     return false;
+}
+
+Color gui_castle_kind_color(int r)
+{
+    const Map *m = &g.s.map;
+    if (r < 0 || r >= m->n || m->type[r] == REGION_HQ)
+        return (Color){44, 36, 30, 240};
+    return m->kind[r] == KIND_PASS        ? (Color){104, 86, 62, 240}
+           : m->kind[r] == KIND_CITY      ? (Color){104, 64, 116, 240}
+           : m->trait[r] == TRAIT_FORT     ? (Color){66, 84, 104, 240}
+           : m->trait[r] == TRAIT_BARRACKS ? (Color){156, 52, 38, 240}
+                                           : (Color){178, 128, 34, 240};
 }
 
 static void draw_castle_hud(int r, Rectangle clip)
@@ -5490,12 +5599,12 @@ static void draw_castle_hud(int r, Rectangle clip)
     }
     else
         gui_region_name(r, rn);
-    float nfsz = fmaxf(FS(15), fminf(FS(17), pr * 0.42f));
-    float max_tw = FS(128);
+    float nfsz = fmaxf(FS(12.5f), fminf(FS(16.5f), pr * 0.44f));
+    float max_tw = FS(116);
     Vector2 lts = text_size(label, nfsz);
     float ltw = fminf(max_tw, lts.x);
-    float pw = fmaxf(FS(32), ltw + FS(14));
-    float ph = fmaxf(FS(20), fmaxf(nfsz, lts.y) + FS(6));
+    float pw = fmaxf(FS(26), ltw + FS(10));
+    float ph = fmaxf(FS(18), fmaxf(nfsz, lts.y) + FS(4));
     Rectangle plaque = {front.x - pw * 0.5f, front.y - ph * 0.35f, pw, ph};
     if (!CheckCollisionRecs(plaque, clip))
         return;
@@ -5518,11 +5627,28 @@ static void draw_castle_hud(int r, Rectangle clip)
     else
         text_fit(label, plaque.x + FS(7), plaque.y + (plaque.height - lts.y) * 0.5f, nfsz, max_tw, mul_alpha(ptx, fa));
 
+    /* 2b. castle type docked to the left end of the plaque, one character each: 主 (capital), 關 / 鎮 (R2.11,
+     * R2.12) or 兵 / 塞 / 富 (R2.13); the click menu spells it out. Map facts, so shown under fog too; each type
+     * has its own colour so it reads before the word does. */
+    const char *kind = gui_castle_type_short(r);
+    if (kind) {
+        Color kc = gui_castle_kind_color(r);
+        float ksz = fmaxf(FS(11), nfsz * 0.78f);
+        float kw = text_size(kind, ksz).x + FS(7);
+        Rectangle chip = {plaque.x - kw + FS(1), plaque.y, kw, plaque.height};
+        if (CheckCollisionRecs(chip, clip)) {
+            float kround = theme_is_gufeng() ? 0.20f : 0.5f;
+            DrawRectangleRounded(chip, kround, 6, mul_alpha(kc, fa));
+            DrawRectangleRoundedLinesEx(chip, kround, 6, 1.0f, mul_alpha(Fade(pbd, 0.85f), fa));
+            text_center(kind, chip, ksz, mul_alpha((Color){252, 246, 232, 255}, fa));
+        }
+    }
+
     /* 2c. unit count docked to the right end of the name plaque: one label per castle, nothing floats over the roofs */
     {
         float ta = fa;
         float fsz = nfsz;
-        float badge_r = fsz * 0.68f;
+        float badge_r = fsz * 0.62f;
 
         int total_vis = 0, allied_count = 0;
         char ally_tag[48] = "";
@@ -5540,7 +5666,7 @@ static void draw_castle_hud(int r, Rectangle clip)
             }
             char num[16];
             snprintf(num, sizeof num, "%d", total_vis);
-            float bw = fmaxf(badge_r * 2.1f, text_size(num, fsz).x + FS(14));
+            float bw = fmaxf(badge_r * 1.95f, text_size(num, fsz).x + FS(10));
             Rectangle cap = {plaque.x + plaque.width - FS(1), plaque.y, bw, plaque.height};
             if (CheckCollisionRecs(cap, clip)) {
                 float cround = theme_is_gufeng() ? 0.20f : 0.5f;

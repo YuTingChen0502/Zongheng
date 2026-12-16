@@ -38,7 +38,7 @@ static void say_server(const char *line)
     }
 }
 
-bool host_launch(int seats, bool standard, int map, int listen_port, char *err, size_t errlen)
+bool host_launch(int seats, bool standard, int map, bool intro, int listen_port, char *err, size_t errlen)
 {
     if (host_alive())
         return true;
@@ -66,7 +66,9 @@ bool host_launch(int seats, bool standard, int map, int listen_port, char *err, 
     snprintf(p_arg, sizeof p_arg, "%d", listen_port);
     char m_arg[8];
     snprintf(m_arg, sizeof m_arg, "%d", map >= 0 && map < ROOM_MAPS ? map : 0);
-    char *argv[12];
+    char i_arg[8];
+    snprintf(i_arg, sizeof i_arg, "%d", HOST_INTRO_SEC);
+    char *argv[16];
     int na = 0;
     argv[na++] = server;
     argv[na++] = "-n";
@@ -77,6 +79,10 @@ bool host_launch(int seats, bool standard, int map, int listen_port, char *err, 
     argv[na++] = client;
     if (standard)
         argv[na++] = "--standard";
+    if (intro) { /* 開局介紹: a longer start countdown, which every zh-gui in the room fills with its intro */
+        argv[na++] = "--intro";
+        argv[na++] = i_arg;
+    }
     argv[na++] = "--room"; /* size and map stay open until 開始: host_set_room */
     argv[na++] = m_arg;
     argv[na] = NULL;

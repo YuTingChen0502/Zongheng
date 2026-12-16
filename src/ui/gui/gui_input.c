@@ -915,10 +915,15 @@ static void context_menu(void)
         {"取消", true},
     };
     int n = (int)(sizeof items / sizeof items[0]);
-    char rn[REGION_NAME_LEN], title[32];
+    char rn[REGION_NAME_LEN], title[96], note[48];
     gui_region_name(r, rn);
-    snprintf(title, sizeof title, "城池 %s", rn);
-    float w = FS(290), ih = FS(42), h = FS(40) + ih * (float)n;
+    const char *kind = gui_castle_type(r);
+    gui_castle_type_note(r, note, sizeof note);
+    if (kind) /* 要塞 合肥：守方戰力 ×1.25 */
+        snprintf(title, sizeof title, "%s %s：%s", kind, rn, note);
+    else
+        snprintf(title, sizeof title, "城池 %s", rn);
+    float w = fmaxf(FS(290), text_size(title, FS(16)).x + FS(24)), ih = FS(42), h = FS(40) + ih * (float)n;
     Rectangle box = {g.menu_pos.x, g.menu_pos.y, w, h};
     if (box.x + w > GetScreenWidth())
         box.x = (float)GetScreenWidth() - w - FS(4);
