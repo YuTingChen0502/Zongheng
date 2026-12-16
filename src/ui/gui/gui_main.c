@@ -12,6 +12,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef __linux__
+#include <unistd.h>
+#endif
 
 #include "gui.h"
 #include "rlgl.h"
@@ -160,8 +163,24 @@ static void screenshot(const char *name)
     UnloadImage(img);
 }
 
+#ifdef __linux__
+/* On WSL2 without a native DRM render node, Mesa GLX falls back to CPU llvmpipe unless
+ * GALLIUM_DRIVER=d3d12 is set, leaving the host iGPU/GPU unused. Respect explicit user overrides. */
+static void prefer_wsl_gpu(void)
+{
+    if (getenv("GALLIUM_DRIVER") || getenv("LIBGL_ALWAYS_SOFTWARE") || getenv("MESA_LOADER_DRIVER_OVERRIDE"))
+        return;
+    if (access("/dev/dxg", R_OK | W_OK) == 0 && access("/usr/lib/wsl/lib/libd3d12.so", R_OK) == 0 &&
+        access("/dev/dri/renderD128", F_OK) != 0)
+        setenv("GALLIUM_DRIVER", "d3d12", 0);
+}
+#endif
+
 int ui_run(void)
 {
+#ifdef __linux__
+    prefer_wsl_gpu();
+#endif
     SetTraceLogLevel(LOG_WARNING);
     /* FLAG_WINDOW_HIGHDPI: on a Retina screen we get a framebuffer at the display's real resolution, and
      * raylib scales our drawing (done in window points, as GetScreenWidth and the mouse report them) up
