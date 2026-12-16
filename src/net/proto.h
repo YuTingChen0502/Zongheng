@@ -99,7 +99,7 @@ int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, 
 
 /* ---- control messages (player <-> server, peer hello) ---- */
 
-#define PROTO_VERSION 13 /* bump on any wire-format change; the server refuses mismatched clients */
+#define PROTO_VERSION 14 /* bump on any wire-format change; the server refuses mismatched clients */
 #define NAME_LEN 16       /* max player name bytes, not counting the terminator */
 #define MAP_TEXT_MAX 4096
 
@@ -126,14 +126,17 @@ typedef struct {
 } SetupMsg;
 
 /* MSG_LOBBY (server -> player, while waiting for players): seats u8 | preset u8 | match_ticks u32 |
- * n u8 | n x (name, pick u8) | nations u8 | nations x (digit u8, name). Sent to everyone in the lobby
+ * map u8 | map_max u8 | n u8 | n x (name, pick u8) | nations u8 | nations x (digit u8, name). Sent to everyone in the lobby
  * whenever someone joins, leaves or picks a nation. Nations are the map's capitals (HQ digits) a
  * player may choose to start from; none on maps without them. */
 #define NATION_LEN 15
+#define LOBBY_MAP_FIXED 255
 typedef struct {
     uint8_t seats;          /* players the match is for */
     uint8_t preset;         /* enum ParamPreset */
     uint32_t match_ticks;   /* 0 = preset default */
+    uint8_t map;            /* room_maps[] id the host chose, LOBBY_MAP_FIXED = set on the command line */
+    uint8_t map_max;        /* the most seats that map allows */
     uint8_t n;              /* joined so far */
     char name[MAX_P][NAME_LEN + 1];
     uint8_t pick[MAX_P];    /* HQ digit each has picked, 0 = any */

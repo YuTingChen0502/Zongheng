@@ -269,38 +269,11 @@ static bool name_ok(void)
     return true;
 }
 
-/* The map file for the room's 地圖 choice, relative to the repository (the server runs there), or NULL to let
- * the server pick maps/short<n> / std<n> (逐鹿). 舊版 exists only for some player counts. */
-const char *host_map_path(void)
-{
-    static char path[64];
-    if (cfg.host_map == 1)
-        return "maps/qixiong7.txt";
-    if (cfg.host_map == 3)
-        return "maps/sanguo7.txt";
-    if (cfg.host_map == 4)
-        return "maps/chunqiu8.txt";
-    if (cfg.host_map == 5)
-        return "maps/chuhan8.txt";
-    if (cfg.host_map == 2) {
-        const char *dir = GetApplicationDirectory();
-        const char *pre[2] = {cfg.host_standard ? "std" : "short", cfg.host_standard ? "short" : "std"};
-        for (int i = 0; i < 2; i++) {
-            char full[700];
-            snprintf(path, sizeof path, "maps/classic/%s%d.txt", pre[i], cfg.host_seats);
-            snprintf(full, sizeof full, "%s../%s", dir, path);
-            if (access(full, R_OK) == 0)
-                return path;
-        }
-    }
-    return NULL;
-}
-
 static void start_host(void)
 {
     char err[160];
     local_error[0] = '\0';
-    if (host_launch(cfg.host_seats, cfg.host_standard, host_map_path(), cfg.host_port, err, sizeof err)) {
+    if (host_launch(cfg.host_seats, cfg.host_standard, cfg.host_map, cfg.host_port, err, sizeof err)) {
         connect_at = g.now + 0.5; /* let it open its port first */
         config_save();
     } else {
@@ -311,8 +284,8 @@ static void start_host(void)
 static void play_screen(void)
 {
     /* the card grows down from a fixed top, so the tabs stay put when its height changes */
-    float ch = play_tab == 0 ? 798 : 680;
-    Rectangle card = centered(640, 798);
+    float ch = play_tab == 0 ? 586 : 680;
+    Rectangle card = centered(640, 680);
     card.height = FS(ch);
     mcard(card);
     float y = mtitle(card, "開始遊戲");
@@ -348,48 +321,11 @@ static void play_screen(void)
     bool go = false;
     if (play_tab == 0) {
         float cx = x + FS(110);
-        text("人數", x, y + FS(15), FS(M_BODY), C_TEXT);
-        Rectangle minus = {cx, y, FS(60), FS(54)}, plus = {cx + FS(180), y, FS(60), FS(54)};
-        if (mbutton(minus, "−", MB_SECONDARY, !waiting && cfg.host_seats > 2))
-            cfg.host_seats--;
-        char seats[16];
-        snprintf(seats, sizeof seats, "%d 人", cfg.host_seats);
-        text_center(seats, (Rectangle){minus.x + minus.width, y, plus.x - minus.x - minus.width, FS(54)}, FS(26),
-                    C_TEXT);
-        int max_seats = cfg.host_map == 1 || cfg.host_map == 3 ? 7 : MAX_P; /* 戰國七雄, 三國鼎立: seven capitals */
-        if (mbutton(plus, "+", MB_SECONDARY, !waiting && cfg.host_seats < max_seats))
-            cfg.host_seats++;
-        if (cfg.host_seats > max_seats)
-            cfg.host_seats = max_seats;
-        y += FS(74);
-        text("地圖", x, y + FS(15), FS(M_BODY), C_TEXT);
-        /* two rows of three; cfg.host_map keeps its old numbers (0 逐鹿, 1 戰國七雄, 2 舊版) for saved settings */
-        static const char *maps1[] = {"問鼎", "合縱", "赤壁"}, *maps2[] = {"會盟", "鴻門", "棋枰"};
-        static const int id1[] = {0, 1, 3}, id2[] = {4, 5, 2};
-        int s1 = -1, s2 = -1;
-        for (int i = 0; i < 3; i++) {
-            if (cfg.host_map == id1[i])
-                s1 = i;
-            if (cfg.host_map == id2[i])
-                s2 = i;
-        }
-        int n1 = msegment((Rectangle){cx, y, w - FS(110), FS(54)}, maps1, 3, s1, !waiting);
-        int n2 = msegment((Rectangle){cx, y + FS(64), w - FS(110), FS(54)}, maps2, 3, s2, !waiting);
-        if (n1 != s1 && n1 >= 0)
-            cfg.host_map = id1[n1];
-        else if (n2 != s2 && n2 >= 0)
-            cfg.host_map = id2[n2];
-        y += FS(74 + 64);
         text("時長", x, y + FS(15), FS(M_BODY), C_TEXT);
         static const char *len[] = {"短局 5 分鐘", "標準 15 分鐘"};
         cfg.host_standard = msegment((Rectangle){cx, y, w - FS(110), FS(54)}, len, 2, cfg.host_standard, !waiting) == 1;
         y += FS(74);
-        const char *hint = cfg.host_map == 1   ? "合縱（戰國七雄）：七國照歷史位置，最多 7 人，房間裡可選國家；不對稱，秦有函谷關天險。"
-                           : cfg.host_map == 3 ? "赤壁（三國鼎立）：赤壁前夕，曹、孫、劉與四方諸侯，最多 7 人；3 人就是三國。房間裡可選勢力。"
-                           : cfg.host_map == 4 ? "會盟（春秋爭霸）：晉楚爭霸，八國剛好 8 人；鄭、宋夾在晉楚之間。房間裡可選國家。"
-                           : cfg.host_map == 5 ? "鴻門（楚漢相爭）：項羽分封天下後，2 人就是楚漢對決，最多 8 人。房間裡可選國家。"
-                           : cfg.host_map == 2 && !host_map_path() ? "棋枰（舊版方格圖）沒有這個人數，會改用問鼎。"
-                                                                   : "空位由電腦玩家補上。建立後，其他人在「加入房間」輸入你畫面上的位址。";
+        const char *hint = "人數和地圖進了房間再選，空位由電腦玩家補上。建立後，其他人在「加入房間」輸入你畫面上的位址。";
         text_wrap(hint, x, y, FS(M_HINT), w, mhint(), true);
     } else {
         float cx = x + FS(110);
@@ -482,42 +418,135 @@ static void settings_screen(void)
 
 /* ---------- lobby (phase 1, once the server has told us the room) ---------- */
 
+/* What each room map is, for the lobby (room_maps[] ids). */
+static const char *map_about(int id)
+{
+    switch (id) {
+    case 0: return "問鼎：對稱的天下，主城在外圈，靠關隘守門，中間是大城。2 到 8 人。";
+    case 1: return "合縱：戰國七雄照歷史位置，秦有函谷關天險，最多 7 人。";
+    case 2: return "棋枰：舊版方格圖，只有 4、6、7、8 人；其他人數會改用問鼎。";
+    case 3: return "赤壁：赤壁前夕，曹、孫、劉與四方諸侯，最多 7 人；3 人就是三國。";
+    case 4: return "會盟：春秋晉楚爭霸，鄭、宋夾在中間，最多 8 人。";
+    case 5: return "鴻門：項羽分封天下之後，2 人就是楚漢對決，最多 8 人。";
+    default: return "房主用指令開的房間，人數和地圖已經定好。";
+    }
+}
+
+/* The room before the match: its map and size on the left (the host sets them; everyone sees them), who is in
+ * and where they start on the right, the way out and 開始 along the bottom. */
 void lobby_card(void)
 {
-    int seats = g.s.lobby_seats;
+    /* what the host just asked for shows at once, before the room's answer comes back (and a quick second
+     * click counts from it, not from the old size) */
+    static int asked_seats = -1, asked_map = -1;
+    static double asked_at;
+    if (g.now - asked_at > 1.0 || (g.s.lobby_seats == asked_seats && g.s.lobby_map == asked_map))
+        asked_seats = asked_map = -1;
+    int seats = asked_seats >= 0 ? asked_seats : g.s.lobby_seats;
+    int cur_map = asked_map >= 0 ? asked_map : g.s.lobby_map;
     bool host = host_running();
-    float rows = (float)((seats + 1) / 2);
+    bool can_set = host && !host_started() && cur_map >= 0 && cur_map < ROOM_MAPS;
     int nn = g.s.lobby_nnations;
     int nat_rows = nn > 0 ? (nn + 1 + 4) / 5 : 0; /* the nations plus 隨機, five to a row */
-    float h = 40 + 60 + 26 + 32 + rows * 68 + 20 + (host ? 120 : 44) + 60 + 16 + 52 + 40 +
-              (nn > 0 ? 36 + (float)nat_rows * 62 + 12 : 0);
-    Rectangle card = centered(660, h);
+    float rows = (float)((seats + 1) / 2);
+    float right_h = 32 + rows * 58 + (nn > 0 ? 16 + 36 + (float)nat_rows * 56 : 0);
+    float left_h = 118 + 24 + 54 + 24 + 30 + 22 + 80 + (host ? 98 : 0);
+    float h = 100 + fmaxf(left_h, right_h) + 28 + 60 + 40;
+    Rectangle card = centered(1120, h);
     mcard(card);
-    float y = mtitle(card, host ? "你的房間" : "房間");
+    float top = mtitle(card, host ? "你的房間" : "房間");
+    float x = card.x + FS(40), lw = FS(440), rx = x + lw + FS(40), rw = card.x + card.width - FS(40) - rx;
+
+    /* ---- left: map, size, length ---- */
+    float y = top;
+    bool fixed = cur_map < 0 || cur_map >= ROOM_MAPS;
+    float cx = x + FS(80), cw = lw - FS(80);
+    text("地圖", x, y + FS(15), FS(M_BODY), C_TEXT);
+    static const int id1[] = {0, 1, 3}, id2[] = {4, 5, 2}; /* 問鼎 合縱 赤壁 / 會盟 鴻門 棋枰 */
+    for (int r = 0; r < 2; r++) {
+        const int *ids = r ? id2 : id1;
+        float bw = (cw - FS(2 * 8)) / 3;
+        for (int i = 0; i < 3; i++) {
+            Rectangle b = {cx + (float)i * (bw + FS(8)), y + (float)r * FS(64), bw, FS(54)};
+            int id = ids[i];
+            bool sel = !fixed && cur_map == id;
+            bool fits = room_maps[id].max >= g.s.lobby_n; /* a map with fewer capitals than people here: blocked */
+            if (mbutton(b, room_maps[id].name, sel ? MB_SELECTED : MB_SECONDARY, can_set && !sel && fits)) {
+                cfg.host_map = id;
+                if (cfg.host_seats > room_maps[id].max)
+                    cfg.host_seats = room_maps[id].max;
+                asked_seats = seats < room_maps[id].max ? seats : room_maps[id].max;
+                asked_map = id;
+                asked_at = g.now;
+                host_set_room(asked_seats, id);
+                config_save();
+            }
+        }
+    }
+    y += FS(118 + 24);
+    text("人數", x, y + FS(15), FS(M_BODY), C_TEXT);
+    int lo = g.s.lobby_n > 2 ? g.s.lobby_n : 2, hi = fixed ? seats : room_maps[cur_map].max;
+    Rectangle minus = {cx, y, FS(60), FS(54)}, plus = {cx + FS(190), y, FS(60), FS(54)};
+    int want = seats;
+    if (mbutton(minus, "−", MB_SECONDARY, can_set && seats > lo))
+        want = seats - 1;
+    char sz[16];
+    snprintf(sz, sizeof sz, "%d 人", seats);
+    text_center(sz, (Rectangle){minus.x + minus.width, y, plus.x - minus.x - minus.width, FS(54)}, FS(26), C_TEXT);
+    if (mbutton(plus, "+", MB_SECONDARY, can_set && seats < hi))
+        want = seats + 1;
+    if (want != seats) {
+        cfg.host_seats = want;
+        asked_seats = want;
+        asked_map = cur_map;
+        asked_at = g.now;
+        host_set_room(want, cur_map);
+        config_save();
+    }
+    const char *limit = seats >= hi && !fixed ? "已到這張圖的上限" : seats <= lo && g.s.lobby_n > 2 ? "不能少於房裡的人" : "";
+    text_fit(limit, plus.x + plus.width + FS(14), y + (FS(54) - FS(M_HINT)) / 2, FS(M_HINT),
+             x + lw - plus.x - plus.width - FS(14), mhint());
+    y += FS(54 + 24);
     int minutes = g.s.lobby_ticks ? (int)(g.s.lobby_ticks / TICKS_PER_SEC + 59) / 60
                                   : g.s.lobby_preset == PRESET_STANDARD ? 15 : 5;
-    char info[64];
-    snprintf(info, sizeof info, "%d 人局 · %d 分鐘", seats, minutes);
-    text_right(info, card.x + card.width - FS(40), card.y + FS(40), FS(M_BODY), C_DIM);
-    float x = card.x + FS(40), w = card.width - FS(80);
-    y += FS(26);
+    char len[48];
+    snprintf(len, sizeof len, "%d 分鐘一局%s", minutes, g.s.lobby_preset == PRESET_STANDARD ? "（標準）" : "（短局）");
+    text("時長", x, y, FS(M_BODY), C_TEXT);
+    text(len, cx, y, FS(M_BODY), C_DIM);
+    y += FS(30 + 22);
+    text_wrap(map_about(fixed ? -1 : cur_map), x, y, FS(M_HINT), lw, mhint(), true);
+    y += FS(80);
+    if (host) {
+        char addrs[4][16], line[160] = "";
+        int na = host_addresses(addrs, 4), n = 0;
+        for (int i = 0; i < na && i < 2 && n < (int)sizeof line; i++)
+            n += snprintf(line + n, sizeof line - (size_t)n, "%s%s:%d", i ? "　或　" : "", addrs[i], host_port());
+        if (na == 0)
+            snprintf(line, sizeof line, "127.0.0.1:%d（只有這台電腦）", host_port());
+        text("其他人在「加入房間」輸入：", x, y, FS(M_LABEL), C_DIM);
+        Rectangle ab = {x, y + FS(M_LABEL + 10), lw, FS(58)};
+        box_fill(ab, C_FIELD_BG);
+        box_line(ab, FS(1.2f), Fade(C_TEXT, 0.3f));
+        text_center(line, ab, na > 1 ? FS(20) : FS(24), C_TEXT);
+    }
+
+    /* ---- right: seats and nations ---- */
+    y = top;
     char joined[48];
     snprintf(joined, sizeof joined, "已加入 %d / %d", g.s.lobby_n, seats);
-    text(joined, x, y, FS(M_BODY), C_TEXT);
+    text(joined, rx, y, FS(M_BODY), C_TEXT);
     y += FS(32);
-
-    float cw = (w - FS(14)) / 2;
+    float sw = (rw - FS(14)) / 2;
     for (int k = 0; k < seats; k++) {
-        Rectangle c = {x + (float)(k % 2) * (cw + FS(14)), y + (float)(k / 2) * FS(68), cw, FS(56)};
+        Rectangle c = {rx + (float)(k % 2) * (sw + FS(14)), y + (float)(k / 2) * FS(58), sw, FS(48)};
         bool taken = k < g.s.lobby_n;
         if (taken) {
             bool me = strcmp(g.s.lobby_name[k], g.s.def_name) == 0;
             box_fill(c, Fade(C_FIELD_BG, 0.9f));
             box_line(c, FS(1.2f), me ? primary() : Fade(C_TEXT, 0.3f));
-            Rectangle chip = {c.x + FS(12), c.y + FS(12), FS(32), FS(32)};
+            Rectangle chip = {c.x + FS(10), c.y + FS(9), FS(30), FS(30)};
             box_fill(chip, player_color(k));
-            const char *lt = name_initial(g.s.lobby_name[k]);
-            text_center(lt, chip, FS(M_LABEL), on_player());
+            text_center(name_initial(g.s.lobby_name[k]), chip, FS(M_LABEL), on_player());
             char nm[48];
             snprintf(nm, sizeof nm, "%s%s", g.s.lobby_name[k], me ? "（你）" : "");
             float nat_w = 0;
@@ -527,28 +556,27 @@ void lobby_card(void)
                     if (g.s.lobby_pick[k] && g.s.lobby_nation_digit[j] == g.s.lobby_pick[k])
                         nat = g.s.lobby_nation[j];
                 nat_w = text_size(nat, FS(M_BODY)).x + FS(14);
-                text_right(nat, c.x + c.width - FS(14), c.y + (c.height - FS(M_BODY)) / 2, FS(M_BODY),
+                text_right(nat, c.x + c.width - FS(12), c.y + (c.height - FS(M_BODY)) / 2, FS(M_BODY),
                            g.s.lobby_pick[k] ? primary() : mhint());
             }
-            text_fit(nm, c.x + FS(56), c.y + (c.height - FS(M_BODY + 1)) / 2, FS(M_BODY + 1),
-                     c.width - FS(66) - nat_w, C_TEXT);
+            text_fit(nm, c.x + FS(50), c.y + (c.height - FS(M_BODY + 1)) / 2, FS(M_BODY + 1),
+                     c.width - FS(60) - nat_w, C_TEXT);
         } else {
             box_line(c, FS(1.0f), Fade(C_TEXT, 0.18f));
-            text("等待加入…", c.x + FS(56), c.y + (c.height - FS(M_BODY)) / 2, FS(M_BODY), mhint());
+            text("等待加入…", c.x + FS(50), c.y + (c.height - FS(M_BODY)) / 2, FS(M_BODY), mhint());
         }
     }
-    y += rows * FS(68) + FS(20);
-
+    y += rows * FS(58) + FS(16);
     if (nn > 0) { /* pick the nation (capital) to start from; ones others hold are greyed out */
         int mine = -1;
         for (int k = 0; k < g.s.lobby_n; k++)
             if (strcmp(g.s.lobby_name[k], g.s.def_name) == 0)
                 mine = k;
-        text("選擇國家（出生地），沒選的由系統分配：", x, y, FS(M_LABEL), C_DIM);
+        text("選擇國家（出生地），沒選的由系統分配：", rx, y, FS(M_LABEL), C_DIM);
         y += FS(36);
-        float bw = (w - FS(4 * 10)) / 5;
+        float bw = (rw - FS(4 * 10)) / 5;
         for (int j = 0; j <= nn; j++) {
-            Rectangle b = {x + (float)(j % 5) * (bw + FS(10)), y + (float)(j / 5) * FS(62), bw, FS(52)};
+            Rectangle b = {rx + (float)(j % 5) * (bw + FS(10)), y + (float)(j / 5) * FS(56), bw, FS(46)};
             int digit = j < nn ? g.s.lobby_nation_digit[j] : 0;
             const char *lab = j < nn ? g.s.lobby_nation[j] : "隨機";
             bool held = false;
@@ -558,41 +586,24 @@ void lobby_card(void)
             if (mbutton(b, lab, sel ? MB_SELECTED : MB_SECONDARY, mine >= 0 && !held && !sel))
                 ui_pick_nation(digit);
         }
-        y += (float)nat_rows * FS(62) + FS(12);
     }
 
+    /* ---- bottom: leave, watch, start ---- */
+    Rectangle q = {x, card.y + card.height - FS(40 + 60), (card.width - FS(80) - FS(28)) / 3, FS(60)};
+    Rectangle mid = {q.x + q.width + FS(14), q.y, q.width, q.height};
+    Rectangle go = {mid.x + mid.width + FS(14), q.y, q.width, q.height};
     if (host) {
-        char addrs[4][16], line[160] = "";
-        int na = host_addresses(addrs, 4), n = 0;
-        for (int i = 0; i < na && i < 2 && n < (int)sizeof line; i++)
-            n += snprintf(line + n, sizeof line - (size_t)n, "%s%s:%d", i ? "　或　" : "", addrs[i], host_port());
-        if (na == 0)
-            snprintf(line, sizeof line, "127.0.0.1:%d（只有這台電腦）", host_port());
-        text("其他人在「加入房間」輸入：", x, y, FS(M_LABEL), C_DIM);
-        Rectangle ab = {x, y + FS(M_LABEL + 10), w, FS(58)};
-        box_fill(ab, C_FIELD_BG);
-        box_line(ab, FS(1.2f), Fade(C_TEXT, 0.3f));
-        text_center(line, ab, FS(24), C_TEXT);
-        y += FS(120);
-        Rectangle go = {x, y, w, FS(60)};
         bool can = !host_started();
-        const char *lab = host_started() ? "開局中…" : g.s.lobby_n < seats ? "開始（空位補電腦玩家）" : "開始";
+        const char *lab = host_started() ? "開局中…" : g.s.lobby_n < seats ? "開始（空位補電腦）" : "開始";
         if (mbutton(go, lab, MB_PRIMARY, can) || (can && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))))
             host_start_match();
     } else {
         int dots = (int)(g.now * 2) % 4;
         char wait[48];
-        snprintf(wait, sizeof wait, "等待房主開始%.*s", dots, "...");
-        text(wait, x, y + FS(8), FS(M_BODY), C_DIM);
-        y += FS(44);
-        Rectangle go = {x, y, w, FS(60)};
-        mbutton(go, "人數到齊或房主按開始，就會開局", MB_SECONDARY, false);
-    }
-    Rectangle q = {x, card.y + card.height - FS(40 + 52), w, FS(52)};
-    if (!host) { /* give up the seat and watch instead (the host's window runs the room, so it stays a player) */
-        q.width = (w - FS(14)) / 2;
-        Rectangle wb = {q.x + q.width + FS(14), q.y, q.width, q.height};
-        if (mbutton(wb, "改為觀戰", MB_SECONDARY, true) || IsKeyPressed(KEY_W)) {
+        snprintf(wait, sizeof wait, "等房主開始%.*s", dots, "...");
+        mbutton(go, wait, MB_SECONDARY, false);
+        /* give up the seat and watch instead (the host's window runs the room, so it stays a player) */
+        if (mbutton(mid, "改為觀戰", MB_SECONDARY, true) || IsKeyPressed(KEY_W)) {
             char err[160];
             if (!spectate_launch(g.s.def_server, err, sizeof err))
                 snprintf(local_error, sizeof local_error, "%s", err);

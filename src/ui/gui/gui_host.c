@@ -1,7 +1,8 @@
 /* gui_host.c - 建立房間: run zh-server from the window, so hosting needs no second terminal
  *
  * The server is the same program as always (build/zh-server next to zh-gui), started with the
- * room's settings; its stdin is a pipe from us, so the host's 開始 button just types `start`
+ * room's settings; its stdin is a pipe from us, so the lobby's 人數/地圖 type `seats N` / `map ID`,
+ * the host's 開始 button just types `start`
  * (fill the empty seats with bots) and leaving types `quit`. Its output goes to
  * zh-server.log next to the programs. The match and its log (game.zhlog) are exactly what the
  * terminal way gives.
@@ -37,7 +38,7 @@ static void say_server(const char *line)
     }
 }
 
-bool host_launch(int seats, bool standard, const char *map, int listen_port, char *err, size_t errlen)
+bool host_launch(int seats, bool standard, int map, int listen_port, char *err, size_t errlen)
 {
     if (host_alive())
         return true;
@@ -63,9 +64,9 @@ bool host_launch(int seats, bool standard, const char *map, int listen_port, cha
     char n_arg[8], p_arg[8];
     snprintf(n_arg, sizeof n_arg, "%d", seats);
     snprintf(p_arg, sizeof p_arg, "%d", listen_port);
-    char m_arg[128];
-    snprintf(m_arg, sizeof m_arg, "%s", map ? map : "");
-    char *argv[10];
+    char m_arg[8];
+    snprintf(m_arg, sizeof m_arg, "%d", map >= 0 && map < ROOM_MAPS ? map : 0);
+    char *argv[12];
     int na = 0;
     argv[na++] = server;
     argv[na++] = "-n";
@@ -76,10 +77,8 @@ bool host_launch(int seats, bool standard, const char *map, int listen_port, cha
     argv[na++] = client;
     if (standard)
         argv[na++] = "--standard";
-    if (map && map[0]) {
-        argv[na++] = "-m";
-        argv[na++] = m_arg;
-    }
+    argv[na++] = "--room"; /* size and map stay open until 開始: host_set_room */
+    argv[na++] = m_arg;
     argv[na] = NULL;
 
     pid_t child = fork();
@@ -144,6 +143,15 @@ void host_start_match(void)
         return;
     say_server("start\n");
     started = true;
+}
+
+void host_set_room(int seats, int map)
+{
+    if (!host_alive() || started)
+        return;
+    char line[48];
+    snprintf(line, sizeof line, "map %d\nseats %d\n", map, seats);
+    say_server(line);
 }
 
 void host_stop(void)

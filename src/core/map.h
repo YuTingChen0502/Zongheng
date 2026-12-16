@@ -26,6 +26,17 @@
 #define REGION_NAME_LEN 16 /* bytes for a castle name and its terminator: 4 CJK characters plus slack */
 #define TLABEL_LEN 16
 
+/* The maps a room can be set to (建立房間 / 大廳). ids are saved in gui.ini and sent in MSG_LOBBY, so keep them.
+ * file NULL: maps/short<n> or std<n> for the room's size; ROOM_MAP_CLASSIC: maps/classic/ when it has that size. */
+#define ROOM_MAPS 6
+#define ROOM_MAP_CLASSIC 2
+typedef struct {
+    const char *name; /* the menu name */
+    const char *file; /* relative to the repository */
+    int max;          /* most players: one per capital */
+} RoomMap;
+extern const RoomMap room_maps[ROOM_MAPS];
+
 /* Scenery drawn by the graphical interface only; the rules never look at it. */
 enum TerrainLine { TLINE_RIVER = 0, TLINE_RANGE = 1, TLINE_SEA = 2 };
 

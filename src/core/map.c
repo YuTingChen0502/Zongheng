@@ -1,5 +1,14 @@
 #include "map.h"
 
+const RoomMap room_maps[ROOM_MAPS] = {
+    {"問鼎", NULL, MAX_P},
+    {"合縱", "maps/qixiong7.txt", 7},
+    {"棋枰", NULL, MAX_P},
+    {"赤壁", "maps/sanguo7.txt", 7},
+    {"會盟", "maps/chunqiu8.txt", 8},
+    {"鴻門", "maps/chuhan8.txt", 8},
+};
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

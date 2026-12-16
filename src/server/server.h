@@ -100,6 +100,8 @@ typedef struct {
     uint8_t preset;
     uint32_t match_ticks;
     bool autostart;
+    int room_map;            /* --room: room_maps[] id, set from the lobby (stdin `map`, `seats`); -1 = fixed by -n/-m */
+    bool start_asked;        /* the host typed start: begin as soon as every seat is filled */
     int nnations;            /* the map's capitals players may pick (nations_scan), -1 = not scanned yet */
     uint8_t nation_digit[MAX_P];
     char nation[MAX_P][NATION_LEN + 1];
@@ -216,6 +218,8 @@ void set_state(ServerState st);
 void anomaly(const Conn *c, uint8_t type);
 bool counted(int p);
 int joined_count(void);
+int room_max(void);
+void room_resolve_map(void);
 void conn_close(int i, const char *why);
 void send_to(int i, uint8_t type, const void *p, uint16_t len);
 void broadcast(uint8_t type, const void *p, uint16_t len);

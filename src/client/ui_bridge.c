@@ -80,6 +80,8 @@ void ui_snapshot(UiSnapshot *s)
     s->lobby_n = G.lobby.n;
     s->lobby_preset = G.lobby.preset;
     s->lobby_ticks = G.lobby.match_ticks;
+    s->lobby_map = G.lobby.map;
+    s->lobby_map_max = G.lobby.map_max;
     for (int k = 0; k < G.lobby.n && k < MAX_P; k++) {
         /* on a historical map a computer player's famous name depends on the capital it gets at the start */
         if (G.lobby.nnations > 0 && strncmp(G.lobby.name[k], "bot", 3) == 0)

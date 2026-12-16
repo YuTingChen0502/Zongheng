@@ -166,6 +166,8 @@ void lobby_send(void)
     m.seats = (uint8_t)S.nplayers;
     m.preset = S.preset;
     m.match_ticks = S.match_ticks;
+    m.map = S.room_map >= 0 ? (uint8_t)S.room_map : LOBBY_MAP_FIXED;
+    m.map_max = (uint8_t)room_max();
     for (int i = 0; i < MAX_CONN && m.n < MAX_P; i++)
         if (S.conn[i].fd >= 0 && S.conn[i].joined) {
             m.pick[m.n] = S.conn[i].pick;

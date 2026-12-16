@@ -116,10 +116,12 @@ build/zh-gui --name alice --server 127.0.0.1:7700   # or skip the menu and conne
 build/zh-replay-gui game.zhlog # watch a recorded match in a window
 ```
 
-**建立房間** runs `build/zh-server` for you in the background (seats 2–8, 5 or 15 minutes; its output
-goes to `build/zh-server.log`), shows the addresses others should type into **加入房間**, and the host's
-**開始** fills the empty seats with bots (the same as typing `start` at the server). The lobby lists who
-has joined (`MSG_LOBBY`). **設定** has full screen (also `F11`), window size, volume and mute, your
+**建立房間** runs `build/zh-server --room` for you in the background (5 or 15 minutes; its output
+goes to `build/zh-server.log`). In the room the host picks the map and the number of seats (2 up to the
+map's capitals; never fewer than the people already in), others see it change, someone joining a full room
+adds a seat until the map's limit, and the host's **開始** fills the empty seats with bots (the same as
+typing `start` at the server; `seats N` and `map ID` work there too). The lobby lists who has joined and
+which nation each picked (`MSG_LOBBY`). **設定** has full screen (also `F11`), window size, volume and mute, your
 default name and server, and the key list; it is kept in `~/.config/zongheng/gui.ini`. In a match,
 `Esc` (with nothing selected) or the 選單 button opens a menu with 繼續 / 設定 / 離開; the match keeps running.
 Running `zh-server` by hand in a terminal still works as before.
