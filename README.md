@@ -82,12 +82,12 @@ Alliances and secret lines (R4, R6.4):
 | `d` | defect: leave every alliance you are in; your units stay and fight the alliance on the spot, earn no merit, and everyone sees you for a while (R4.7) |
 | `c` then a letter | open a secret line to that player, or hang up if you are already on one with them |
 | `m` | type a line message (`Tab` cycles quick phrases using the cursor cell, `Enter` sends, `Esc` cancels) |
-| `v` | voice line (experimental): turn your microphone on or off while on a line |
 
 Allies show in a cell as `A3+B2`. Line text goes straight to the other player over the peer link,
 never through the server; an idle line hangs up by itself.
 
-Voice (R6.4, P1, experimental) needs sox (`brew install sox` / `apt install sox`): the client runs
+Voice (R6.4, P1, experimental) has no key in either interface since 12/16; the code stays and only the
+integration test turns it on (`--test-voice-bots`). It needs sox (`brew install sox` / `apt install sox`): the client runs
 `rec` and `play` (8 kHz 8-bit mu-law, 8 KB/s) and sends 0.1 s frames straight to the other end of
 the line. Voice is never copied to a tap. `ZH_VOICE_REC` / `ZH_VOICE_PLAY` replace the two commands
 (run by `/bin/sh`; the integration test uses stand-ins).

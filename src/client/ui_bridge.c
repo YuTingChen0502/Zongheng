@@ -196,7 +196,7 @@ bool ui_send_line(const char *text)
     pthread_mutex_unlock(&G.mx);
     if (len <= 0)
         return false;
-    snprintf(shown, sizeof shown, "[密線] 你 → %s：%s", pn(peer), text);
+    snprintf(shown, sizeof shown, "[密函] 你 → %s：%s", pn(peer), text);
     log_line(TONE_LINE, shown);
     return true;
 }

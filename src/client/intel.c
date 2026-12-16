@@ -3,7 +3,7 @@
 
 /* ---------- intel cards (R6.6, 5.5) ---------- */
 
-static const char *card_name(int kind) { return kind == CARD_WATCH ? "監視" : kind == CARD_TAP ? "監聽" : "?"; }
+static const char *card_name(int kind) { return kind == CARD_WATCH ? "斥候" : kind == CARD_TAP ? "細作" : "?"; }
 
 static void send_intel(uint8_t type, const IntelMsg *m)
 {
@@ -125,7 +125,7 @@ void on_intel(uint8_t type, const uint8_t *p, uint16_t len)
         char text[LINE_TEXT_MAX + 1];
         if (proto_decode_tap_text(p, len, &a, &b, text, sizeof text) < 0 || a >= G.n || b >= G.n)
             return;
-        snprintf(line, sizeof line, "[監聽] %s→%s：%s", pn(a), pn(b), text);
+        snprintf(line, sizeof line, "[細作] %s→%s：%s", pn(a), pn(b), text);
         log_line(TONE_LINE, line);
         G.stat_intel++;
         return;
@@ -166,7 +166,7 @@ void on_intel(uint8_t type, const uint8_t *p, uint16_t len)
             return;
         region_name(m.b, rn);
         region_name(m.dest, rd);
-        snprintf(line, sizeof line, "[監視] %s 的 %d 人從 %s 出發，目的地 %s", pn(m.a), m.count, rn, rd);
+        snprintf(line, sizeof line, "[斥候] %s 的 %d 人從 %s 出發，目的地 %s", pn(m.a), m.count, rn, rd);
         log_line(TONE_ALERT, line);
         G.stat_intel++;
         break;
@@ -181,7 +181,7 @@ void on_intel(uint8_t type, const uint8_t *p, uint16_t len)
             G.mytap[slot].a = (int8_t)m.a;
             G.mytap[slot].b = (int8_t)m.b;
             G.mytap[slot].until = (int32_t)m.until;
-            snprintf(line, sizeof line, "開始監聽 %s 和 %s 的密線", pn(m.a), pn(m.b));
+            snprintf(line, sizeof line, "細作開始盯 %s 和 %s 的密函", pn(m.a), pn(m.b));
             log_line(TONE_LINE, line);
         } else if (m.a == G.me || m.b == G.me) { /* quietly copy our lines; nothing on screen (5.5) */
             G.copy_until[m.a == G.me ? m.b : m.a] = (int32_t)m.until;
@@ -189,7 +189,7 @@ void on_intel(uint8_t type, const uint8_t *p, uint16_t len)
         break;
     case MSG_NOISE:
         if (m.a < G.n) {
-            snprintf(line, sizeof line, "與 %s 的線路有雜音……", pn(m.a));
+            snprintf(line, sizeof line, "與 %s 往來的密函似乎被人截看……", pn(m.a));
             log_line(TONE_ALERT, line);
         }
         break;

@@ -255,15 +255,15 @@ static void log_events(Playback *pb, const Events *ev, int32_t tick)
                 pb_say(pb, TONE_BAD, "[%d] 交火 %s：同歸於盡", tick, rn);
             break;
         case EV_CAPTURE: pb_say(pb, TONE_GOOD, "[%d] %c 佔領 %s", tick, a, rn); break;
-        case EV_ELIMINATED: pb_say(pb, TONE_BAD, "[%d] %c 全軍覆沒，已淘汰", tick, a); break;
+        case EV_ELIMINATED: pb_say(pb, TONE_BAD, "[%d] %c 全軍覆沒，就此覆滅", tick, a); break;
         case EV_ENDGAME: pb_say(pb, TONE_BAD, "[%d] 收網開始，得分加倍", tick); break;
         case EV_REVEAL_FAIL: pb_say(pb, TONE_ALERT, "[%d] %c 揭曉失敗，退回 %s", tick, a, rn); break;
         case EV_JOIN:
-            pb_say(pb, TONE_PLAIN, "[%d] %c %s %c 的聯手（%s）", tick, a, e->value ? "加入" : "被拒於", b, rn);
+            pb_say(pb, TONE_PLAIN, "[%d] %c %s %c 的盟軍（%s）", tick, a, e->value ? "投入" : "被拒於", b, rn);
             break;
         case EV_DEFECT: pb_say(pb, TONE_BAD, "[%d] %c 倒戈（%s）", tick, a, rn); break;
-        case EV_LINE_OPEN: pb_say(pb, TONE_LINE, "[%d] %c 和 %c 開密線", tick, a, b); break;
-        case EV_LINE_CLOSE: pb_say(pb, TONE_LINE, "[%d] %c 掛斷 %c 的密線", tick, a, b); break;
+        case EV_LINE_OPEN: pb_say(pb, TONE_LINE, "[%d] %c 遣密使與 %c 往來", tick, a, b); break;
+        case EV_LINE_CLOSE: pb_say(pb, TONE_LINE, "[%d] %c 召回與 %c 往來的密使", tick, a, b); break;
         case EV_HQ_BLOCKED: pb_say(pb, TONE_ALERT, "[%d] %c 被 %c 主城的開局保護擋回", tick, a, b); break;
         /* EV_INVALID_CMD is not logged: bots hit it all the time (their orders take effect two
          * ticks later, when the units may be gone), and it drowned the spectator's log. */

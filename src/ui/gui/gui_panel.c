@@ -41,7 +41,7 @@ void header_draw(void)
             int iv = p->spawn_interval;
             int rem = (iv - w->tick % iv + TICKS_PER_SEC - 1) / TICKS_PER_SEC;
             char sp[32];
-            snprintf(sp, sizeof sp, "產兵 %d 秒", rem);
+            snprintf(sp, sizeof sp, "徵兵 %d 秒", rem);
             text_right(sp, cx - m.x / 2 - FS(20), FS(15), FS(16), C_DIM);
         }
         /* match progress, endgame stretch in red */
@@ -109,7 +109,7 @@ static void fmt_score(int64_t s, char *out, size_t n)
 static float scoreboard(float x, float y, float w)
 {
     const World *wd = &g.s.world;
-    y = section("積分榜", x, y, w);
+    y = section("功勳榜", x, y, w);
     int order[MAX_P];
     score_order(order);
     float row = g.s.n > 6 ? FS(26) : FS(30);
@@ -135,24 +135,24 @@ static float scoreboard(float x, float y, float w)
         /* one tag at most, and only for something out of the ordinary */
         float tx = x + FS(50) + w * 0.42f;
         if (wd->eliminated[k])
-            text("淘汰", tx, y + ty + FS(1), FS(15), C_RED);
+            text("覆滅", tx, y + ty + FS(1), FS(15), C_RED);
         else if (wd->offline[k])
             text("離線", tx, y + ty + FS(1), FS(15), C_RED);
         else if (wd->tick < wd->exposed_until[k])
-            text("倒戈曝光", tx, y + ty + FS(1), FS(15), C_RED);
+            text("叛跡敗露", tx, y + ty + FS(1), FS(15), C_RED);
         else if (g.v.spotlit[k] && wd->score[k] > 0 && nspot < g.s.n)
-            text("領先·全場可見", tx, y + ty + FS(1), FS(15), C_GOLD);
+            text("眾矢之的", tx, y + ty + FS(1), FS(15), C_GOLD);
         else if (!g.s.replay && k != g.s.me && !(wd->allow[g.s.me] >> k & 1))
-            text("不准加入", tx, y + ty + FS(1), FS(15), C_FAINT);
+            text("未許盟", tx, y + ty + FS(1), FS(15), C_FAINT);
         char sc[24];
         fmt_score(ui_final_score(&g.s, k), sc, sizeof sc);
         text_right(sc, x + w - FS(8), y + ty, FS(17), C_TEXT);
         if (mouse_in(r) && ui_live()) {
-            char tip[160];
+            char tip[320];
             snprintf(tip, sizeof tip, "%s：%s 分%s%s%s", pname(k), sc,
-                     g.v.spotlit[k] && wd->score[k] > 0 ? "\n領先者：這位玩家的人馬所有人都看得到" : "",
-                     wd->tick < wd->exposed_until[k] ? "\n剛倒戈：一段時間內全場都看得到這位玩家" : "",
-                     wd->line[k] >= 0 ? "\n正在講密線" : "");
+                     g.v.spotlit[k] && wd->score[k] > 0 ? "\n眾矢之的：積分領先，這位玩家的人馬所有人都看得到" : "",
+                     wd->tick < wd->exposed_until[k] ? "\n叛跡敗露：剛倒戈，一段時間內全場都看得到這位玩家" : "",
+                     wd->line[k] >= 0 ? "\n正與人密使往來" : "");
             tooltip(tip);
         }
         y += row;
@@ -196,7 +196,7 @@ static float me_block(float x, float y, float w)
         cx -= FS(82);
         Color cc = !known ? C_FAINT : watch ? C_GOLD : C_MAGENTA;
         bool can = known && !g.s.replay && g.s.phase == 4;
-        const char *lab = !known ? "…" : watch ? "監視" : "監聽";
+        const char *lab = !known ? "…" : watch ? "斥候" : "細作";
         if (can ? button_colored(card, lab, cc, true) : (button_colored(card, lab, cc, false), false)) {
             if (watch)
                 act_watch(g.cur);
@@ -205,8 +205,8 @@ static float me_block(float x, float y, float w)
         }
         if (mouse_in(card) && ui_live())
             tooltip(!known ? "卡種還在路上"
-                    : watch ? "監視游標所在城（W）：它和鄰城一段時間內可見，從那裡出發的行軍會露出目的地"
-                            : "監聽兩人的密線（E）：他們的訊息會複製給你，對方可能聽到雜音");
+                    : watch ? "斥候（W）：游標所在城和鄰城一段時間內可見，從那裡出發的行軍會露出目的地"
+                            : "細作（E）：截下兩人之間的密函抄送給你，對方可能察覺有人竊聽");
     }
     y += FS(46);
 
@@ -214,7 +214,7 @@ static float me_block(float x, float y, float w)
     char b[96];
     if (g.s.watch_until > wd->tick) {
         snprintf(b, sizeof b, "剩 %d 秒", (g.s.watch_until - wd->tick + TICKS_PER_SEC - 1) / TICKS_PER_SEC);
-        y = status_line(x, y, w, "監視", C_GOLD, b);
+        y = status_line(x, y, w, "斥候", C_GOLD, b);
     }
     for (int i = 0; i < g.s.ntap; i++) {
         bool dup = false; /* several cards on one pair: show the one that lasts longest */
@@ -224,9 +224,9 @@ static float me_block(float x, float y, float w)
                 dup = true;
         if (dup)
             continue;
-        snprintf(b, sizeof b, "%s↔%s 的密線，剩 %d 秒", pname(g.s.tap[i].a), pname(g.s.tap[i].b),
+        snprintf(b, sizeof b, "%s↔%s 的密函，剩 %d 秒", pname(g.s.tap[i].a), pname(g.s.tap[i].b),
                  (g.s.tap[i].until - wd->tick + TICKS_PER_SEC - 1) / TICKS_PER_SEC);
-        y = status_line(x, y, w, "監聽", C_MAGENTA, b);
+        y = status_line(x, y, w, "細作", C_MAGENTA, b);
     }
     /* alliances we are in (R4.3), leader first */
     int shown = 0;
@@ -245,16 +245,15 @@ static float me_block(float x, float y, float w)
         int n = snprintf(who, sizeof who, "%s", pname(al->leader));
         for (int j = 0; j < al->nmembers && n < (int)sizeof who - 3; j++)
             n += snprintf(who + n, sizeof who - (size_t)n, "+%s", pname(al->members[j]));
-        snprintf(b, sizeof b, "%s 在 %s（%s 帶頭）", who, where, pname(al->leader));
-        y = status_line(x, y, w, "聯手", C_GREEN, b);
+        snprintf(b, sizeof b, "%s 在 %s（%s 為盟主）", who, where, pname(al->leader));
+        y = status_line(x, y, w, "結盟", C_GREEN, b);
         shown++;
     }
     if (!g.s.replay) {
         int peer = wd->line[me];
         if (peer >= 0) {
-            snprintf(b, sizeof b, "與 %s %s", pname(peer),
-                     g.s.voice_on ? "語音中" : "");
-            y = status_line(x, y, w, "密線", C_MAGENTA, b);
+            snprintf(b, sizeof b, "與 %s 互通密函", pname(peer));
+            y = status_line(x, y, w, "密使", C_MAGENTA, b);
         }
     }
     return y + FS(6);
@@ -262,37 +261,38 @@ static float me_block(float x, float y, float w)
 
 static float actions(float x, float y, float w)
 {
-    y = section("行動", x, y, w);
+    y = section("號令", x, y, w);
     bool live = g.s.phase == 4 && !g.s.replay && !g.s.world.eliminated[g.s.me];
     int cur = g.cur;
     bool in_line = g.s.world.line[g.s.me] >= 0;
-    const char *pct_label = g.send_pct == 50 ? "派兵：一半" : "派兵：全部";
+    const char *pct_label = g.send_pct == 50 ? "出兵：半數" : "出兵：全軍";
     struct {
         const char *label, *tip;
         Color tint;
-    } b[6] = {
-        {"聯手", "選游標那座城裡的一方加入；人不在那裡就先派過去，抵達時聯手（快捷鍵 A）", C_GREEN},
-        {"倒戈", "離開所有聯手並立刻開火：不拿戰功且全場曝光（快捷鍵 D）", C_RED},
-        {"允許", "選一位玩家，允許/取消他加入你（快捷鍵 P）", C_GREEN},
-        {in_line ? "掛斷" : "密線", "打密線給一位玩家，或掛斷目前的密線（快捷鍵 C）；通話中按 V 開語音（需要 sox）",
+    } b[5] = {
+        {"結盟", "與游標那座城裡的一方結盟；人不在那裡就先派過去，抵達時會合（快捷鍵 A）", C_GREEN},
+        {"倒戈", "脫離所有盟約並立刻開火：不拿戰功，且叛跡全場可見（快捷鍵 D）", C_RED},
+        {"許盟", "選一位玩家，許他與你結盟，或撤回（快捷鍵 P）", C_GREEN},
+        {in_line ? "密函" : "遣使",
+         in_line ? "寫一封密函給對方，直接送到、不經過 server；也可以在這裡召回密使（快捷鍵 C）"
+                 : "遣密使去見一位玩家，接通後就能互通密函（快捷鍵 C）",
          C_MAGENTA},
-        {"傳話", "在密線上傳一句話，直接送到對方、不經過 server（快捷鍵 M）", C_MAGENTA},
-        {pct_label, "拖曳派兵時預設帶走一半或全部（快捷鍵 /；數字鍵可指定人數）", C_BLUE},
+        {pct_label, "拖曳出兵時預設帶走半數或全軍（快捷鍵 /；數字鍵可指定人數）", C_BLUE},
     };
     float bw = (w - FS(8) * 2) / 3, bh = FS(40);
-    for (int i = 0; i < 6; i++) {
-        Rectangle r = {x + (float)(i % 3) * (bw + FS(8)), y + (float)(i / 3) * (bh + FS(8)), bw, bh};
-        bool en = live && (i != 4 || in_line);
-        if (button_colored(r, b[i].label, b[i].tint, en)) {
+    float bw2 = (w - FS(8)) / 2; /* the second row holds two wider buttons */
+    for (int i = 0; i < 5; i++) {
+        Rectangle r = i < 3 ? (Rectangle){x + (float)i * (bw + FS(8)), y, bw, bh}
+                            : (Rectangle){x + (float)(i - 3) * (bw2 + FS(8)), y + bh + FS(8), bw2, bh};
+        if (button_colored(r, b[i].label, b[i].tint, live)) {
             switch (i) {
             case 0: act_join(cur); break;
             case 1: act_defect(); break;
             case 2: act_mode(MODE_ALLOW); break;
-            case 3: act_mode(MODE_CALL); break;
-            case 4: act_compose(); break;
-            case 5:
+            case 3: act_line(); break;
+            case 4:
                 g.send_pct = g.send_pct == 50 ? 100 : 50;
-                flash(g.send_pct == 50 ? "預設派兵：一半" : "預設派兵：全部");
+                flash(g.send_pct == 50 ? "預設出兵：半數" : "預設出兵：全軍");
                 break;
             }
         }
@@ -315,9 +315,9 @@ static float actions(float x, float y, float w)
         }
         char line[64];
         if (ok == 0)
-            snprintf(line, sizeof line, "目前不讓任何人加入你");
+            snprintf(line, sizeof line, "目前不許任何人與你結盟");
         else if (ok < others)
-            snprintf(line, sizeof line, "只讓 %s加入你", allow);
+            snprintf(line, sizeof line, "只許 %s與你結盟", allow);
         else
             line[0] = '\0';
         if (line[0])
@@ -368,7 +368,7 @@ void side_draw(void)
 /* lines the board shows better (tick_thread.c writes them for the terminal client too) */
 static bool log_is_noise(const char *l)
 {
-    return strstr(l, "目的地不明") || strstr(l, " 抵達 ") || strncmp(l, "城池產兵", strlen("城池產兵")) == 0;
+    return strstr(l, "目的地不明") || strstr(l, " 抵達 ") || strncmp(l, "城池徵兵", strlen("城池徵兵")) == 0;
 }
 
 void log_draw(void)
