@@ -80,8 +80,15 @@ void ui_snapshot(UiSnapshot *s)
     s->lobby_n = G.lobby.n;
     s->lobby_preset = G.lobby.preset;
     s->lobby_ticks = G.lobby.match_ticks;
-    for (int k = 0; k < G.lobby.n && k < MAX_P; k++)
+    for (int k = 0; k < G.lobby.n && k < MAX_P; k++) {
         snprintf(s->lobby_name[k], sizeof s->lobby_name[k], "%s", G.lobby.name[k]);
+        s->lobby_pick[k] = G.lobby.pick[k];
+    }
+    s->lobby_nnations = G.lobby.nnations;
+    for (int k = 0; k < G.lobby.nnations && k < MAX_P; k++) {
+        s->lobby_nation_digit[k] = G.lobby.nation_digit[k];
+        memcpy(s->lobby_nation[k], G.lobby.nation[k], sizeof s->lobby_nation[k]);
+    }
     s->need_login = G.login && !G.net_started;
     s->connecting = G.connecting;
     snprintf(s->conn_error, sizeof s->conn_error, "%s", G.conn_error);
@@ -206,6 +213,16 @@ bool ui_voice(void)
     bool ok = voice_toggle();
     pthread_mutex_unlock(&G.mx);
     return ok;
+}
+
+void ui_pick_nation(int digit)
+{
+    pthread_mutex_lock(&G.mx);
+    if (G.state == C_WAIT_SETUP && digit >= 0 && digit <= MAX_P) {
+        uint8_t d = (uint8_t)digit;
+        send_server(MSG_PICK_NATION, &d, 1);
+    }
+    pthread_mutex_unlock(&G.mx);
 }
 
 void ui_quit(void)

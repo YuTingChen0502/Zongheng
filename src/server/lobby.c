@@ -69,6 +69,92 @@ void fill_with_bots(void)
 
 /* ---------- state transitions ---------- */
 
+/* The capitals of a node map ("node <id> <digit> x y [label]"), in digit order: what players may pick in the lobby.
+ * Grid maps have none (their HQs are not named and not moved). */
+static void nations_scan(void)
+{
+    S.nnations = 0;
+    FILE *f = S.map_path ? fopen(S.map_path, "r") : NULL;
+    if (!f)
+        return;
+    char line[256];
+    bool have[MAX_P] = {false};
+    char label[MAX_P][NATION_LEN + 1];
+    while (fgets(line, sizeof line, f)) {
+        int id, x, y, used = 0;
+        char sym;
+        if (sscanf(line, "node %d %c %d %d %n", &id, &sym, &x, &y, &used) < 4 || sym < '1' || sym > '0' + MAX_P)
+            continue;
+        int d = sym - '1';
+        have[d] = true;
+        char *lab = used ? line + used : line + strlen(line);
+        lab[strcspn(lab, "\r\n")] = '\0';
+        if (*lab)
+            snprintf(label[d], sizeof label[d], "%s", lab);
+        else
+            snprintf(label[d], sizeof label[d], "%d 號位", d + 1);
+    }
+    fclose(f);
+    for (int d = 0; d < MAX_P; d++)
+        if (have[d]) {
+            S.nation_digit[S.nnations] = (uint8_t)(d + 1);
+            memcpy(S.nation[S.nnations], label[d], sizeof S.nation[0]);
+            S.nnations++;
+        }
+}
+
+static bool nation_valid(int digit)
+{
+    for (int k = 0; k < S.nnations; k++)
+        if (S.nation_digit[k] == digit)
+            return true;
+    return false;
+}
+
+/* MSG_PICK_NATION: a player in the lobby wants to start from this capital (0 = any). Refused quietly if
+ * someone else has it; the next MSG_LOBBY shows everyone what stands. */
+void on_pick_nation(int i, const uint8_t *p, uint16_t len)
+{
+    Conn *c = &S.conn[i];
+    if (S.state != S_WAIT_PLAYERS || !c->joined || len != 1)
+        return;
+    if (S.nnations < 0)
+        nations_scan();
+    int d = p[0];
+    if (d != 0 && !nation_valid(d))
+        return;
+    for (int k = 0; d && k < MAX_CONN; k++)
+        if (k != i && S.conn[k].fd >= 0 && S.conn[k].joined && S.conn[k].pick == d)
+            return;
+    c->pick = (uint8_t)d;
+    printf("[server] %s picks %s\n", c->name, d ? "a nation" : "any nation");
+    S.lobby_dirty = true;
+}
+
+/* Player k starts from capital want[k]: renumber the map's HQ digits so want[k] becomes k + 1 and the capitals
+ * nobody took come after the seats (and so stay neutral castles). Node maps only; one character per node line
+ * changes, so the text keeps its length. */
+static void apply_picks(char *text, const uint8_t *want, int n)
+{
+    int to[MAX_P + 1] = {0}, next = n + 1;
+    for (int k = 0; k < n; k++)
+        if (want[k])
+            to[want[k]] = k + 1;
+    for (int k = 0; k < S.nnations; k++) {
+        int d = S.nation_digit[k];
+        if (!to[d])
+            to[d] = next++;
+    }
+    for (char *l = text; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL) {
+        int id, used = 0;
+        if (strncmp(l, "node ", 5) != 0 || sscanf(l, "node %d %n", &id, &used) != 1 || !used)
+            continue;
+        char *s = l + used;
+        if (*s >= '1' && *s <= '0' + MAX_P && (s[1] == ' ' || s[1] == '\t') && to[*s - '0'])
+            *s = (char)('0' + to[*s - '0']);
+    }
+}
+
 /* MSG_LOBBY: who is in the room so far, to everyone in it (bots included; they ignore it). */
 void lobby_send(void)
 {
@@ -81,9 +167,19 @@ void lobby_send(void)
     m.preset = S.preset;
     m.match_ticks = S.match_ticks;
     for (int i = 0; i < MAX_CONN && m.n < MAX_P; i++)
-        if (S.conn[i].fd >= 0 && S.conn[i].joined)
+        if (S.conn[i].fd >= 0 && S.conn[i].joined) {
+            m.pick[m.n] = S.conn[i].pick;
             memcpy(m.name[m.n++], S.conn[i].name, sizeof m.name[0]);
-    uint8_t buf[256];
+        }
+    if (S.nnations < 0)
+        nations_scan();
+    /* a pick only makes sense when there is a choice: at least as many capitals as seats */
+    if (S.nnations >= S.nplayers) {
+        m.nnations = (uint8_t)S.nnations;
+        memcpy(m.nation_digit, S.nation_digit, sizeof m.nation_digit);
+        memcpy(m.nation, S.nation, sizeof m.nation);
+    }
+    uint8_t buf[512];
     int len = proto_encode_lobby(buf, sizeof buf, &m);
     if (len < 0)
         return;
@@ -106,6 +202,34 @@ void begin_game(void)
     }
     s->map_len = (uint16_t)fread(s->map_text, 1, MAP_TEXT_MAX, f);
     fclose(f);
+    s->map_text[s->map_len] = '\0';
+    {
+        /* nations picked in the lobby, in player order (= join order, as below); bots and players who did not
+         * pick get the capitals left, lowest digit first */
+        if (S.nnations < 0)
+            nations_scan();
+        uint8_t want[MAX_P] = {0};
+        bool any = false;
+        int k = 0;
+        for (int i = 0; i < MAX_CONN && k < S.nplayers; i++)
+            if (S.conn[i].fd >= 0 && S.conn[i].joined && !S.conn[i].spectator) {
+                want[k] = S.nnations >= S.nplayers && nation_valid(S.conn[i].pick) ? S.conn[i].pick : 0;
+                any = any || want[k];
+                k++;
+            }
+        if (any) {
+            for (int a = 0; a < S.nplayers; a++) /* fill the rest in digit order */
+                for (int j = 0; !want[a] && j < S.nnations; j++) {
+                    int d = S.nation_digit[j];
+                    bool used = false;
+                    for (int b = 0; b < S.nplayers; b++)
+                        used = used || want[b] == d;
+                    if (!used)
+                        want[a] = (uint8_t)d;
+                }
+            apply_picks(s->map_text, want, S.nplayers);
+        }
+    }
     if (map_parse_grid(&S.map, s->map_text, S.nplayers, err, sizeof err) < 0) {
         fprintf(stderr, "[server] bad map: %s\n", err);
         S.quit = true;

@@ -30,6 +30,7 @@ enum MsgType {
     MSG_MESH_STATUS = 0x0E,   /* mesh progress: epoch u8 | bitmask u8 of peers we are linked with (5.6) */
     MSG_WORLD_DUMP = 0x0F,    /* resync (5.8, P1): tick u32 | the world at that tick (worldio.h) */
     MSG_SPECTATE = 0x10,      /* spectator (5.12, P1): protocol version u16; sends nothing else but heartbeats */
+    MSG_PICK_NATION = 0x11,   /* lobby: the capital (HQ digit u8 of the map, 0 = any) this player wants to start from */
 
     /* server -> player */
     MSG_GAME_SETUP = 0x20,    /* game setup: id, map, params, seed, address table */
@@ -125,13 +126,20 @@ typedef struct {
 } SetupMsg;
 
 /* MSG_LOBBY (server -> player, while waiting for players): seats u8 | preset u8 | match_ticks u32 |
- * n u8 | n x name. Sent to everyone in the lobby whenever someone joins or leaves. */
+ * n u8 | n x (name, pick u8) | nations u8 | nations x (digit u8, name). Sent to everyone in the lobby
+ * whenever someone joins, leaves or picks a nation. Nations are the map's capitals (HQ digits) a
+ * player may choose to start from; none on maps without them. */
+#define NATION_LEN 15
 typedef struct {
     uint8_t seats;          /* players the match is for */
     uint8_t preset;         /* enum ParamPreset */
     uint32_t match_ticks;   /* 0 = preset default */
     uint8_t n;              /* joined so far */
     char name[MAX_P][NAME_LEN + 1];
+    uint8_t pick[MAX_P];    /* HQ digit each has picked, 0 = any */
+    uint8_t nnations;
+    uint8_t nation_digit[MAX_P];
+    char nation[MAX_P][NATION_LEN + 1];
 } LobbyMsg;
 
 int proto_encode_join(uint8_t *out, size_t cap, const JoinMsg *m);

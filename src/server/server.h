@@ -65,6 +65,7 @@ typedef struct {
     uint32_t result_tick;
     uint64_t result_fp;
     bool spectator;         /* MSG_SPECTATE: watches only, never a player (5.12) */
+    uint8_t pick;           /* MSG_PICK_NATION: HQ digit wanted, 0 = any */
 } Conn;
 
 /* A depart as seen in a player's command copy: enough to check a later destination delivery (5.5). */
@@ -99,6 +100,9 @@ typedef struct {
     uint8_t preset;
     uint32_t match_ticks;
     bool autostart;
+    int nnations;            /* the map's capitals players may pick (nations_scan), -1 = not scanned yet */
+    uint8_t nation_digit[MAX_P];
+    char nation[MAX_P][NATION_LEN + 1];
     bool lobby_dirty;        /* someone joined or left the lobby: send MSG_LOBBY (lobby_send) */
     int bots_spawned;
     /* mesh timeout (5.6 step 7) */
@@ -173,6 +177,7 @@ void relay_copy(int x, const uint8_t *payload, uint16_t len);
 void fill_with_bots(void);
 void begin_game(void);
 void lobby_send(void);
+void on_pick_nation(int i, const uint8_t *p, uint16_t len);
 void maybe_start(void);
 void send_setup(int p);
 uint32_t addr_for(int to, uint32_t ip);

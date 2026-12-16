@@ -463,7 +463,10 @@ void lobby_card(void)
     int seats = g.s.lobby_seats;
     bool host = host_running();
     float rows = (float)((seats + 1) / 2);
-    float h = 40 + 60 + 26 + 32 + rows * 68 + 20 + (host ? 120 : 44) + 60 + 16 + 52 + 40;
+    int nn = g.s.lobby_nnations;
+    int nat_rows = nn > 0 ? (nn + 1 + 4) / 5 : 0; /* the nations plus 隨機, five to a row */
+    float h = 40 + 60 + 26 + 32 + rows * 68 + 20 + (host ? 120 : 44) + 60 + 16 + 52 + 40 +
+              (nn > 0 ? 36 + (float)nat_rows * 62 + 12 : 0);
     Rectangle card = centered(660, h);
     mcard(card);
     float y = mtitle(card, host ? "你的房間" : "房間");
@@ -493,13 +496,46 @@ void lobby_card(void)
             text_center(lt, chip, FS(M_LABEL), on_player());
             char nm[48];
             snprintf(nm, sizeof nm, "%s%s", g.s.lobby_name[k], me ? "（你）" : "");
-            text_fit(nm, c.x + FS(56), c.y + (c.height - FS(M_BODY + 1)) / 2, FS(M_BODY + 1), c.width - FS(66), C_TEXT);
+            float nat_w = 0;
+            if (nn > 0) { /* the nation this seat starts from */
+                const char *nat = "隨機";
+                for (int j = 0; j < nn; j++)
+                    if (g.s.lobby_pick[k] && g.s.lobby_nation_digit[j] == g.s.lobby_pick[k])
+                        nat = g.s.lobby_nation[j];
+                nat_w = text_size(nat, FS(M_BODY)).x + FS(14);
+                text_right(nat, c.x + c.width - FS(14), c.y + (c.height - FS(M_BODY)) / 2, FS(M_BODY),
+                           g.s.lobby_pick[k] ? primary() : mhint());
+            }
+            text_fit(nm, c.x + FS(56), c.y + (c.height - FS(M_BODY + 1)) / 2, FS(M_BODY + 1),
+                     c.width - FS(66) - nat_w, C_TEXT);
         } else {
             box_line(c, FS(1.0f), Fade(C_TEXT, 0.18f));
             text("等待加入…", c.x + FS(56), c.y + (c.height - FS(M_BODY)) / 2, FS(M_BODY), mhint());
         }
     }
     y += rows * FS(68) + FS(20);
+
+    if (nn > 0) { /* pick the nation (capital) to start from; ones others hold are greyed out */
+        int mine = -1;
+        for (int k = 0; k < g.s.lobby_n; k++)
+            if (strcmp(g.s.lobby_name[k], g.s.def_name) == 0)
+                mine = k;
+        text("選擇國家（出生地），沒選的由系統分配：", x, y, FS(M_LABEL), C_DIM);
+        y += FS(36);
+        float bw = (w - FS(4 * 10)) / 5;
+        for (int j = 0; j <= nn; j++) {
+            Rectangle b = {x + (float)(j % 5) * (bw + FS(10)), y + (float)(j / 5) * FS(62), bw, FS(52)};
+            int digit = j < nn ? g.s.lobby_nation_digit[j] : 0;
+            const char *lab = j < nn ? g.s.lobby_nation[j] : "隨機";
+            bool held = false;
+            for (int k = 0; digit && k < g.s.lobby_n; k++)
+                held = held || (k != mine && g.s.lobby_pick[k] == digit);
+            bool sel = mine >= 0 && g.s.lobby_pick[mine] == digit;
+            if (mbutton(b, lab, sel ? MB_SELECTED : MB_SECONDARY, mine >= 0 && !held && !sel))
+                ui_pick_nation(digit);
+        }
+        y += (float)nat_rows * FS(62) + FS(12);
+    }
 
     if (host) {
         char addrs[4][16], line[160] = "";

@@ -187,6 +187,10 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
         on_spectate(i, p, len);
         return;
 
+    case MSG_PICK_NATION:
+        on_pick_nation(i, p, len);
+        return;
+
     case MSG_JOIN: {
         JoinMsg j;
         if (c->spectator) {
@@ -220,6 +224,7 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
             return;
         }
         c->joined = true;
+        c->pick = 0;
         memcpy(c->name, j.name, sizeof c->name);
         c->port = j.listen_port;
         c->ip = net_peer_ipv4(c->fd);
@@ -457,6 +462,7 @@ int main(int argc, char **argv)
 
     uint16_t port = 7700;
     S.nplayers = 4;
+    S.nnations = -1; /* nations_scan() on first use, once the map is known */
     S.map_path = NULL; /* pick_map() after the options */
     S.log_path = "game.zhlog";
     S.client_path = "build/zh-client";
