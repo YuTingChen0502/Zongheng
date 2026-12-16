@@ -147,6 +147,35 @@ void host_stop(void)
 }
 
 /* This machine's LAN addresses (IPv4, not loopback), for "others join at ...". */
+/* 觀戰: start zh-replay-gui --watch next to us, in its own session so it outlives this window, then
+ * close this one (which leaves the room's seat, if we had one). */
+bool spectate_launch(const char *addr, char *err, size_t errlen)
+{
+    char watcher[600];
+    snprintf(watcher, sizeof watcher, "%szh-replay-gui", GetApplicationDirectory());
+    if (access(watcher, X_OK) != 0) {
+        snprintf(err, errlen, "找不到 %s（先執行 make）", watcher);
+        return false;
+    }
+    char a[96];
+    snprintf(a, sizeof a, "%s", addr);
+    char *argv[] = {watcher, "--watch", a, NULL};
+    pid_t child = fork();
+    if (child < 0) {
+        snprintf(err, errlen, "fork 失敗");
+        return false;
+    }
+    if (child == 0) { /* only async-signal-safe calls from here to exec */
+        setsid();
+        for (int fd = 3; fd < 1024; fd++) /* not our sockets: the room must see us leave */
+            close(fd);
+        execv(watcher, argv);
+        _exit(127);
+    }
+    ui_quit();
+    return true;
+}
+
 int host_addresses(char out[][16], int max)
 {
     struct ifaddrs *ifs;
