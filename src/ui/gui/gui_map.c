@@ -31,6 +31,10 @@ static int cam_drag_mode = 0; /* 0 = none, 1 = orbit, 2 = pan */
 static int cam_drag_btn = -1;
 static Vector2 cam_drag_prev = {0};
 
+/* World units across the map's 0..1 square. Named (historical) maps spread to nearly the whole table so the
+ * land between castles reads as open country; generated maps keep the original 8. */
+static float map_span(void) { return g.s.map.title[0] ? 9.4f : 8.0f; }
+
 static RenderTexture2D map_rt;
 static int rt_w = 0, rt_h = 0;
 
@@ -378,11 +382,11 @@ static float base_rad_3d(void)
         return 0.50f;
     float min_d2 = 1e9f;
     for (int a = 0; a < m->n; a++) {
-        float ax = (m->x[a] - 0.5f) * 8.0f;
-        float az = (m->y[a] - 0.5f) * 8.0f;
+        float ax = (m->x[a] - 0.5f) * map_span();
+        float az = (m->y[a] - 0.5f) * map_span();
         for (int b = a + 1; b < m->n; b++) {
-            float bx = (m->x[b] - 0.5f) * 8.0f;
-            float bz = (m->y[b] - 0.5f) * 8.0f;
+            float bx = (m->x[b] - 0.5f) * map_span();
+            float bz = (m->y[b] - 0.5f) * map_span();
             float dx = ax - bx, dz = az - bz;
             float d2 = dx * dx + dz * dz;
             if (d2 > 0.001f && d2 < min_d2)
@@ -390,9 +394,13 @@ static float base_rad_3d(void)
         }
     }
     float min_d = sqrtf(min_d2);
-    float rad = min_d * 0.32f;
-    if (rad < 0.22f)
-        rad = 0.22f;
+    float rad = min_d * (m->n > 14 ? 0.21f : 0.32f); /* big terrain maps: a little smaller, so walls and plaques fit */
+    if (m->n > 14 && rad > 0.20f)
+        rad = 0.20f;
+    if (m->title[0] && rad > 0.18f)
+        rad = 0.18f; /* named maps: smaller castles, more open land between them */ /* keep big maps airy even when their castles are spread far apart */
+    if (rad < 0.17f)
+        rad = 0.17f;
     if (rad > 0.56f)
         rad = 0.56f;
     return rad;
@@ -403,6 +411,8 @@ static float castle_rad_3d(int r)
     float base = base_rad_3d();
     if (r >= 0 && r < g.s.map.n && g.s.map.type[r] == REGION_HQ)
         return base * 1.16f;
+    if (r >= 0 && r < g.s.map.n && g.s.map.kind[r] == KIND_CITY)
+        return base * 1.20f; /* 大城 (R2.12) reads a size bigger than an ordinary castle */
     return base;
 }
 
@@ -411,9 +421,9 @@ static Vector3 castle_pos_3d(int r, float y)
     if (r < 0 || r >= g.s.map.n)
         return (Vector3){0.0f, y, 0.0f};
     return (Vector3){
-        (g.s.map.x[r] - 0.5f) * 8.0f,
+        (g.s.map.x[r] - 0.5f) * map_span(),
         y,
-        (g.s.map.y[r] - 0.5f) * 8.0f,
+        (g.s.map.y[r] - 0.5f) * map_span(),
     };
 }
 
@@ -1455,12 +1465,20 @@ static void draw_castle_banner_3d(Vector3 base, float h, Color faction, float ph
     DrawTriangle3D(tip, m1, m0, ColorLerp(faction, C_GOLD, 0.18f));
 }
 
-static void draw_ink_hill_3d(Vector3 pos, float r, float h)
+/* pale 0..1: 0 = near ink, 1 = far hill fading into the paper (aerial perspective) */
+static void draw_ink_hill_tone_3d(Vector3 pos, float r, float h, float pale)
 {
     /* faceted blue-green ink-wash mountain peak with crisp ridge strokes */
-    Color mist = (Color){174, 182, 166, 68};
-    Color slope = (Color){132, 150, 134, 210};
-    Color edge = Fade((Color){68, 76, 68, 255}, 0.45f);
+    Color mist = Fade((Color){174, 182, 166, 68}, 1.0f - pale * 0.5f);
+    Color slope = ColorLerp((Color){132, 150, 134, 210}, (Color){196, 198, 186, 170}, pale);
+    Color edge = Fade((Color){68, 76, 68, 255}, 0.45f * (1.0f - pale * 0.6f));
+    if (!theme_is_gufeng()) {
+        /* 玄銅: dark patinated bronze relief on the black sand table, gilt ridge lines, a soft shadow at the
+         * foot instead of a pale mist ring (pale sage peaks looked pasted on); far hills sink into the dark */
+        mist = Fade((Color){6, 5, 4, 120}, 1.0f - pale * 0.4f);
+        slope = ColorLerp((Color){70, 60, 44, 235}, (Color){42, 37, 30, 200}, pale);
+        edge = Fade((Color){206, 168, 96, 255}, 0.62f * (1.0f - pale * 0.55f));
+    }
     DrawCylinderEx((Vector3){pos.x, 0.006f, pos.z}, (Vector3){pos.x, 0.008f, pos.z}, r * 1.32f, r * 1.32f, 14, mist);
     Vector3 peak = {pos.x + r * 0.08f, h, pos.z - r * 0.06f};
     const int n = 6;
@@ -1473,6 +1491,32 @@ static void draw_ink_hill_3d(Vector3 pos, float r, float h)
         Vector3 v1 = {pos.x + cosf(a1) * r1, 0.008f, pos.z + sinf(a1) * r1};
         draw_tri_lit(v0, v1, peak, slope, edge);
     }
+}
+
+static void draw_ink_hill_3d(Vector3 pos, float r, float h) { draw_ink_hill_tone_3d(pos, r, h, 0.0f); }
+
+/* A natural clump: one main peak and one or two lower shoulders of different sizes, offset at random
+ * (from seed) - never a row of identical cones. size is the main peak's footprint radius. */
+static float hrnd(uint32_t *x)
+{
+    *x = *x * 1664525u + 1013904223u;
+    return (float)((*x >> 8) & 0xFFFF) / 65535.0f;
+}
+
+static void draw_hill_cluster_3d(Vector3 c, float size, float h, uint32_t seed, float pale)
+{
+    uint32_t x = seed * 2654435761u + 0x9E3779B9u;
+    int n = 2 + (int)(hrnd(&x) * 2.0f); /* 2 or 3 peaks */
+    float a0 = hrnd(&x) * 6.2831853f;
+    /* shoulders first (they sit behind or beside), the main peak last */
+    for (int i = 1; i < n; i++) {
+        float a = a0 + (float)i * (2.2f + hrnd(&x) * 0.8f);
+        float d = size * (0.75f + hrnd(&x) * 0.45f);
+        Vector3 p = {c.x + cosf(a) * d, 0.0f, c.z + sinf(a) * d};
+        draw_ink_hill_tone_3d(p, size * (0.55f + hrnd(&x) * 0.25f), h * (0.50f + hrnd(&x) * 0.25f),
+                              fminf(1.0f, pale + 0.15f));
+    }
+    draw_ink_hill_tone_3d(c, size, h * (0.9f + hrnd(&x) * 0.2f), pale);
 }
 
 /* ---------- procedural antique cartography ground & contiguous territory aura ---------- */
@@ -1549,9 +1593,126 @@ static float dist_to_seg2d(float px, float py, float ax, float ay, float bx, flo
     return sqrtf(qx * qx + qy * qy);
 }
 
+/* Smoothed map rivers, rebuilt when the map's river lines change. */
+#define RC_SUB 10
+#define RC_MAXP (MAX_TLINE_PTS * RC_SUB + 1)
+static struct {
+    uint32_t sig;
+    int nriv;
+    int n[MAX_TLINES];
+    float x[MAX_TLINES][RC_MAXP], z[MAX_TLINES][RC_MAXP], hw[MAX_TLINES][RC_MAXP];
+} rc;
+
+static int river_cache_build(const Map *m)
+{
+    uint32_t sig = 2166136261u;
+    int nriv = 0;
+    for (int k = 0; k < m->ntlines; k++) {
+        if (m->tline_kind[k] != TLINE_RIVER)
+            continue;
+        nriv++;
+        for (int i = 0; i < m->tline_n[k]; i++) {
+            sig = (sig ^ (uint32_t)(m->tline_x[k][i] * 10000.0f)) * 16777619u;
+            sig = (sig ^ (uint32_t)(m->tline_y[k][i] * 10000.0f)) * 16777619u;
+        }
+    }
+    if (nriv == 0)
+        return 0;
+    if (sig == rc.sig && rc.nriv == nriv)
+        return 1;
+    rc.sig = sig;
+    rc.nriv = 0;
+    for (int k = 0; k < m->ntlines; k++) {
+        if (m->tline_kind[k] != TLINE_RIVER)
+            continue;
+        int seen = rc.nriv;
+        float base = seen == 0 ? 0.12f : seen == 2 ? 0.13f : 0.060f;
+        int np = m->tline_n[k];
+        float px[MAX_TLINE_PTS], pz[MAX_TLINE_PTS];
+        for (int i = 0; i < np; i++) {
+            px[i] = (m->tline_x[k][i] - 0.5f) * map_span();
+            pz[i] = (m->tline_y[k][i] - 0.5f) * map_span();
+        }
+        int out = 0;
+        float total = 0.0f, len[RC_MAXP];
+        for (int i = 0; i + 1 < np; i++) {
+            float x0 = px[i > 0 ? i - 1 : 0], z0 = pz[i > 0 ? i - 1 : 0];
+            float x1 = px[i], z1 = pz[i], x2 = px[i + 1], z2 = pz[i + 1];
+            float x3 = px[i + 2 < np ? i + 2 : np - 1], z3 = pz[i + 2 < np ? i + 2 : np - 1];
+            for (int j = 0; j < RC_SUB; j++) {
+                float t = (float)j / RC_SUB, t2 = t * t, t3 = t2 * t;
+                float x = 0.5f * (2 * x1 + (-x0 + x2) * t + (2 * x0 - 5 * x1 + 4 * x2 - x3) * t2 +
+                                  (-x0 + 3 * x1 - 3 * x2 + x3) * t3);
+                float z = 0.5f * (2 * z1 + (-z0 + z2) * t + (2 * z0 - 5 * z1 + 4 * z2 - z3) * t2 +
+                                  (-z0 + 3 * z1 - 3 * z2 + z3) * t3);
+                if (out > 0)
+                    total += sqrtf((x - rc.x[seen][out - 1]) * (x - rc.x[seen][out - 1]) +
+                                   (z - rc.z[seen][out - 1]) * (z - rc.z[seen][out - 1]));
+                len[out] = total;
+                rc.x[seen][out] = x;
+                rc.z[seen][out] = z;
+                out++;
+            }
+        }
+        rc.x[seen][out] = px[np - 1];
+        rc.z[seen][out] = pz[np - 1];
+        total += sqrtf((px[np - 1] - rc.x[seen][out - 1]) * (px[np - 1] - rc.x[seen][out - 1]) +
+                       (pz[np - 1] - rc.z[seen][out - 1]) * (pz[np - 1] - rc.z[seen][out - 1]));
+        len[out] = total;
+        out++;
+        /* gentle meander perpendicular to the course (ends stay put so confluences still meet) and a channel
+         * that widens from source to mouth */
+        float ox[RC_MAXP], oz[RC_MAXP];
+        for (int i = 0; i < out; i++) {
+            int a = i > 0 ? i - 1 : 0, b = i + 1 < out ? i + 1 : out - 1;
+            float dx = rc.x[seen][b] - rc.x[seen][a], dz = rc.z[seen][b] - rc.z[seen][a];
+            float dl = sqrtf(dx * dx + dz * dz);
+            float u = total > 0.0f ? len[i] / total : 0.0f;
+            float amp = 0.07f * sinf(u * 3.14159f) * sinf(len[i] * 3.1f + (float)seen * 1.7f);
+            ox[i] = rc.x[seen][i] + (dl > 1e-6f ? -dz / dl * amp : 0.0f);
+            oz[i] = rc.z[seen][i] + (dl > 1e-6f ? dx / dl * amp : 0.0f);
+            rc.hw[seen][i] = base * (0.45f + 0.55f * sqrtf(u));
+        }
+        for (int i = 0; i < out; i++) {
+            rc.x[seen][i] = ox[i];
+            rc.z[seen][i] = oz[i];
+        }
+        rc.n[seen] = out;
+        rc.nriv++;
+    }
+    return 1;
+}
+
 /* Winding river distance + channel half-width in world coordinates [-5, 5]^2 */
 static float sample_river_dist(float wx, float wz, float *out_hw)
 {
+    /* Maps that draw their own rivers ("river" lines, e.g. 黃河 and 長江 on 戰國七雄) replace the default pair:
+     * the first river is the widest, the third (長江) wide too, the rest are tributaries. Each line is a few
+     * control points; it is drawn as a smooth Catmull-Rom curve with a gentle meander, thin at its source
+     * (first point) and widening downstream. */
+    {
+        const Map *m = &g.s.map;
+        if (river_cache_build(m)) {
+            float best = 1e9f, best_ratio = 1e9f, best_hw = 0.1f;
+            for (int k = 0; k < rc.nriv; k++) {
+                for (int i = 0; i + 1 < rc.n[k]; i++) {
+                    float ax = rc.x[k][i], az = rc.z[k][i], bx = rc.x[k][i + 1], bz = rc.z[k][i + 1];
+                    /* cheap reject: farther than any channel could matter */
+                    if (fabsf(wx - ax) > 1.2f && fabsf(wx - bx) > 1.2f && (wx - ax) * (wx - bx) > 0.0f)
+                        continue;
+                    float d = dist_to_seg2d(wx, wz, ax, az, bx, bz);
+                    float hw = rc.hw[k][i];
+                    if (d / hw < best_ratio) {
+                        best_ratio = d / hw;
+                        best = d;
+                        best_hw = hw;
+                    }
+                }
+            }
+            *out_hw = best_hw;
+            return best;
+        }
+    }
     /* Main river: winds from NW (-4.9, -1.65) curving south of the center compass to SE (4.9, 2.25) */
     float mz = 0.40f * wx + 1.18f * sinf(wx * 0.56f + 0.55f) + 0.34f * sinf(wx * 1.32f - 0.85f) + 0.42f;
     float dmz = 0.40f + 1.18f * 0.56f * cosf(wx * 0.56f + 0.55f) + 0.34f * 1.32f * cosf(wx * 1.32f - 0.85f);
@@ -1618,9 +1779,37 @@ static float corner_huiwen_alpha(float u, float v, float px_w)
     return 1.0f - smoothstepf(0.008f, 0.008f + px_w * 1.4f, d);
 }
 
+static uint32_t ground_sig[2];
+
+static uint32_t scenery_sig(void)
+{
+    const Map *m = &g.s.map;
+    uint32_t h = (2166136261u ^ m->ntlines ^ ((uint32_t)m->nlabels << 8)) * 16777619u;
+    for (const char *c = m->title; *c; c++)
+        h = (h ^ (uint8_t)*c) * 16777619u;
+    for (int k = 0; k < m->nlabels; k++)
+        for (const char *c = m->label_text[k]; *c; c++)
+            h = (h ^ (uint8_t)*c) * 16777619u;
+    for (int k = 0; k < m->ntlines; k++)
+        for (int i = 0; i < m->tline_n[k]; i++) {
+            h = (h ^ (uint32_t)(m->tline_x[k][i] * 1000.0f)) * 16777619u;
+            h = (h ^ (uint32_t)(m->tline_y[k][i] * 1000.0f)) * 16777619u;
+        }
+    return h;
+}
+
 static void ensure_ground_tex(bool gf)
 {
     int idx = gf ? 1 : 0;
+    {
+        int gi = gf ? 1 : 0;
+        uint32_t sig = scenery_sig();
+        if (ground_tex[gi].id != 0 && ground_sig[gi] != sig) {
+            UnloadTexture(ground_tex[gi]);
+            ground_tex[gi].id = 0;
+        }
+        ground_sig[gi] = sig;
+    }
     if (ground_tex[idx].id != 0)
         return;
 
@@ -1648,6 +1837,21 @@ static void ensure_ground_tex(bool gf)
             float e = n * 0.68f + detail * 0.12f + corner_lift * 0.44f;
             elev[(size_t)py * (size_t)S + (size_t)px] = e;
         }
+    }
+
+    /* sea polygons of named maps, in world units */
+    const Map *gm = &g.s.map;
+    bool named = gm->title[0] != '\0';
+    static float sea_x[4][MAX_TLINE_PTS], sea_z[4][MAX_TLINE_PTS];
+    int sea_n[4], nsea = 0;
+    for (int k = 0; k < gm->ntlines && nsea < 4; k++) {
+        if (gm->tline_kind[k] != TLINE_SEA || gm->tline_n[k] < 3)
+            continue;
+        for (int i = 0; i < gm->tline_n[k]; i++) {
+            sea_x[nsea][i] = (gm->tline_x[k][i] - 0.5f) * map_span();
+            sea_z[nsea][i] = (gm->tline_y[k][i] - 0.5f) * map_span();
+        }
+        sea_n[nsea++] = gm->tline_n[k];
     }
 
     /* Pass 2: render antique cartographic paper/sand, ink mountains, contours, river, compass & Huiwen border */
@@ -1767,8 +1971,50 @@ static void ensure_ground_tex(bool gf)
                 }
             }
 
-            /* 5. Subtle Jili Huafang dotted grid + intersection crosshairs */
-            if (inside_frame > 0.01f) {
+            /* 4b. Sea ("sea" polygons on named maps): flat wash, coast ink line, wave lines along the shore */
+            if (nsea > 0 && inside_frame > 0.01f) {
+                float coast = 1e9f;
+                bool in_sea = false;
+                for (int q = 0; q < nsea; q++) {
+                    bool in = false;
+                    for (int i = 0, j = sea_n[q] - 1; i < sea_n[q]; j = i++) {
+                        float xi = sea_x[q][i], zi = sea_z[q][i], xj = sea_x[q][j], zj = sea_z[q][j];
+                        if ((zi > wz) != (zj > wz) && wx < (xj - xi) * (wz - zi) / (zj - zi) + xi)
+                            in = !in;
+                        float dd = dist_to_seg2d(wx, wz, xi, zi, xj, zj);
+                        if (dd < coast)
+                            coast = dd;
+                    }
+                    in_sea = in_sea || in;
+                }
+                if (in_sea) {
+                    float body = smoothstepf(0.0f, px_w * 1.5f, coast) * inside_frame;
+                    float deep = smoothstepf(0.05f, 0.9f, coast);
+                    if (gf)
+                        blend_rgb(&r_c, &g_c, &b_c, 196.0f - deep * 26.0f, 212.0f - deep * 18.0f, 206.0f - deep * 8.0f, body * 0.85f);
+                    else
+                        blend_rgb(&r_c, &g_c, &b_c, 18.0f, 34.0f - deep * 4.0f, 44.0f + deep * 6.0f, body * 0.90f);
+                    /* wave lines parallel to the coast, fading out to sea, broken into strokes */
+                    float wave = smoothstepf(0.80f, 0.97f, sinf(coast * 34.0f)) *
+                                 smoothstepf(0.15f, 0.55f, sinf(wx * 2.3f + wz * 3.1f + coast * 5.0f) * 0.5f + 0.5f) *
+                                 (1.0f - smoothstepf(0.2f, 1.1f, coast)) * body;
+                    if (gf)
+                        blend_rgb(&r_c, &g_c, &b_c, 120.0f, 138.0f, 136.0f, wave * 0.50f);
+                    else
+                        blend_rgb(&r_c, &g_c, &b_c, 90.0f, 120.0f, 120.0f, wave * 0.40f);
+                }
+                float line = (1.0f - smoothstepf(px_w * 0.6f, px_w * 2.0f, coast)) * inside_frame;
+                if (line > 0.001f) {
+                    if (gf)
+                        blend_rgb(&r_c, &g_c, &b_c, 92.0f, 96.0f, 88.0f, line * 0.60f);
+                    else
+                        blend_rgb(&r_c, &g_c, &b_c, 150.0f, 130.0f, 84.0f, line * 0.55f);
+                }
+            }
+
+            /* 5. Subtle Jili Huafang dotted grid + intersection crosshairs (not on named maps: they are maps of
+             * a real land, not a game board) */
+            if (inside_frame > 0.01f && !named) {
                 float fx = fabsf(wx - floorf(wx + 0.5f));
                 float fz = fabsf(wz - floorf(wz + 0.5f));
                 float gx_ln = 1.0f - smoothstepf(0.0f, px_w * 1.15f, fx);
@@ -1790,7 +2036,7 @@ static void ensure_ground_tex(bool gf)
 
             /* 6. Central antique compass rose (8-point star + graduated rings) */
             float rad = sqrtf(wx * wx + wz * wz);
-            if (rad < 1.85f) {
+            if (rad < 1.85f && !named) {
                 float ang = atan2f(wz, wx);
                 float comp_a = 0.0f;
                 float ring1 = 1.0f - smoothstepf(0.004f, 0.004f + px_w * 1.4f, fabsf(rad - 1.62f));
@@ -1870,6 +2116,44 @@ static void ensure_ground_tex(bool gf)
             int bi = (int)fmaxf(0.0f, fminf(255.0f, b_c));
             pix[o] = (Color){(unsigned char)ri, (unsigned char)gi, (unsigned char)bi, 255};
         }
+    }
+
+    /* Place names ("label" lines): large pale ink characters painted into the paper, like a hand-drawn map */
+    for (int k = 0; k < gm->nlabels; k++) {
+        int lpx = (int)(gm->label_size[k] * map_span() / world_span * (float)S + 0.5f);
+        if (lpx < 8)
+            continue;
+        Image t = font_text_image(gm->label_text[k], lpx);
+        if (!t.data)
+            continue;
+        ImageFormat(&t, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        const Color *tp = t.data;
+        float cx = ((gm->label_x[k] - 0.5f) * map_span() / world_span + 0.5f) * (float)S;
+        float cy = ((gm->label_y[k] - 0.5f) * map_span() / world_span + 0.5f) * (float)S;
+        int x0 = (int)(cx - (float)t.width * 0.5f), y0 = (int)(cy - (float)t.height * 0.5f);
+        /* small labels (rivers, mountains, seas) a little lighter than the states' names */
+        float strength = gm->label_size[k] >= 0.07f ? (gf ? 0.30f : 0.26f) : (gf ? 0.42f : 0.36f);
+        for (int y = 0; y < t.height; y++) {
+            int py = y0 + y;
+            if (py < 0 || py >= S)
+                continue;
+            for (int x = 0; x < t.width; x++) {
+                int px = x0 + x;
+                if (px < 0 || px >= S)
+                    continue;
+                float a = (float)tp[y * t.width + x].a / 255.0f * strength;
+                if (a <= 0.002f)
+                    continue;
+                Color *c = &pix[(size_t)py * (size_t)S + (size_t)px];
+                float r = c->r, gg = c->g, b = c->b;
+                if (gf)
+                    blend_rgb(&r, &gg, &b, 52.0f, 40.0f, 30.0f, a);
+                else
+                    blend_rgb(&r, &gg, &b, 214.0f, 176.0f, 100.0f, a);
+                *c = (Color){(unsigned char)r, (unsigned char)gg, (unsigned char)b, 255};
+            }
+        }
+        UnloadImage(t);
     }
 
     Image img = {
@@ -2186,6 +2470,8 @@ static void draw_table_3d(void)
             {4.36f, 4.36f, 0.52f, 0.32f},   {3.76f, 4.46f, 0.36f, 0.22f},
         };
         for (int i = 0; i < 8; i++) {
+            if (g.s.map.title[0] && hills[i][0] > 0.0f)
+                continue; /* named maps: the east is sea (戰國七雄's 渤海 and 黃海) */
             draw_ink_hill_3d((Vector3){hills[i][0], 0.0f, hills[i][1]}, hills[i][2], hills[i][3]);
             if (i % 2 == 0) {
                 float sx = hills[i][0] > 0 ? -0.42f : 0.42f;
@@ -2251,6 +2537,106 @@ static void draw_road_3d(Vector3 a, Vector3 b, bool linked, Color link_c, int sa
     if (!linked && same_owner >= 0 && any_vis) {
         draw_flat_bar_3d((Vector3){a.x, 0.038f, a.z}, (Vector3){b.x, 0.038f, b.z}, 0.03f, 0.008f,
                          Fade(player_color(same_owner), gf ? 0.45f : 0.35f));
+    }
+}
+
+/* ---------- terrain castles (R2.11 關隘, R2.12 大城) ---------- */
+
+/* One straight crenellated wall run from a to b (ground level), merlons capped in the owner's colour. */
+static void draw_wall_run_3d(Vector3 a, Vector3 b, float thick, float h, Color wall_c, Color top_c, Color cap_c,
+                             Color ink_edge)
+{
+    Vector3 d = {b.x - a.x, 0.0f, b.z - a.z};
+    float len = sqrtf(d.x * d.x + d.z * d.z);
+    if (len < 0.01f)
+        return;
+    draw_flat_bar_3d((Vector3){a.x, h * 0.5f, a.z}, (Vector3){b.x, h * 0.5f, b.z}, thick, h, wall_c);
+    draw_flat_bar_3d((Vector3){a.x, h + 0.006f, a.z}, (Vector3){b.x, h + 0.006f, b.z}, thick * 1.18f, 0.012f, top_c);
+    /* ink outline along the outer face, like the other castles' edge strokes */
+    float nx = -d.z / len * thick * 0.5f, nz = d.x / len * thick * 0.5f;
+    DrawLine3D((Vector3){a.x + nx, h, a.z + nz}, (Vector3){b.x + nx, h, b.z + nz}, ink_edge);
+    DrawLine3D((Vector3){a.x - nx, h, a.z - nz}, (Vector3){b.x - nx, h, b.z - nz}, ink_edge);
+    int nm = (int)(len / (thick * 1.6f));
+    if (nm < 2)
+        nm = 2;
+    for (int i = 0; i < nm; i++) {
+        float t0 = ((float)i + 0.15f) / (float)nm, t1 = ((float)i + 0.60f) / (float)nm;
+        Vector3 m0 = {a.x + d.x * t0, h + 0.030f, a.z + d.z * t0}, m1 = {a.x + d.x * t1, h + 0.030f, a.z + d.z * t1};
+        draw_flat_bar_3d(m0, m1, thick * 0.92f, 0.050f, cap_c);
+    }
+}
+
+/* A small square watch tower with a pavilion cap, at the end of a wall run. */
+static void draw_watch_tower_3d(Vector3 p, float hw, float h, Color stone_c, Color top_c, Color tile_c, Color ridge_c,
+                                Color ink_edge)
+{
+    draw_frustum_box_3d(p.x, p.z, 0.0f, hw, hw, h, hw * 0.86f, hw * 0.86f, stone_c, top_c, ink_edge);
+    draw_pavilion_cap_3d(p.x, p.z, h + 0.02f, hw * 1.25f, hw * 1.5f, tile_c, ridge_c, ink_edge);
+}
+
+/* 關隘: wing walls run out from both sides of the fortress across the approach from the map centre,
+ * each ending in a watch tower - the castle reads as a gate in a long wall, the one way through.
+ * 大城: a bigger castle inside an outer square city wall with a gate gap on every side and corner towers. */
+static void draw_terrain_extras_3d(int r, Vector3 c, float rad, bool vis, Color owner_c, Color ink_edge)
+{
+    const Map *m = &g.s.map;
+    int kind = m->kind[r];
+    if (kind != KIND_PASS && kind != KIND_CITY)
+        return;
+    bool gf = theme_is_gufeng();
+    bool owned = g.s.world.region[r].owner >= 0;
+    Color stone = gf ? (vis ? (Color){168, 158, 138, 255} : (Color){170, 164, 152, 255})
+                     : (vis ? (Color){62, 53, 43, 255} : (Color){32, 28, 24, 255});
+    Color wall_c = ColorLerp(stone, owner_c, vis ? (owned ? 0.22f : 0.08f) : 0.06f);
+    Color top_c = ColorLerp(wall_c, gf ? (Color){240, 232, 214, 255} : (Color){112, 98, 80, 255}, 0.30f);
+    Color cap_c = vis && owned ? ColorLerp(wall_c, owner_c, 0.62f) : ColorLerp(wall_c, ink_edge, 0.20f);
+    Color tile_c = gf ? (vis ? ColorLerp((Color){52, 72, 78, 255}, owner_c, 0.30f) : (Color){124, 126, 122, 255})
+                      : (vis ? ColorLerp((Color){46, 52, 58, 255}, owner_c, 0.40f) : (Color){34, 32, 30, 255});
+    Color ridge_c = vis ? (owned ? ColorLerp(owner_c, C_GOLD, 0.5f) : C_BRONZE) : C_EDGE;
+
+    if (kind == KIND_PASS) {
+        /* the wall runs across the line from this pass to the map centre */
+        float dx = -c.x, dz = -c.z, dl = sqrtf(dx * dx + dz * dz);
+        if (dl < 0.001f) {
+            dx = 0.0f;
+            dz = 1.0f;
+        } else {
+            dx /= dl;
+            dz /= dl;
+        }
+        float px = -dz, pz = dx; /* perpendicular */
+        float h = 0.26f, thick = rad * 0.17f;
+        for (int sgn = -1; sgn <= 1; sgn += 2) {
+            Vector3 a = {c.x + px * rad * 0.92f * (float)sgn, 0.0f, c.z + pz * rad * 0.92f * (float)sgn};
+            Vector3 b = {c.x + px * rad * 2.30f * (float)sgn + dx * rad * 0.18f, 0.0f,
+                         c.z + pz * rad * 2.30f * (float)sgn + dz * rad * 0.18f};
+            draw_wall_run_3d(a, b, thick, h, wall_c, top_c, cap_c, ink_edge);
+            draw_watch_tower_3d(b, rad * 0.17f, h + 0.10f, stone, top_c, tile_c, ridge_c, ink_edge);
+            /* the wall runs into a clump of mountains, lower than the castle so the castle stays the subject */
+            Vector3 hc = {b.x + px * rad * 0.80f * (float)sgn - dx * rad * 0.15f, 0.0f,
+                          b.z + pz * rad * 0.80f * (float)sgn - dz * rad * 0.15f};
+            draw_hill_cluster_3d(hc, rad * 0.85f, 0.34f, (uint32_t)(r * 2 + (sgn > 0)), 0.0f);
+        }
+    } else {
+        float R = rad * 1.45f, h = 0.20f, thick = rad * 0.13f, gap = rad * 0.30f;
+        Vector3 k[4] = {{c.x - R, 0, c.z - R}, {c.x + R, 0, c.z - R}, {c.x + R, 0, c.z + R}, {c.x - R, 0, c.z + R}};
+        for (int i = 0; i < 4; i++) {
+            Vector3 a = k[i], b = k[(i + 1) % 4];
+            Vector3 mid = {(a.x + b.x) * 0.5f, 0, (a.z + b.z) * 0.5f};
+            float ex = b.x - a.x, ez = b.z - a.z, el = sqrtf(ex * ex + ez * ez);
+            ex /= el;
+            ez /= el;
+            draw_wall_run_3d(a, (Vector3){mid.x - ex * gap, 0, mid.z - ez * gap}, thick, h, wall_c, top_c, cap_c,
+                             ink_edge);
+            draw_wall_run_3d((Vector3){mid.x + ex * gap, 0, mid.z + ez * gap}, b, thick, h, wall_c, top_c, cap_c,
+                             ink_edge);
+            /* gate towers either side of each gap */
+            for (int sgn = -1; sgn <= 1; sgn += 2)
+                draw_frustum_box_3d(mid.x + ex * gap * (float)sgn, mid.z + ez * gap * (float)sgn, 0.0f, thick * 0.9f,
+                                    thick * 0.9f, h + 0.07f, thick * 0.8f, thick * 0.8f, stone, cap_c, ink_edge);
+        }
+        for (int i = 0; i < 4; i++)
+            draw_watch_tower_3d(k[i], rad * 0.16f, h + 0.12f, stone, top_c, tile_c, ridge_c, ink_edge);
     }
 }
 
@@ -2694,6 +3080,9 @@ static void draw_castle_3d(int r)
             }
         }
     }
+
+    if (!is_hq)
+        draw_terrain_extras_3d(r, c, rad, vis, owner_c, ink_edge);
 
     float ring_base = is_hq ? rad * 1.30f : rad * 1.06f;
 
@@ -3205,11 +3594,12 @@ static Vector3 march_pos_3d(const March *mv, int dest, float p, int k, float *ya
             *yaw_deg = atan2f(dx, dz) * RAD2DEG;
         return (Vector3){a.x + ux * s - uz * off, 0.04f, a.z + uz * s + ux * off};
     }
-    /* at the castle's right-hand gate, several stacked front to back */
+    /* behind the castle's left shoulder (the name plaque is in front, its unit count on the right),
+     * several stacked side by side */
     float rad = castle_rad_3d(mv->from);
     if (yaw_deg)
         *yaw_deg = 90.0f;
-    return (Vector3){a.x + rad * 1.6f, 0.04f, a.z - rad * 0.3f + (float)k * m_rad * 2.4f};
+    return (Vector3){a.x - rad * 1.5f - (float)k * m_rad * 2.4f, 0.04f, a.z - rad * 0.9f};
 }
 
 static void draw_marches_3d(void)
@@ -3287,6 +3677,131 @@ static void draw_board_rings(int active_src, Color me_c)
 
 /* The board's still layer: table, territory, roads and castles; with_rings puts the rings in their
  * place under the castles (high quality draws everything in one pass). */
+/* Where the wall of pass r ends on side sgn (see draw_terrain_extras_3d). */
+static Vector3 pass_wall_end(int r, int sgn)
+{
+    Vector3 c = castle_pos_3d(r, 0.0f);
+    float rad = castle_rad_3d(r);
+    float dx = -c.x, dz = -c.z, dl = sqrtf(dx * dx + dz * dz);
+    if (dl < 0.001f) {
+        dx = 0.0f;
+        dz = 1.0f;
+    } else {
+        dx /= dl;
+        dz /= dl;
+    }
+    float px = -dz, pz = dx;
+    return (Vector3){c.x + px * rad * 2.30f * (float)sgn + dx * rad * 0.18f, 0.0f,
+                     c.z + pz * rad * 2.30f * (float)sgn + dz * rad * 0.18f};
+}
+
+/* A ring of ink mountains from one pass's wall to the next, all the way round: the middle of the map is
+ * walled in by ranges and the passes are the gates. Hills are left out wherever a road or castle would be. */
+/* One ink hill every so often along polyline pts (world coordinates), skipping roads and castles. */
+static bool hill_spot_clear(Vector3 pt, float rad)
+{
+    const Map *m = &g.s.map;
+    for (int q = 0; q < m->n; q++) {
+        Vector3 cq = castle_pos_3d(q, 0.0f);
+        float dxq = pt.x - cq.x, dzq = pt.z - cq.z;
+        if (dxq * dxq + dzq * dzq < (castle_rad_3d(q) * 1.5f) * (castle_rad_3d(q) * 1.5f))
+            return false;
+        for (int e = 0; e < m->nadj[q]; e++) {
+            int o = m->adj[q][e];
+            if (o <= q)
+                continue;
+            Vector3 co = castle_pos_3d(o, 0.0f);
+            if (dist_to_seg2d(pt.x, pt.z, cq.x, cq.z, co.x, co.z) < rad * 0.62f)
+                return false;
+        }
+    }
+    return true;
+}
+
+/* Mountain ranges written in the map file ("range" lines): a chain of ink hills along each one. */
+static bool draw_map_ranges_3d(void)
+{
+    const Map *m = &g.s.map;
+    bool any = false;
+    float rad = base_rad_3d();
+    for (int k = 0; k < m->ntlines; k++) {
+        if (m->tline_kind[k] != TLINE_RANGE)
+            continue;
+        any = true;
+        for (int i = 0; i + 1 < m->tline_n[k]; i++) {
+            float ax = (m->tline_x[k][i] - 0.5f) * map_span(), az = (m->tline_y[k][i] - 0.5f) * map_span();
+            float bx = (m->tline_x[k][i + 1] - 0.5f) * map_span(), bz = (m->tline_y[k][i + 1] - 0.5f) * map_span();
+            float len = sqrtf((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+            /* clumps every ~2.6 castle radii with jitter along and across the line, alternately near and far */
+            int steps = (int)(len / (rad * 2.6f));
+            if (steps < 1)
+                steps = 1;
+            for (int s2 = 0; s2 < steps; s2++) {
+                uint32_t hsh = (uint32_t)(k * 977 + i * 131 + s2 * 31 + 7) * 2654435761u;
+                float jr = (float)((hsh >> 8) & 255) / 255.0f, jh = (float)((hsh >> 16) & 255) / 255.0f;
+                float jo = ((float)((hsh >> 24) & 255) / 255.0f - 0.5f) * rad * 0.9f;
+                float t = ((float)s2 + 0.3f + 0.4f * jr) / (float)steps;
+                float nx = -(bz - az) / len, nz = (bx - ax) / len;
+                Vector3 pt = {ax + (bx - ax) * t + nx * jo, 0.0f, az + (bz - az) * t + nz * jo};
+                if (hill_spot_clear(pt, rad))
+                    draw_hill_cluster_3d(pt, rad * (0.70f + 0.30f * jh), 0.26f + 0.10f * jh, hsh, (s2 % 2) ? 0.40f : 0.05f);
+            }
+        }
+    }
+    return any;
+}
+
+static void draw_pass_ranges_3d(void)
+{
+    const Map *m = &g.s.map;
+    if (draw_map_ranges_3d())
+        return; /* the map draws its own mountains */
+    int ps[MAX_R], np = 0;
+    for (int r = 0; r < m->n; r++)
+        if (m->kind[r] == KIND_PASS)
+            ps[np++] = r;
+    if (np < 2)
+        return;
+    float ang[MAX_R];
+    for (int i = 0; i < np; i++) {
+        Vector3 c = castle_pos_3d(ps[i], 0.0f);
+        ang[i] = atan2f(c.z, c.x);
+    }
+    for (int i = 0; i < np; i++) /* sort by angle round the centre */
+        for (int j = i + 1; j < np; j++)
+            if (ang[j] < ang[i]) {
+                float ta = ang[i];
+                ang[i] = ang[j];
+                ang[j] = ta;
+                int tr = ps[i];
+                ps[i] = ps[j];
+                ps[j] = tr;
+            }
+    float rad = castle_rad_3d(ps[0]);
+    for (int i = 0; i < np; i++) {
+        int a = ps[i], b = ps[(i + 1) % np];
+        /* the wall end of a that faces b, and of b that faces a */
+        Vector3 cb = castle_pos_3d(b, 0.0f), ca = castle_pos_3d(a, 0.0f);
+        Vector3 ea0 = pass_wall_end(a, -1), ea1 = pass_wall_end(a, 1);
+        Vector3 eb0 = pass_wall_end(b, -1), eb1 = pass_wall_end(b, 1);
+        float da0 = (ea0.x - cb.x) * (ea0.x - cb.x) + (ea0.z - cb.z) * (ea0.z - cb.z);
+        float da1 = (ea1.x - cb.x) * (ea1.x - cb.x) + (ea1.z - cb.z) * (ea1.z - cb.z);
+        float db0 = (eb0.x - ca.x) * (eb0.x - ca.x) + (eb0.z - ca.z) * (eb0.z - ca.z);
+        float db1 = (eb1.x - ca.x) * (eb1.x - ca.x) + (eb1.z - ca.z) * (eb1.z - ca.z);
+        Vector3 s0 = da0 < da1 ? ea0 : ea1, s1 = db0 < db1 ? eb0 : eb1;
+        /* halfway round the centre between the two walls: one far, pale clump. The gap between the clumps is
+         * left empty on purpose (留白): the eye joins them into a range without a fence of identical cones. */
+        float a0 = atan2f(s0.z, s0.x), a1 = atan2f(s1.z, s1.x);
+        while (a1 <= a0)
+            a1 += 6.283185f;
+        float r0 = sqrtf(s0.x * s0.x + s0.z * s0.z), r1 = sqrtf(s1.x * s1.x + s1.z * s1.z);
+        float an = (a0 + a1) * 0.5f, rr = (r0 + r1) * 0.5f;
+        Vector3 pt = {cosf(an) * rr, 0.0f, sinf(an) * rr};
+        if (hill_spot_clear(pt, rad))
+            draw_hill_cluster_3d(pt, rad * 0.75f, 0.24f, (uint32_t)(a * 31 + b * 7 + 3), 0.45f);
+    }
+}
+
 static void draw_board_still(int active_src, Color me_c, bool with_rings)
 {
     const Map *m = &g.s.map;
@@ -3318,6 +3833,8 @@ static void draw_board_still(int active_src, Color me_c, bool with_rings)
     }
     if (with_rings)
         draw_board_rings(active_src, me_c);
+
+    draw_pass_ranges_3d();
 
     /* 3D castles */
     for (int r = 0; r < m->n; r++)
@@ -3529,73 +4046,6 @@ static void draw_castle_hud(int r, Rectangle clip)
     float pr = projected_rad(r);
     Color owner_c = gr->owner >= 0 ? player_color(gr->owner) : C_NEUTRAL;
 
-    /* 1. unit count capsule floating above castle roof */
-    float top_y = is_hq ? 1.66f : 1.06f;
-    Vector3 top3 = castle_pos_3d(r, top_y);
-    Vector2 top;
-    if (project_3d_vis(top3, &top, NULL)) {
-        float ta = (!focus && point_occluded_by_castle(top3, r)) ? 0.24f : 1.0f;
-        float fsz = fmaxf(FS(15), fminf(FS(24), pr * 0.65f));
-        float badge_r = fsz * 0.68f;
-
-        int total_vis = 0, allied_count = 0;
-        char ally_tag[32] = "";
-        if (vis) {
-            if (gr->neutral_units > 0)
-                total_vis = gr->neutral_units;
-            for (int k = 0; k < g.s.n; k++) {
-                if (gr->units[k] > 0) {
-                    total_vis += gr->units[k];
-                    allied_count++;
-                    if (strlen(ally_tag) + 6 < sizeof ally_tag)
-                        snprintf(ally_tag + strlen(ally_tag), sizeof ally_tag - strlen(ally_tag), "%s%c%d",
-                                 allied_count > 1 ? "+" : "", pletter(k), gr->units[k]);
-                }
-            }
-            char num[16];
-            snprintf(num, sizeof num, "%d", total_vis);
-            float bw = fmaxf(badge_r * 2.1f, text_size(num, fsz).x + FS(14));
-            float bh = badge_r * 1.75f;
-            Rectangle cap = {top.x - bw * 0.5f, top.y - bh * 0.5f, bw, bh};
-            if (CheckCollisionRecs(cap, clip)) {
-                float cround = theme_is_gufeng() ? 0.20f : 0.5f;
-                DrawRectangleRounded(cap, cround, 8, mul_alpha(C_INK, ta));
-                DrawRectangleRoundedLinesEx(cap, cround, 8, FS(1.6f), mul_alpha(owner_c, ta));
-                Color num_col = total_vis > 0 ? C_TEXT : C_DIM;
-                if (gr->neutral_units > 0 && total_vis == gr->neutral_units)
-                    num_col = theme_is_gufeng() ? (Color){92, 82, 68, 255} : (Color){222, 210, 188, 255};
-                text_center(num, cap, fsz, mul_alpha(num_col, ta));
-            }
-            if (allied_count >= 2) {
-                float afsz = fmaxf(FS(13), fsz * 0.56f);
-                float aw = text_size(ally_tag, afsz).x + FS(10);
-                Rectangle acap = {top.x - aw * 0.5f, cap.y + cap.height + FS(2), aw, afsz + FS(4)};
-                if (CheckCollisionRecs(acap, clip)) {
-                    DrawRectangleRounded(acap, theme_is_gufeng() ? 0.15f : 0.4f, 6, mul_alpha(C_INK, ta));
-                    if (theme_is_gufeng())
-                        DrawRectangleRoundedLinesEx(acap, 0.15f, 6, 1.0f, mul_alpha(Fade(C_BRONZE, 0.6f), ta));
-                    text_center(ally_tag, acap, afsz, mul_alpha(C_GOLD, ta));
-                }
-            }
-        } else {
-            int spot = 0;
-            for (int k = 0; k < g.s.n; k++)
-                if (gr->units[k] > 0 && g.v.spotlit[k])
-                    spot += gr->units[k];
-            char num[16];
-            snprintf(num, sizeof num, spot > 0 ? "%d" : "?", spot);
-            float bw = badge_r * 2.0f, bh = badge_r * 1.7f;
-            Rectangle cap = {top.x - bw * 0.5f, top.y - bh * 0.5f, bw, bh};
-            if (CheckCollisionRecs(cap, clip)) {
-                float cround = theme_is_gufeng() ? 0.20f : 0.5f;
-                DrawRectangleRounded(cap, cround, 8, mul_alpha(Fade(C_INK, 0.90f), ta));
-                DrawRectangleRoundedLinesEx(cap, cround, 8, 1.0f,
-                                            mul_alpha(spot > 0 ? C_GOLD : Fade(C_EDGE, 0.7f), ta));
-                text_center(num, cap, fsz * 0.92f, mul_alpha(spot > 0 ? C_GOLD : Fade(C_DIM, 0.80f), ta));
-            }
-        }
-    }
-
     /* 2. castle name plaque at front base (always faces the camera around 360 deg yaw) */
     float front_off = rad3 * (is_hq ? 1.38f : 1.18f);
     Vector3 front3 = castle_pos_3d(r, 0.02f);
@@ -3607,8 +4057,14 @@ static void draw_castle_hud(int r, Rectangle clip)
     float fa = (!focus && point_occluded_by_castle(front3, r)) ? 0.24f : 1.0f;
     char rn[8];
     const char *label = rn;
-    if (is_hq && m->hq_of[r] >= 0 && m->hq_of[r] < g.s.n && g.s.name[m->hq_of[r]][0])
+    char hq_lab[40];
+    if (is_hq && m->hq_of[r] >= 0 && m->hq_of[r] < g.s.n && g.s.name[m->hq_of[r]][0]) {
         label = g.s.name[m->hq_of[r]];
+        if ((unsigned char)m->label[r][0] >= 0x80) { /* a named capital (戰國七雄): show the state too */
+            snprintf(hq_lab, sizeof hq_lab, "%s %s", m->label[r], g.s.name[m->hq_of[r]]);
+            label = hq_lab;
+        }
+    }
     else
         gui_region_name(r, rn);
     float nfsz = fmaxf(FS(15), fminf(FS(17), pr * 0.42f));
@@ -3638,6 +4094,81 @@ static void draw_castle_hud(int r, Rectangle clip)
         text_center(label, plaque, nfsz, mul_alpha(ptx, fa));
     else
         text_fit(label, plaque.x + FS(7), plaque.y + (plaque.height - lts.y) * 0.5f, nfsz, max_tw, mul_alpha(ptx, fa));
+
+    /* 2c. unit count docked to the right end of the name plaque: one label per castle, nothing floats over the roofs */
+    {
+        float ta = fa;
+        float fsz = nfsz;
+        float badge_r = fsz * 0.68f;
+
+        int total_vis = 0, allied_count = 0;
+        char ally_tag[32] = "";
+        if (vis) {
+            if (gr->neutral_units > 0)
+                total_vis = gr->neutral_units;
+            for (int k = 0; k < g.s.n; k++) {
+                if (gr->units[k] > 0) {
+                    total_vis += gr->units[k];
+                    allied_count++;
+                    if (strlen(ally_tag) + 6 < sizeof ally_tag)
+                        snprintf(ally_tag + strlen(ally_tag), sizeof ally_tag - strlen(ally_tag), "%s%c%d",
+                                 allied_count > 1 ? "+" : "", pletter(k), gr->units[k]);
+                }
+            }
+            char num[16];
+            snprintf(num, sizeof num, "%d", total_vis);
+            float bw = fmaxf(badge_r * 2.1f, text_size(num, fsz).x + FS(14));
+            Rectangle cap = {plaque.x + plaque.width - FS(1), plaque.y, bw, plaque.height};
+            if (CheckCollisionRecs(cap, clip)) {
+                float cround = theme_is_gufeng() ? 0.20f : 0.5f;
+                DrawRectangleRounded(cap, cround, 8, mul_alpha(C_INK, ta));
+                DrawRectangleRoundedLinesEx(cap, cround, 8, FS(1.6f), mul_alpha(owner_c, ta));
+                Color num_col = total_vis > 0 ? C_TEXT : C_DIM;
+                if (gr->neutral_units > 0 && total_vis == gr->neutral_units)
+                    num_col = theme_is_gufeng() ? (Color){92, 82, 68, 255} : (Color){222, 210, 188, 255};
+                text_center(num, cap, fsz, mul_alpha(num_col, ta));
+            }
+            if (allied_count >= 2) {
+                float afsz = fmaxf(FS(13), fsz * 0.56f);
+                float aw = text_size(ally_tag, afsz).x + FS(10);
+                Rectangle acap = {cap.x + cap.width * 0.5f - aw * 0.5f, cap.y + cap.height + FS(2), aw, afsz + FS(4)};
+                if (CheckCollisionRecs(acap, clip)) {
+                    DrawRectangleRounded(acap, theme_is_gufeng() ? 0.15f : 0.4f, 6, mul_alpha(C_INK, ta));
+                    if (theme_is_gufeng())
+                        DrawRectangleRoundedLinesEx(acap, 0.15f, 6, 1.0f, mul_alpha(Fade(C_BRONZE, 0.6f), ta));
+                    text_center(ally_tag, acap, afsz, mul_alpha(C_GOLD, ta));
+                }
+            }
+        } else {
+            int spot = 0;
+            for (int k = 0; k < g.s.n; k++)
+                if (gr->units[k] > 0 && g.v.spotlit[k])
+                    spot += gr->units[k];
+            char num[16];
+            snprintf(num, sizeof num, spot > 0 ? "%d" : "?", spot);
+            float bw = badge_r * 2.0f;
+            Rectangle cap = {plaque.x + plaque.width - FS(1), plaque.y, bw, plaque.height};
+            if (CheckCollisionRecs(cap, clip)) {
+                float cround = theme_is_gufeng() ? 0.20f : 0.5f;
+                DrawRectangleRounded(cap, cround, 8, mul_alpha(Fade(C_INK, 0.90f), ta));
+                DrawRectangleRoundedLinesEx(cap, cround, 8, 1.0f,
+                                            mul_alpha(spot > 0 ? C_GOLD : Fade(C_EDGE, 0.7f), ta));
+                text_center(num, cap, fsz * 0.92f, mul_alpha(spot > 0 ? C_GOLD : Fade(C_DIM, 0.80f), ta));
+            }
+        }
+    }
+
+    /* 2b. terrain seal (R2.11 關 / R2.12 城) stamped on the left end of the plaque */
+    if (!is_hq && (m->kind[r] == KIND_PASS || m->kind[r] == KIND_CITY)) {
+        const char *sg = m->kind[r] == KIND_PASS ? "關" : "城";
+        float ss = ph;
+        Rectangle seal = {plaque.x - ss + FS(2), plaque.y, ss, ss};
+        Color sc = m->kind[r] == KIND_PASS ? (theme_is_gufeng() ? C_SEAL : (Color){150, 52, 40, 255})
+                                           : (theme_is_gufeng() ? (Color){176, 122, 40, 255} : C_GOLD);
+        DrawRectangleRounded(seal, 0.12f, 4, mul_alpha(sc, fa));
+        DrawRectangleRoundedLinesEx(rect_inset(seal, FS(2)), 0.12f, 4, 1.0f, mul_alpha(Fade(WHITE, 0.7f), fa));
+        text_center(sg, seal, nfsz, mul_alpha((Color){252, 246, 236, 255}, fa));
+    }
 
     /* 3. opening protection (R2.10): seconds left under the name plaque */
     if (engine_hq_protected(&g.s.world, m, &g.s.params, r) != NO_PLAYER) {
@@ -3680,14 +4211,14 @@ static void draw_marches_hud(Rectangle clip)
         Color pc = player_color(mv->player);
         char lab[24];
         snprintf(lab, sizeof lab, known ? "%d" : "%d?", grp_count[i]);
-        float brad = FS(14);
+        float brad = FS(11);
         Rectangle mbox = {sp.x - brad - FS(2), sp.y - brad - FS(2), (brad + FS(2)) * 2.0f, (brad + FS(2)) * 2.0f};
         if (!CheckCollisionRecs(mbox, clip))
             continue;
         float ma = point_occluded_by_castle(pos, -1) ? 0.35f : 1.0f;
         DrawCircleV(sp, brad, mul_alpha(C_INK, ma));
         DrawRing(sp, brad - FS(1.2f), brad + FS(1.5f), -90, -90 + 360 * (1 - p), 20, mul_alpha(pc, ma));
-        text_center(lab, (Rectangle){sp.x - brad, sp.y - brad, brad * 2, brad * 2}, FS(15), mul_alpha(C_TEXT, ma));
+        text_center(lab, (Rectangle){sp.x - brad, sp.y - brad, brad * 2, brad * 2}, FS(13), mul_alpha(C_TEXT, ma));
 
         if (mouse_in(clip) && CheckCollisionPointCircle(GetMousePosition(), sp, brad * 1.3f) && ui_live()) {
             char tipbuf[160], fr[8], de[8];

@@ -91,6 +91,8 @@ void config_load(void)
             cfg.host_seats = clampi(atoi(v), 2, MAX_P);
         else if (strcmp(k, "host_standard") == 0)
             cfg.host_standard = atoi(v) != 0;
+        else if (strcmp(k, "host_map") == 0)
+            cfg.host_map = clampi(atoi(v), 0, 5);
         else if (strcmp(k, "host_port") == 0)
             cfg.host_port = clampi(atoi(v), 1024, 65535);
     }
@@ -107,7 +109,8 @@ void config_save(void)
         return;
     fprintf(f, "name=%s\nserver=%s\nvolume=%d\nmuted=%d\nfullscreen=%d\nwindow=%d\ntheme=%s\n", cfg.name, cfg.server,
             cfg.volume, g.muted, cfg.fullscreen, cfg.win, g.theme == THEME_CLASSIC ? "classic" : "gufeng");
-    fprintf(f, "host_seats=%d\nhost_standard=%d\nhost_port=%d\n", cfg.host_seats, cfg.host_standard, cfg.host_port);
+    fprintf(f, "host_seats=%d\nhost_standard=%d\nhost_map=%d\nhost_port=%d\n", cfg.host_seats, cfg.host_standard,
+            cfg.host_map, cfg.host_port);
     static const char *const qname[] = {"auto", "high", "low"};
     fprintf(f, "quality=%s\n", qname[cfg.quality]);
     fclose(f);

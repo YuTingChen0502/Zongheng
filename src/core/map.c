@@ -31,7 +31,66 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
         while (len > 0 && (p[len - 1] == '\r' || p[len - 1] == ' ' || p[len - 1] == '\t'))
             len--;
         int col = 0;
-        if (len >= 5 && strncmp(p, "edge ", 5) == 0) {
+        bool is_sea = len >= 4 && strncmp(p, "sea ", 4) == 0;
+        if ((len >= 6 && strncmp(p, "river ", 6) == 0) || (len >= 6 && strncmp(p, "range ", 6) == 0) || is_sea) {
+            if (m->ntlines >= MAX_TLINES)
+                return fail(err, errlen, "too many river/range/sea lines", line);
+            int k = m->ntlines;
+            m->tline_kind[k] = is_sea ? TLINE_SEA : p[1] == 'i' ? TLINE_RIVER : TLINE_RANGE;
+            const char *q = p + (is_sea ? 4 : 6), *end = p + len;
+            int n = 0, vals[2 * MAX_TLINE_PTS], nv = 0;
+            while (q < end && nv < 2 * MAX_TLINE_PTS) {
+                while (q < end && (*q == ' ' || *q == '\t'))
+                    q++;
+                if (q >= end)
+                    break;
+                char *after;
+                long v = strtol(q, &after, 10);
+                /* a sea may run past the map's square (to the table's edge) */
+                if (after == q || v < (is_sea ? -500 : 0) || v > (is_sea ? 1500 : 1000))
+                    return fail(err, errlen, "river/range points must be numbers 0..1000 (sea -500..1500)", line);
+                vals[nv++] = (int)v;
+                q = after;
+            }
+            n = nv / 2;
+            if (n < 2 || nv % 2)
+                return fail(err, errlen, "river/range needs at least two x y points", line);
+            for (int i = 0; i < n; i++) {
+                m->tline_x[k][i] = (float)vals[2 * i] / 1000.0f;
+                m->tline_y[k][i] = (float)vals[2 * i + 1] / 1000.0f;
+            }
+            m->tline_n[k] = (uint8_t)n;
+            m->ntlines++;
+        } else if (len >= 6 && strncmp(p, "bonus ", 6) == 0) {
+            char tmp[64], tail;
+            size_t n = len < sizeof tmp - 1 ? len : sizeof tmp - 1;
+            memcpy(tmp, p, n);
+            tmp[n] = '\0';
+            int id, v;
+            if (sscanf(tmp, "bonus %d %d %c", &id, &v, &tail) != 2 || id < 0 || id >= MAX_R || v < -5 || v > 20)
+                return fail(err, errlen, "bonus needs a node id and -5..20", line);
+            m->bonus[id] = (int8_t)v;
+        } else if (len >= 6 && strncmp(p, "label ", 6) == 0) {
+            if (m->nlabels >= MAX_TLABELS)
+                return fail(err, errlen, "too many label lines", line);
+            char tmp[96];
+            size_t n = len < sizeof tmp - 1 ? len : sizeof tmp - 1;
+            memcpy(tmp, p, n);
+            tmp[n] = '\0';
+            int x, y, sz, used = 0;
+            if (sscanf(tmp, "label %d %d %d %n", &x, &y, &sz, &used) != 3 || used == 0 || x < 0 || x > 1000 ||
+                y < 0 || y > 1000 || sz < 1 || sz > 1000 || tmp[used] == '\0')
+                return fail(err, errlen, "label needs x y size (0..1000) and text", line);
+            int k = m->nlabels++;
+            m->label_x[k] = (float)x / 1000.0f;
+            m->label_y[k] = (float)y / 1000.0f;
+            m->label_size[k] = (float)sz / 1000.0f;
+            snprintf(m->label_text[k], TLABEL_LEN, "%s", tmp + used);
+        } else if (len >= 6 && strncmp(p, "title ", 6) == 0) {
+            size_t n = len - 6 < sizeof m->title - 1 ? len - 6 : sizeof m->title - 1;
+            memcpy(m->title, p + 6, n);
+            m->title[n] = '\0';
+        } else if (len >= 5 && strncmp(p, "edge ", 5) == 0) {
             int a, b;
             char tail;
             char tmp[64];
@@ -69,9 +128,10 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
             if (id > max_node_id)
                 max_node_id = id;
             uint8_t t;
-            if (sym == 'T' || sym == 'C') {
+            if (sym == 'T' || sym == 'C' || sym == 'P' || sym == 'G') {
                 t = REGION_NEUTRAL;
                 neutral_seq++;
+                m->kind[id] = sym == 'P' ? KIND_PASS : sym == 'G' ? KIND_CITY : KIND_PLAIN;
             } else if (sym >= '1' && sym <= '8') {
                 int k = sym - '1';
                 if (k < players) {

@@ -19,12 +19,41 @@ int main(void)
     CHECK(map_parse_grid(&m, "1 .\n. . .\n", 1, err, sizeof err) == -1);  /* ragged */
     CHECK(map_parse_grid(&m, "1 .\n. .\n", 2, err, sizeof err) == -1);    /* missing HQ */
 
-    /* Castle graph maps for 4, 6, 7, 8 players load cleanly */
-    CHECK(map_load_grid(&m, "maps/short4.txt", 4, err, sizeof err) == 0 && m.graph && m.n == 9);
-    CHECK(map_load_grid(&m, "maps/short6.txt", 6, err, sizeof err) == 0 && m.graph && m.n == 12);
-    CHECK(map_load_grid(&m, "maps/std6.txt", 6, err, sizeof err) == 0 && m.graph && m.n == 12);
-    CHECK(map_load_grid(&m, "maps/std7.txt", 7, err, sizeof err) == 0 && m.graph && m.n == 13);
-    CHECK(map_load_grid(&m, "maps/std8.txt", 8, err, sizeof err) == 0 && m.graph && m.n == 14);
+    /* Terrain castle graph maps for 2-8 players load cleanly: 3 castles per player + great cities */
+    {
+        static const int ncity[9] = {0, 0, 1, 1, 2, 1, 3, 1, 4};
+        for (int n = 2; n <= 8; n++) {
+            char path[32];
+            snprintf(path, sizeof path, "maps/short%d.txt", n);
+            CHECK(map_load_grid(&m, path, n, err, sizeof err) == 0 && m.graph && m.n == 3 * n + ncity[n]);
+            int pass = 0, city = 0;
+            for (int r = 0; r < m.n; r++) {
+                pass += m.kind[r] == KIND_PASS;
+                city += m.kind[r] == KIND_CITY;
+            }
+            CHECK(pass == n && city == ncity[n]);
+        }
+        CHECK(map_load_grid(&m, "maps/std8.txt", 8, err, sizeof err) == 0 && m.graph && m.n == 28);
+        CHECK(map_load_grid(&m, "maps/classic/std6.txt", 6, err, sizeof err) == 0 && m.graph && m.n == 12);
+        /* 戰國七雄: 7 capitals, scenery lines, title; with 4 players the other capitals stay neutral */
+        CHECK(map_load_grid(&m, "maps/qixiong7.txt", 7, err, sizeof err) == 0 && m.n == 20 && m.ntlines == 11);
+        CHECK(strcmp(m.title, "戰國七雄") == 0 && m.tline_kind[0] == TLINE_RIVER && m.tline_kind[8] == TLINE_RANGE);
+        CHECK(m.tline_kind[9] == TLINE_SEA && m.nlabels == 11 && strcmp(m.label_text[0], "秦") == 0);
+        CHECK(map_load_grid(&m, "maps/qixiong7.txt", 4, err, sizeof err) == 0 && m.type[4] == REGION_NEUTRAL);
+        CHECK(map_load_grid(&m, "maps/qixiong7.txt", 8, err, sizeof err) == -1); /* only seven capitals */
+        /* 三國鼎立 (7 seats), 春秋爭霸 and 楚漢相爭 (8 seats) */
+        CHECK(map_load_grid(&m, "maps/sanguo7.txt", 7, err, sizeof err) == 0 && m.n == 22 && strcmp(m.title, "三國鼎立") == 0);
+        CHECK(map_load_grid(&m, "maps/sanguo7.txt", 3, err, sizeof err) == 0 && m.type[3] == REGION_NEUTRAL);
+        CHECK(map_load_grid(&m, "maps/chunqiu8.txt", 8, err, sizeof err) == 0 && m.n == 21 && m.nlabels > 0);
+        CHECK(map_load_grid(&m, "maps/chuhan8.txt", 8, err, sizeof err) == 0 && m.n == 20);
+        CHECK(map_load_grid(&m, "maps/chuhan8.txt", 2, err, sizeof err) == 0 && m.type[2] == REGION_NEUTRAL);
+        CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nriver 1 2\n", 2, err, sizeof err) == -1);
+        CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nlabel 5 5 50\n", 2, err, sizeof err) == -1); /* no text */
+        CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nnode 2 T 5 5\nbonus 0 3\nbonus 2 -9\n", 2, err, sizeof err) == -1);
+        CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nnode 2 T 5 5\nbonus 0 3\nbonus 2 2\n", 2, err, sizeof err) == 0 &&
+              m.bonus[0] == 3 && m.bonus[2] == 2);
+        CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nsea -200 0 1200 0 1200 900\n", 2, err, sizeof err) == 0);
+    }
 
     Params p;
     params_short(&p, 6);

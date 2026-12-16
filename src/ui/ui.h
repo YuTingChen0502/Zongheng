@@ -84,6 +84,10 @@ typedef struct {
     int lobby_seats, lobby_n, lobby_preset;
     uint32_t lobby_ticks;      /* 0 = the preset's length */
     char lobby_name[MAX_P][NAME_LEN + 1];
+    uint8_t lobby_pick[MAX_P];                 /* nation (HQ digit) each has picked, 0 = any */
+    int lobby_nnations;                        /* 0: the map has no nations to pick */
+    uint8_t lobby_nation_digit[MAX_P];
+    char lobby_nation[MAX_P][NATION_LEN + 1];
     bool can_replay;           /* the match ended and ui_replay_start() can show it again */
     bool local_replay;         /* a player watching their own match again (ui_replay_stop() returns) */
     int32_t replay_ticks;      /* match length, for the timeline */
@@ -114,6 +118,7 @@ bool ui_use_watch(int region);          /* R6.6 監視 */
 bool ui_use_tap(int a, int b);           /* R6.6 監聽 */
 bool ui_voice(void);                     /* R6.4 voice line: microphone on/off; false if not possible */
 void ui_quit(void);
+void ui_pick_nation(int digit);         /* lobby: start from this capital (HQ digit), 0 = any */
 bool ui_should_exit(void);
 /* Connect to `server` ("host" or "host:port") as `name`, in the background; progress and errors
  * show in the snapshot. The graphical interface calls it from its login form. */

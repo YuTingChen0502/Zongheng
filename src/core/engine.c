@@ -23,13 +23,16 @@ void engine_init(World *w, const Map *m, const Params *p, uint64_t seed)
     rng_seed(&w->rng, seed);
     for (int r = 0; r < MAX_R; r++) {
         w->region[r].owner = NO_PLAYER;
-        if (r < m->n && m->type[r] == REGION_NEUTRAL)
-            w->region[r].neutral_units = (uint16_t)p->neutral_units;
+        if (r < m->n && m->type[r] == REGION_NEUTRAL) {
+            int gar = (m->kind[r] == KIND_CITY ? p->city_garrison : p->neutral_units) + m->bonus[r];
+            w->region[r].neutral_units = (uint16_t)(gar > 0 ? gar : 0);
+        }
     }
     for (int k = 0; k < p->players; k++) {
         int hq = m->hq[k];
         w->region[hq].owner = (int8_t)k;               /* R1.2 */
-        w->region[hq].units[k] = (uint16_t)p->start_units;
+        int su = p->start_units + m->bonus[hq]; /* map balance bonus, e.g. 曹操 in 三國鼎立 */
+        w->region[hq].units[k] = (uint16_t)(su > 1 ? su : 1);
         w->region[hq].neutral_units = 0;
     }
     for (int k = 0; k < MAX_P; k++) {
@@ -695,7 +698,8 @@ static int side_players(const World *w, int r, int s, int players, int *order)
 
 /* R5.3-R5.6: every side (including neutral garrison) loses effective strength equal to the
  * second-largest side. When an HQ's original owner still owns and fights in it, that side
- * fights at hq_defense_pct% effective strength (100 = no bonus). */
+ * fights at hq_defense_pct% effective strength (100 = no bonus). Whoever holds a pass (R2.11) -
+ * the owner's side, or the neutral garrison - fights at pass_defense_pct%. */
 static void resolve_fight(World *w, const Map *m, const Params *p, int r, const uint16_t peace[MAX_P],
                           uint32_t defector_mask, Events *out)
 {
@@ -710,12 +714,22 @@ static void resolve_fight(World *w, const Map *m, const Params *p, int r, const 
         if (count[o_side] > 0)
             def_side = o_side;
     }
+    int pass_pct = p->pass_defense_pct > 100 ? p->pass_defense_pct : 100;
+    int def_pct = hq_pct;
+    if (def_side == NO_PLAYER && pass_pct > 100 && m->kind[r] == KIND_PASS && g->owner >= 0 &&
+        g->owner < p->players) {
+        int o_side = engine_side_of(w, r, g->owner);
+        if (count[o_side] > 0) {
+            def_side = o_side;
+            def_pct = pass_pct;
+        }
+    }
 
     int mult[MAX_P];
     int64_t eff[MAX_P];
     int64_t first_eff = 0, second_eff = 0;
     for (int s = 0; s < p->players; s++) {
-        mult[s] = (s == def_side) ? hq_pct : 100;
+        mult[s] = (s == def_side) ? def_pct : 100;
         eff[s] = (int64_t)count[s] * mult[s];
         if (eff[s] > first_eff) {
             second_eff = first_eff;
@@ -725,7 +739,8 @@ static void resolve_fight(World *w, const Map *m, const Params *p, int r, const 
         }
     }
     int neutral = g->neutral_units;
-    int64_t neutral_eff = (int64_t)neutral * 100;
+    int nmult = m->kind[r] == KIND_PASS ? pass_pct : 100;
+    int64_t neutral_eff = (int64_t)neutral * nmult;
     if (neutral_eff > first_eff) {
         second_eff = first_eff;
         first_eff = neutral_eff;
@@ -767,7 +782,7 @@ static void resolve_fight(World *w, const Map *m, const Params *p, int r, const 
         if (neutral_eff <= second_eff) {
             nloss = neutral;
         } else {
-            int64_t l = (second_eff + 99) / 100;
+            int64_t l = (second_eff + nmult - 1) / nmult;
             if (l >= neutral)
                 l = neutral - 1;
             nloss = (int)l;
@@ -863,6 +878,13 @@ static void step_economy(World *w, const Map *m, const Params *p, Events *out)
             if (o < 0 || o >= p->players || g->neutral_units > 0)
                 continue;
             int iv = (boost_active && owned[o] == 1) ? fast : p->spawn_interval;
+            if (m->kind[r] == KIND_CITY && p->city_spawn_mult > 1) {
+                int civ = p->spawn_interval / p->city_spawn_mult;
+                if (civ < 1)
+                    civ = 1;
+                if (civ < iv)
+                    iv = civ;
+            }
             if ((w->tick + 1) % iv != 0)
                 continue;
             bool enemy_present = false;
@@ -882,7 +904,8 @@ static void step_economy(World *w, const Map *m, const Params *p, Events *out)
         for (int r = 0; r < m->n; r++) {
             int o = w->region[r].owner;
             if (o != NO_PLAYER)
-                w->score[o] += (int64_t)p->territory_centi * mult;
+                w->score[o] += (int64_t)p->territory_centi * mult *
+                               (m->kind[r] == KIND_CITY && p->city_score_mult > 1 ? p->city_score_mult : 1);
         }
     }
 

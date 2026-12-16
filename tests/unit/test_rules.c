@@ -203,5 +203,54 @@ int main(void)
         step();
     CHECK(w.region[0].units[0] == p0_hq + 1 && w.region[4].units[1] == p1_hq + 2);
 
+    /* R2.11 pass: the neutral garrison holds at pass_defense_pct (4 x 150% = 6 attackers' worth) */
+    reset();
+    m.kind[2] = KIND_PASS;
+    w.region[1].units[0] = 6;
+    march(0, 1, 6, 40, 2, 2, 40, true);
+    CHECK(saw(EV_FIGHT) && w.region[2].owner == NO_PLAYER && w.region[2].units[0] == 0);
+    reset();
+    m.kind[2] = KIND_PASS;
+    w.region[1].units[0] = 7; /* 700 vs 600: the attacker loses 6 and takes the pass */
+    march(0, 1, 7, 41, 2, 2, 41, true);
+    CHECK(w.region[2].owner == 0 && w.region[2].units[0] == 1 && w.region[2].neutral_units == 0);
+
+    /* ... and so does a player who owns it: 5 attackers (500) against 4 holders (600) */
+    reset();
+    m.kind[2] = KIND_PASS;
+    w.region[2].neutral_units = 0;
+    w.region[2].owner = 1;
+    w.region[2].units[1] = 4;
+    w.region[1].units[0] = 5;
+    march(0, 1, 5, 42, 2, 2, 42, true);
+    CHECK(w.region[2].owner == 1 && w.region[2].units[0] == 0 && w.region[2].units[1] == 1);
+
+    /* R2.12 great city: bigger garrison, city_score_mult points per second, city_spawn_mult faster spawn */
+    {
+        char err[64];
+        map_parse_grid(&m, "1 . T . 2\n", 2, err, sizeof err);
+        m.kind[2] = KIND_CITY;
+        params_short(&p, 2);
+        p.spawn_interval = SEC(100);
+        engine_init(&w, &m, &p, 1);
+        memset(&in, 0, sizeof in);
+        CHECK(w.region[2].neutral_units == p.city_garrison && p.city_garrison > p.neutral_units);
+        w.region[2].neutral_units = 0;
+        w.region[2].owner = 0;
+        int64_t s0 = w.score[0], s1 = w.score[1];
+        for (int t = 0; t < TICKS_PER_SEC; t++)
+            step();
+        CHECK(w.score[1] - s1 == p.territory_centi);
+        CHECK(w.score[0] - s0 == p.territory_centi * (1 + p.city_score_mult));
+        p.spawn_interval = SEC(6);
+        p.hq_protect_ticks = 1 << 20; /* no last-castle boost */
+        w.region[2].units[0] = 1;
+        int hq0 = w.region[0].units[0];
+        while ((w.tick + 1) % (p.spawn_interval / p.city_spawn_mult) != 0)
+            step();
+        step();
+        CHECK(w.region[2].units[0] == 2 && w.region[0].units[0] == hq0 + ((w.tick % p.spawn_interval) == 0));
+    }
+
     CHECK_DONE("test_rules");
 }
