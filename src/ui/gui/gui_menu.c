@@ -204,6 +204,7 @@ static int screen, main_focus, play_tab; /* play_tab: 0 建立房間, 1 加入�
 static int focus = -1;                   /* play screen text fields: 0 name, 1 server */
 static double connect_at;                /* host: when to connect to the server we just started (0 = not waiting) */
 static char local_error[192];
+static bool join_watch;                  /* 加入房間 as 觀戰 */
 
 static void logo(float cy, float size)
 {
@@ -304,7 +305,7 @@ static void start_host(void)
 static void play_screen(void)
 {
     /* the card grows down from a fixed top, so the tabs stay put when its height changes */
-    float ch = play_tab == 0 ? 734 : 600;
+    float ch = play_tab == 0 ? 734 : 680;
     Rectangle card = centered(640, 734);
     card.height = FS(ch);
     mcard(card);
@@ -368,24 +369,39 @@ static void play_screen(void)
                                                                    : "空位由電腦玩家補上。建立後，其他人在「加入房間」輸入你畫面上的位址。";
         text_wrap(hint, x, y, FS(M_HINT), w, mhint(), true);
     } else {
+        float cx = x + FS(110);
+        text("身分", x, y + FS(15), FS(M_BODY), C_TEXT);
+        static const char *as[] = {"玩家", "觀戰"};
+        bool was = join_watch;
+        join_watch = msegment((Rectangle){cx, y, w - FS(110), FS(54)}, as, 2, join_watch, !waiting) == 1;
+        if (join_watch != was)
+            local_error[0] = '\0';
+        y += FS(54 + 26);
         y += FS(M_LABEL + 10);
         Rectangle fsrv = {x, y, w, FS(56)};
         if (text_field(fsrv, "房主的位址", cfg.server, sizeof cfg.server, &focus, 1, true))
             local_error[0] = '\0';
         y += FS(56 + 14);
-        text_wrap("房主的大廳畫面上會顯示，例如 192.168.1.23:7700。同一台電腦就用 127.0.0.1:7700。", x, y,
-                  FS(M_HINT), w, mhint(), true);
+        text_wrap(join_watch ? "觀戰看得到所有人（沒有迷霧），不占座位；開局前、開局後都能進。"
+                             : "房主的大廳畫面上會顯示，例如 192.168.1.23:7700。同一台電腦就用 127.0.0.1:7700。",
+                  x, y, FS(M_HINT), w, mhint(), true);
         if (!waiting && focus == 1 && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
             go = true;
     }
 
     Rectangle act = {x, card.y + card.height - FS(40 + 60 + 30), w, FS(60)};
-    const char *lab = play_tab == 0 ? (connect_at > 0 ? "建立中…" : "建立房間") : (g.s.connecting ? "連線中…" : "加入房間");
+    const char *lab = play_tab == 0 ? (connect_at > 0 ? "建立中…" : "建立房間")
+                      : join_watch  ? "開始觀戰"
+                                    : (g.s.connecting ? "連線中…" : "加入房間");
     if (mbutton(act, lab, MB_PRIMARY, !waiting && (play_tab == 0 || cfg.server[0])))
         go = true;
     if (!waiting && focus < 0 && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
         go = true;
-    if (go && name_ok()) {
+    if (go && play_tab == 1 && join_watch) {
+        config_save();
+        local_error[0] = '\0';
+        spectate_launch(cfg.server, local_error, sizeof local_error);
+    } else if (go && name_ok()) {
         config_save();
         if (play_tab == 0) {
             start_host();
@@ -410,7 +426,12 @@ static void play_screen(void)
     if (!g.s.connecting && g.s.conn_error[0] && host_running() && !host_started())
         host_stop(); /* our own room turned us away (e.g. name taken): don't leave it running */
 
-    const char *err = local_error[0] ? local_error : g.s.conn_error;
+    const char *err = local_error[0] ? local_error : play_tab == 1 && join_watch ? "" : g.s.conn_error;
+    char more[256];
+    if (!local_error[0] && play_tab == 1 && !join_watch && (strstr(err, "沒有這個名稱") || strstr(err, "正在開局"))) {
+        snprintf(more, sizeof more, "%s（想看這一局：身分選「觀戰」）", err); /* a match already under way */
+        err = more;
+    }
     if (err[0])
         text_center(err, (Rectangle){card.x, act.y + act.height + FS(8), card.width, FS(24)}, FS(M_HINT), C_RED);
 }
@@ -508,6 +529,17 @@ void lobby_card(void)
         mbutton(go, "人數到齊或房主按開始，就會開局", MB_SECONDARY, false);
     }
     Rectangle q = {x, card.y + card.height - FS(40 + 52), w, FS(52)};
+    if (!host) { /* give up the seat and watch instead (the host's window runs the room, so it stays a player) */
+        q.width = (w - FS(14)) / 2;
+        Rectangle wb = {q.x + q.width + FS(14), q.y, q.width, q.height};
+        if (mbutton(wb, "改為觀戰  W", MB_SECONDARY, true) || IsKeyPressed(KEY_W)) {
+            char err[160];
+            if (!spectate_launch(g.s.def_server, err, sizeof err))
+                snprintf(local_error, sizeof local_error, "%s", err);
+        }
+        if (local_error[0])
+            text_center(local_error, (Rectangle){card.x, q.y - FS(30), card.width, FS(24)}, FS(M_HINT), C_RED);
+    }
     if (mbutton(q, host ? "解散房間並離開  Q" : "離開  Q", MB_DANGER, true) || IsKeyPressed(KEY_Q))
         ui_quit();
 }

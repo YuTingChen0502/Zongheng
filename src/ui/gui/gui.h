@@ -246,6 +246,7 @@ int host_port(void);
 void host_start_match(void);
 void host_stop(void);
 int host_addresses(char out[][16], int max);
+bool spectate_launch(const char *addr, char *err, size_t errlen); /* 觀戰: hands over to zh-replay-gui */
 
 /* ---------- screens ---------- */
 
