@@ -23,13 +23,16 @@ void engine_init(World *w, const Map *m, const Params *p, uint64_t seed)
     rng_seed(&w->rng, seed);
     for (int r = 0; r < MAX_R; r++) {
         w->region[r].owner = NO_PLAYER;
-        if (r < m->n && m->type[r] == REGION_NEUTRAL)
-            w->region[r].neutral_units = (uint16_t)(m->kind[r] == KIND_CITY ? p->city_garrison : p->neutral_units);
+        if (r < m->n && m->type[r] == REGION_NEUTRAL) {
+            int gar = (m->kind[r] == KIND_CITY ? p->city_garrison : p->neutral_units) + m->bonus[r];
+            w->region[r].neutral_units = (uint16_t)(gar > 0 ? gar : 0);
+        }
     }
     for (int k = 0; k < p->players; k++) {
         int hq = m->hq[k];
         w->region[hq].owner = (int8_t)k;               /* R1.2 */
-        w->region[hq].units[k] = (uint16_t)p->start_units;
+        int su = p->start_units + m->bonus[hq]; /* map balance bonus, e.g. 曹操 in 三國鼎立 */
+        w->region[hq].units[k] = (uint16_t)(su > 1 ? su : 1);
         w->region[hq].neutral_units = 0;
     }
     for (int k = 0; k < MAX_P; k++) {

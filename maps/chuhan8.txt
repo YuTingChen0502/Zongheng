@@ -42,7 +42,7 @@ edge 19 11
 edge 19 16
 edge 12 15
 edge 12 16
-edge 16 2
+edge 4 11
 edge 11 2
 edge 2 18
 edge 18 4
@@ -50,6 +50,13 @@ edge 18 3
 edge 3 15
 edge 15 0
 edge 0 17
+bonus 0 -2
+bonus 1 1
+bonus 2 1
+bonus 3 -1
+bonus 5 -1
+bonus 6 1
+bonus 7 3
 river 348 136 279 450 270 604 335 580 489 547 636 547 698 450 726 325 737 238 766 187 794 183
 river 89 597 134 613 180 627 236 619 270 604
 river 135 745 238 821 362 873 451 934 528 990 595 990

@@ -49,6 +49,9 @@ int main(void)
         CHECK(map_load_grid(&m, "maps/chuhan8.txt", 2, err, sizeof err) == 0 && m.type[2] == REGION_NEUTRAL);
         CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nriver 1 2\n", 2, err, sizeof err) == -1);
         CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nlabel 5 5 50\n", 2, err, sizeof err) == -1); /* no text */
+        CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nnode 2 T 5 5\nbonus 0 3\nbonus 2 -9\n", 2, err, sizeof err) == -1);
+        CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nnode 2 T 5 5\nbonus 0 3\nbonus 2 2\n", 2, err, sizeof err) == 0 &&
+              m.bonus[0] == 3 && m.bonus[2] == 2);
         CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nsea -200 0 1200 0 1200 900\n", 2, err, sizeof err) == 0);
     }
 

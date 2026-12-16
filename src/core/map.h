@@ -8,7 +8,8 @@
  * Scenery for the graphical interface: "river x y x y ..." and "range x y x y ..." (0..1000, up to
  * MAX_TLINE_PTS points) draw a river or a mountain range, "sea x y x y ..." fills a polygon with sea;
  * "label x y size text" writes a large place name on the ground (size in the same 0..1000 units);
- * "title <name>" names the map. */
+ * "title <name>" names the map. "bonus <id> <n>" (-5..20) balances an asymmetric map: n more starting units
+ * if that node is a player's HQ, else n more neutral garrison (never below 1 / 0). */
 #ifndef ZH_MAP_H
 #define ZH_MAP_H
 
@@ -57,6 +58,7 @@ typedef struct {
     uint8_t tline_kind[MAX_TLINES];  /* enum TerrainLine */
     uint8_t tline_n[MAX_TLINES];
     float tline_x[MAX_TLINES][MAX_TLINE_PTS], tline_y[MAX_TLINES][MAX_TLINE_PTS]; /* 0..1 like x, y */
+    int8_t bonus[MAX_R];          /* "bonus" lines: start units (HQ) or garrison (neutral) added */
     uint8_t nlabels;
     float label_x[MAX_TLABELS], label_y[MAX_TLABELS], label_size[MAX_TLABELS]; /* 0..1 */
     char label_text[MAX_TLABELS][TLABEL_LEN];

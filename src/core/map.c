@@ -61,6 +61,15 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
             }
             m->tline_n[k] = (uint8_t)n;
             m->ntlines++;
+        } else if (len >= 6 && strncmp(p, "bonus ", 6) == 0) {
+            char tmp[64], tail;
+            size_t n = len < sizeof tmp - 1 ? len : sizeof tmp - 1;
+            memcpy(tmp, p, n);
+            tmp[n] = '\0';
+            int id, v;
+            if (sscanf(tmp, "bonus %d %d %c", &id, &v, &tail) != 2 || id < 0 || id >= MAX_R || v < -5 || v > 20)
+                return fail(err, errlen, "bonus needs a node id and -5..20", line);
+            m->bonus[id] = (int8_t)v;
         } else if (len >= 6 && strncmp(p, "label ", 6) == 0) {
             if (m->nlabels >= MAX_TLABELS)
                 return fail(err, errlen, "too many label lines", line);

@@ -1472,6 +1472,13 @@ static void draw_ink_hill_tone_3d(Vector3 pos, float r, float h, float pale)
     Color mist = Fade((Color){174, 182, 166, 68}, 1.0f - pale * 0.5f);
     Color slope = ColorLerp((Color){132, 150, 134, 210}, (Color){196, 198, 186, 170}, pale);
     Color edge = Fade((Color){68, 76, 68, 255}, 0.45f * (1.0f - pale * 0.6f));
+    if (!theme_is_gufeng()) {
+        /* 玄銅: dark patinated bronze relief on the black sand table, gilt ridge lines, a soft shadow at the
+         * foot instead of a pale mist ring (pale sage peaks looked pasted on); far hills sink into the dark */
+        mist = Fade((Color){6, 5, 4, 120}, 1.0f - pale * 0.4f);
+        slope = ColorLerp((Color){70, 60, 44, 235}, (Color){42, 37, 30, 200}, pale);
+        edge = Fade((Color){206, 168, 96, 255}, 0.62f * (1.0f - pale * 0.55f));
+    }
     DrawCylinderEx((Vector3){pos.x, 0.006f, pos.z}, (Vector3){pos.x, 0.008f, pos.z}, r * 1.32f, r * 1.32f, 14, mist);
     Vector3 peak = {pos.x + r * 0.08f, h, pos.z - r * 0.06f};
     const int n = 6;

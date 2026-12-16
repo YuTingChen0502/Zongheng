@@ -111,7 +111,7 @@ static bool goal(const BotView *v, const View *view, int r, int strength)
     if (friendly_owner && enemy == 0)
         return false;
     int est = enemy > 0 ? effective_def(v, r, enemy)
-            : g->owner == NO_PLAYER ? effective_def(v, r, v->m->kind[r] == KIND_CITY ? v->p->city_garrison : v->p->neutral_units)
+            : g->owner == NO_PLAYER ? effective_def(v, r, (v->m->kind[r] == KIND_CITY ? v->p->city_garrison : v->p->neutral_units) + v->m->bonus[r])
             : effective_def(v, r, v->p->start_units);
     return est < strength;
 }
