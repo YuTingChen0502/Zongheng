@@ -260,4 +260,7 @@ void on_world_req(const uint8_t *p, uint16_t len);
 void on_resync(const uint8_t *p, uint16_t len);
 void resync_apply(void);
 
+/* tick_thread.c: a player's display name for log lines (caller holds G.mx) */
+const char *pn(int k);
+
 #endif

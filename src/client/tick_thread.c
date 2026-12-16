@@ -40,6 +40,18 @@ void region_name(int r, char out[8])
     map_region_name(&G.map, r, out);
 }
 
+/* A player's name as the log shows it (reads G.setup, which is fixed once the match starts). Two rotating buffers per thread: one line may name two. */
+const char *pn(int k)
+{
+    static _Thread_local char buf[2][NAME_LEN + 1];
+    static _Thread_local int i;
+    i ^= 1;
+    if (k < 0 || k >= G.n)
+        return "?";
+    ui_display_name(buf[i], sizeof buf[i], G.setup.name[k]);
+    return buf[i];
+}
+
 /* Turn this tick's events into log lines, keeping only what this player may know (R6.2).
  * `before` and `after` are the views at the start and end of the tick: a fight we lost
  * our units in still happened in sight. Caller holds G.mx. */
@@ -49,7 +61,7 @@ static void log_events(const Events *ev, const View *before, const View *after)
     for (int i = 0; i < ev->n; i++) {
         const Event *e = &ev->ev[i];
         bool seen = e->region >= 0 && (before->visible[e->region] || after->visible[e->region]);
-        char who = e->a >= 0 ? (char)('A' + e->a) : '?';
+        const char *who = pn(e->a);
         if (e->region >= 0)
             region_name(e->region, rn);
         int tone = TONE_PLAIN;
@@ -60,7 +72,7 @@ static void log_events(const Events *ev, const View *before, const View *after)
                 break;
             tone = TONE_BAD;
             if (e->a >= 0)
-                snprintf(line, sizeof line, "交火 %s：%c 勝，戰功 +%d.%02d", rn, who, e->value / CENTI, e->value % CENTI);
+                snprintf(line, sizeof line, "交火 %s：%s 勝，戰功 +%d.%02d", rn, who, e->value / CENTI, e->value % CENTI);
             else
                 snprintf(line, sizeof line, "交火 %s：同歸於盡", rn);
             break;
@@ -69,11 +81,11 @@ static void log_events(const Events *ev, const View *before, const View *after)
             if (e->a == G.me && e->value == 1)
                 snprintf(line, sizeof line, "你佔領了城池 %s（獲得 1 張情報卡）", rn);
             else
-                snprintf(line, sizeof line, "%c 佔領了城池 %s", who, rn);
+                snprintf(line, sizeof line, "%s 佔領了城池 %s", who, rn);
             break;
         case EV_ELIMINATED:
             tone = TONE_BAD;
-            snprintf(line, sizeof line, "%c 全軍覆沒，已淘汰轉為觀戰", who);
+            snprintf(line, sizeof line, "%s 全軍覆沒，已淘汰轉為觀戰", who);
             break;
         case EV_REFILL:
             if (e->a == G.me)
@@ -85,53 +97,53 @@ static void log_events(const Events *ev, const View *before, const View *after)
             break;
         case EV_DEPART:
             if (seen && e->a != G.me)
-                snprintf(line, sizeof line, "%c 從 %s 出發 %d 人，目的地不明", who, rn, e->value);
+                snprintf(line, sizeof line, "%s 從 %s 出發 %d 人，目的地不明", who, rn, e->value);
             break;
         case EV_ARRIVE:
             if (seen && e->a != G.me)
-                snprintf(line, sizeof line, "%c 抵達 %s（%d 人）", who, rn, e->value);
+                snprintf(line, sizeof line, "%s 抵達 %s（%d 人）", who, rn, e->value);
             break;
         case EV_JOIN:
             if (!seen && e->a != G.me && e->b != G.me)
                 break;
             tone = e->a == G.me || e->b == G.me ? TONE_GOOD : TONE_PLAIN;
             if (e->value)
-                snprintf(line, sizeof line, "%c 加入 %c 的聯手（%s）", who, 'A' + e->b, rn);
+                snprintf(line, sizeof line, "%s 加入 %s 的聯手（%s）", who, pn(e->b), rn);
             else
-                snprintf(line, sizeof line, "%c 不讓 %c 加入聯手（%s）", 'A' + e->b, who, rn);
+                snprintf(line, sizeof line, "%s 不讓 %s 加入聯手（%s）", pn(e->b), who, rn);
             break;
         case EV_DEFECT:
             if (!seen && e->a != G.me && e->b != G.me)
                 break;
             tone = TONE_BAD;
-            snprintf(line, sizeof line, "%c 倒戈！在 %s 離開聯手", who, rn);
+            snprintf(line, sizeof line, "%s 倒戈！在 %s 離開聯手", who, rn);
             break;
         case EV_LEADER:
             if (seen)
-                snprintf(line, sizeof line, "%s 的聯手改由 %c 帶頭", rn, who);
+                snprintf(line, sizeof line, "%s 的聯手改由 %s 帶頭", rn, who);
             break;
         case EV_LINE_OPEN: /* who talks to whom is public (R6.2) */
             tone = e->a == G.me || e->b == G.me ? TONE_LINE : TONE_PLAIN;
-            snprintf(line, sizeof line, "%c 與 %c 開始通密線", who, 'A' + e->b);
+            snprintf(line, sizeof line, "%s 與 %s 開始通密線", who, pn(e->b));
             break;
         case EV_LINE_BUSY:
             if (e->a == G.me)
-                snprintf(line, sizeof line, "%c 忙線中", 'A' + e->b);
+                snprintf(line, sizeof line, "%s 忙線中", pn(e->b));
             break;
         case EV_LINE_CLOSE:
             tone = e->a == G.me || e->b == G.me ? TONE_LINE : TONE_PLAIN;
-            snprintf(line, sizeof line, "%c 掛斷與 %c 的密線", who, 'A' + e->b);
+            snprintf(line, sizeof line, "%s 掛斷與 %s 的密線", who, pn(e->b));
             break;
         case EV_CARD_USED: /* R6.2: public, kind hidden */
-            snprintf(line, sizeof line, "%c 用了一張情報卡", who);
+            snprintf(line, sizeof line, "%s 用了一張情報卡", who);
             break;
         case EV_HQ_BLOCKED: /* R2.10: the marcher and the HQ's owner hear of it */
             if (e->a == G.me) {
                 tone = TONE_ALERT;
-                snprintf(line, sizeof line, "%c 的主城還在開局保護中，人馬退回出發地", 'A' + e->b);
+                snprintf(line, sizeof line, "%s 的主城還在開局保護中，人馬退回出發地", pn(e->b));
             } else if (e->b == G.me) {
                 tone = TONE_GOOD;
-                snprintf(line, sizeof line, "%c 的人馬被你主城的開局保護擋回", who);
+                snprintf(line, sizeof line, "%s 的人馬被你主城的開局保護擋回", who);
             }
             break;
         case EV_REVEAL_FAIL:

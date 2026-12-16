@@ -22,7 +22,7 @@ void ui_snapshot(UiSnapshot *s)
     s->me = G.me;
     s->n = G.n;
     for (int k = 0; k < G.n; k++)
-        memcpy(s->name[k], G.setup.name[k], sizeof s->name[k]);
+        ui_display_name(s->name[k], sizeof s->name[k], G.setup.name[k]);
     s->waiting_on = G.waiting_on;
     s->desync = G.desync;
     s->server_alive = G.server_alive;
@@ -81,7 +81,7 @@ void ui_snapshot(UiSnapshot *s)
     s->lobby_preset = G.lobby.preset;
     s->lobby_ticks = G.lobby.match_ticks;
     for (int k = 0; k < G.lobby.n && k < MAX_P; k++) {
-        snprintf(s->lobby_name[k], sizeof s->lobby_name[k], "%s", G.lobby.name[k]);
+        ui_display_name(s->lobby_name[k], sizeof s->lobby_name[k], G.lobby.name[k]);
         s->lobby_pick[k] = G.lobby.pick[k];
     }
     s->lobby_nnations = G.lobby.nnations;
@@ -190,7 +190,7 @@ bool ui_send_line(const char *text)
     pthread_mutex_unlock(&G.mx);
     if (len <= 0)
         return false;
-    snprintf(shown, sizeof shown, "[密線] 你 → %c：%s", 'A' + peer, text);
+    snprintf(shown, sizeof shown, "[密線] 你 → %s：%s", pn(peer), text);
     log_line(TONE_LINE, shown);
     return true;
 }

@@ -147,7 +147,7 @@ void on_voice(int from, const uint8_t *p, uint16_t len)
         if (G.voice_play_pid < 0)
             return;
         char line[UI_LOG_LEN];
-        snprintf(line, sizeof line, "語音密線：%c 在說話", 'A' + from);
+        snprintf(line, sizeof line, "語音密線：%s 在說話", pn(from));
         log_line(TONE_LINE, line);
     }
     ssize_t w = write(G.voice_play_fd, p + 2, (size_t)(len - 2)); /* full pipe: drop it, voice is lossy */

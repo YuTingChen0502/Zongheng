@@ -154,7 +154,7 @@ void waiting_draw(void)
             Rectangle chip = {x + (float)k * FS(70), cy + FS(164), FS(62), FS(30)};
             DrawRectangleRounded(chip, 0.4f, 6, Fade(player_color(k), k == g.s.me ? 0.95f : 0.6f));
             char lab[32];
-            snprintf(lab, sizeof lab, "%c %s", pletter(k), g.s.name[k]);
+            snprintf(lab, sizeof lab, "%s", pname(k));
             text_fit(lab, chip.x + FS(6), chip.y + FS(7), FS(13), chip.width - FS(10), C_DARK_TEXT);
         }
     }

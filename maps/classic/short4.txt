@@ -1,13 +1,13 @@
 # 4 players castle graph: 4 HQs + 5 neutral castles = 9 castles
-node 0 1 150 150 A
-node 1 2 850 150 B
-node 2 3 850 850 C
-node 3 4 150 850 D
-node 4 T 500 260 N1
-node 5 T 740 500 N2
-node 6 T 500 740 N3
-node 7 T 260 500 N4
-node 8 T 500 500 N5
+node 0 1 150 150 長樂
+node 1 2 850 150 未央
+node 2 3 850 850 建章
+node 3 4 150 850 甘泉
+node 4 T 500 260 松岡
+node 5 T 740 500 桃渡
+node 6 T 500 740 柳營
+node 7 T 260 500 梅嶺
+node 8 T 500 500 竹溪
 edge 0 4
 edge 0 7
 edge 1 4

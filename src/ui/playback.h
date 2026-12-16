@@ -27,6 +27,9 @@ typedef struct Playback Playback;
 Playback *pb_new(const Map *m, const Params *p, uint64_t seed, int nplayers);
 void pb_free(Playback *pb);
 void pb_set_name(Playback *pb, int k, const char *name);
+/* What the interface calls a player: the server's computer players "bot<N>" get a strategist's
+ * name (display only; the protocol, logs and tests still see "bot<N>"). */
+void ui_display_name(char *dst, size_t n, const char *raw);
 
 /* Player `player`'s commands for tick t. The first record of a tick wins (duplicates carry the same
  * content). Returns 0, 1 if it was ignored (out of range or duplicate), -1 when out of memory. */

@@ -253,7 +253,26 @@ void bot_decide(const BotView *v, const BotIO *io)
         for (int k = 0; k < n; k++)
             if (w->region[r].units[k] && engine_side_of(w, r, k) == engine_side_of(w, r, me))
                 mine += w->region[r].units[k];
-        int keep = r == m->hq[me] && units > 1 ? 1 : 0;
+        /* Like a person: out of a castle we own, usually send half (派兵：一半), so it is not left empty for
+         * anyone to walk into. Everyone goes only when it counts: the next castle falls to all of us but
+         * not to half, and no enemy stands next door to take the castle we leave empty.
+         * The HQ always keeps one. */
+        int keep_all = r == m->hq[me] && units > 1 ? 1 : 0;
+        int keep = keep_all;
+        if (w->region[r].owner == me && units - units / 2 > keep)
+            keep = units - units / 2;
+        bool threat = false; /* enemy units next door: leaving this castle empty would hand it over */
+        for (int i = 0; i < m->nadj[r] && !threat; i++) {
+            int nb = m->adj[r][i], their = 0;
+            threat = view.visible[nb] && visible_strongest_other(w, &view, n, nb, me, &their) >= 0 && their > 0;
+        }
+        if (keep > keep_all && !threat && next_step(v, &view, r, mine - keep) < 0) {
+            int all = next_step(v, &view, r, mine - keep_all);
+            if (all >= 0 && goal(v, &view, all, mine - keep_all))
+                keep = keep_all; /* 全軍撲擊: a castle next door falls to all of us */
+        }
+        if (units - keep <= 0)
+            continue;
         if (a < 0 && units - keep > 0) { /* a stronger neighbour that lets us in: walk over and join it (R4.2) */
             int join_at = -1, join_side = NO_PLAYER;
             for (int i = 0; i < m->nadj[r] && join_at < 0; i++) {

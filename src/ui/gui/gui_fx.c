@@ -260,9 +260,9 @@ static void event(const Event *e)
         shake(FS(7), 0.35f);
         if (e->a >= 0) {
             if (e->value > 0)
-                snprintf(b, sizeof b, "%c 勝 +%d.%02d", pletter(e->a), e->value / CENTI, e->value % CENTI);
+                snprintf(b, sizeof b, "%s 勝 +%d.%02d", pname(e->a), e->value / CENTI, e->value % CENTI);
             else
-                snprintf(b, sizeof b, "%c 勝", pletter(e->a));
+                snprintf(b, sizeof b, "%s 勝", pname(e->a));
             floater(r, b, pa, 0.2f);
         } else {
             floater(r, "同歸於盡", C_RED, 0.2f);
@@ -277,20 +277,20 @@ static void event(const Event *e)
         ring_at(r, theme_is_gufeng() ? C_GOLD : WHITE, 0.1f, 0.7f, 0.5f, 0.03f);
         sparkle(r, pa, 30);
         fx_pulse(r, pa);
-        snprintf(b, sizeof b, "%c 佔領", pletter(e->a));
+        snprintf(b, sizeof b, "%s 佔領", pname(e->a));
         floater(r, b, pa, 0.2f);
         if (mine) {
             sfx_play(SFX_CAPTURE);
             snprintf(b, sizeof b, e->value ? "佔領 %s（獲得情報卡！）" : "你佔領了 %s", rn);
             fx_toast(b, C_GREEN);
         } else if (reg && g.s.world.region[r].owner == e->a && g.s.map.hq_of[r] == me) {
-            snprintf(b, sizeof b, "%c 佔領了你的總部 %s！", pletter(e->a), rn);
+            snprintf(b, sizeof b, "%s 佔領了你的總部 %s！", pname(e->a), rn);
             fx_toast(b, C_RED);
             sfx_play(SFX_ALERT);
         } /* someone else's capture elsewhere: seen, not heard */
         break;
     case EV_ELIMINATED:
-        snprintf(b, sizeof b, mine ? "你已全軍覆沒，轉為觀戰視角" : "%c 已全軍覆沒淘汰", pletter(e->a));
+        snprintf(b, sizeof b, mine ? "你已全軍覆沒，轉為觀戰視角" : "%s 已全軍覆沒淘汰", pname(e->a));
         fx_toast(b, C_RED);
         if (mine)
             sfx_play(SFX_ALERT);
@@ -326,9 +326,9 @@ static void event(const Event *e)
             floater(r, e->value ? "聯手" : "被拒", e->value ? C_GREEN : C_RED, 0.17f);
         if (mine || e->b == me) {
             if (mine)
-                snprintf(b, sizeof b, e->value ? "你加入了 %c 的聯手（%s）" : "%c 沒讓你加入（%s）", pletter(e->b), rn);
+                snprintf(b, sizeof b, e->value ? "你加入了 %s 的聯手（%s）" : "%s 沒讓你加入（%s）", pname(e->b), rn);
             else
-                snprintf(b, sizeof b, e->value ? "%c 加入了你的聯手（%s）" : "拒絕了 %c 加入（%s）", pletter(e->a), rn);
+                snprintf(b, sizeof b, e->value ? "%s 加入了你的聯手（%s）" : "拒絕了 %s 加入（%s）", pname(e->a), rn);
             fx_toast(b, e->value ? C_GREEN : C_GOLD);
             sfx_play(e->value ? SFX_LINE : SFX_ERROR);
         }
@@ -340,30 +340,30 @@ static void event(const Event *e)
             fx_pulse(r, C_RED);
         }
         if (e->b == me) {
-            snprintf(b, sizeof b, "%c 倒戈了！（%s）", pletter(e->a), rn);
+            snprintf(b, sizeof b, "%s 倒戈了！（%s）", pname(e->a), rn);
             fx_toast(b, C_RED);
             sfx_play(SFX_ALERT);
         }
         break;
     case EV_HQ_BLOCKED: /* R2.10 */
         if (mine) {
-            snprintf(b, sizeof b, "%c 的主城開局保護中，人馬退回", pletter(e->b));
+            snprintf(b, sizeof b, "%s 的主城開局保護中，人馬退回", pname(e->b));
             fx_toast(b, C_CYAN);
         } else if (e->b == me) {
-            snprintf(b, sizeof b, "主城保護擋下了 %c 的人馬", pletter(e->a));
+            snprintf(b, sizeof b, "主城保護擋下了 %s 的人馬", pname(e->a));
             fx_toast(b, C_CYAN);
         }
         break;
     case EV_LINE_OPEN: /* who talks to whom is public (R6.4) */
         if (mine || e->b == me) {
-            snprintf(b, sizeof b, "密線接通：與 %c %s", pletter(mine ? e->b : e->a), g.s.name[mine ? e->b : e->a]);
+            snprintf(b, sizeof b, "密線接通：與 %s", pname(mine ? e->b : e->a));
             fx_toast(b, C_MAGENTA);
             sfx_play(SFX_LINE);
         } /* other people's lines are in the log; a toast for each would bury the ones about us */
         break;
     case EV_LINE_CLOSE:
         if (mine || e->b == me) {
-            snprintf(b, sizeof b, "密線掛斷（%c）", pletter(mine ? e->b : e->a));
+            snprintf(b, sizeof b, "密線掛斷（%s）", pname(mine ? e->b : e->a));
             fx_toast(b, C_DIM);
         }
         break;
