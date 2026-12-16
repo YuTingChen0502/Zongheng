@@ -271,7 +271,7 @@ static void select_or_send(int r)
     } else if (r == g.src) {
         g.src = -1;
         g.count = 0;
-    } else if (map_adjacent(&g.s.map, g.src, r)) {
+    } else if (can_send_to(g.src, r)) {
         int n = default_send_count(g.src);
         if (n > 0 && ui_queue_move(g.src, n, r))
             sfx_play(SFX_SEND);
@@ -281,7 +281,7 @@ static void select_or_send(int r)
         g.src = r; /* another of our stacks: pick that one instead */
         g.count = 0;
     } else {
-        flash("只能派到相鄰的城池");
+        flash("到不了：路上要都是自己的城池");
         sfx_play(SFX_ERROR);
     }
 }
@@ -704,7 +704,7 @@ void input_board(void)
             return;
         }
         g.cur = r;
-        if (g.s.world.region[r].units[g.s.me] > 0 && !(g.src >= 0 && map_adjacent(&g.s.map, g.src, r))) {
+        if (g.s.world.region[r].units[g.s.me] > 0 && !(g.src >= 0 && can_send_to(g.src, r))) {
             g.drag_src = r;
             g.drag_start = GetMousePosition();
             g.dragging = false;
@@ -722,7 +722,7 @@ void input_board(void)
     }
     if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
         if (g.dragging && g.drag_src >= 0 && playing()) {
-            if (r >= 0 && map_adjacent(&g.s.map, g.drag_src, r)) {
+            if (r >= 0 && can_send_to(g.drag_src, r)) {
                 int n = default_send_count(g.drag_src);
                 if (n > 0 && ui_queue_move(g.drag_src, n, r))
                     sfx_play(SFX_SEND);
@@ -901,7 +901,7 @@ static void context_menu(void)
     const Region *gr = &g.s.world.region[r];
     int me = g.s.me;
     bool own = gr->units[me] > 0;
-    bool can_send = g.src >= 0 && g.src != r && map_adjacent(&g.s.map, g.src, r);
+    bool can_send = g.src >= 0 && g.src != r && can_send_to(g.src, r);
     bool have_watch = false;
     for (int i = 0; i < g.s.nhand; i++)
         have_watch = have_watch || g.s.hand[i] == CARD_WATCH;

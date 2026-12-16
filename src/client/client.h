@@ -103,6 +103,13 @@ typedef struct {
         uint8_t from;
         bool delivered;      /* destination already handed to the server for a watch (5.5) */
     } reveal[MAX_MARCH];
+    struct {                 /* long-distance orders (遠征): one adjacent march per leg (tick_thread.c) */
+        bool used;
+        uint16_t leg;        /* depart id of the leg under way */
+        int32_t lands;       /* the leg's arrival tick, -1 until it is scheduled */
+        uint8_t at, dest;    /* the leg lands at `at`; the order ends at `dest` */
+        uint16_t count;
+    } route[UI_ROUTES];
     int64_t start_at;        /* local monotonic time of tick 0 */
     pthread_t tick_th;
     bool tick_started, tick_done, end_received, quit;
@@ -220,6 +227,7 @@ void bot_think(void);
 
 /* tick_thread.c */
 bool queue_move(int from, int count, int dest);
+bool queue_route(int from, int count, int dest); /* a neighbour, or the first leg of a 遠征 */
 void region_name(int r, char out[REGION_NAME_LEN]);
 void *tick_main(void *arg);
 

@@ -34,6 +34,66 @@ bool queue_move(int from, int count, int dest)
     return true;
 }
 
+/* 遠征: march to a castle that is not a neighbour one leg at a time through our own castles. Each leg is
+ * an ordinary march (R3.2, 〔行軍時間〕 each), public as any departure; only the last one's target matters. */
+bool queue_route(int from, int count, int dest)
+{
+    if (from < 0 || from >= G.map.n || dest < 0 || dest >= G.map.n || from == dest)
+        return false;
+    if (map_adjacent(&G.map, from, dest))
+        return queue_move(from, count, dest);
+    uint8_t path[MAX_R];
+    int slot = -1;
+    for (int i = 0; i < UI_ROUTES && slot < 0; i++)
+        if (!G.route[i].used)
+            slot = i;
+    if (slot < 0 || engine_route(&G.world, &G.map, G.me, from, dest, path, MAX_R) < 2)
+        return false;
+    uint16_t id = G.next_depart_id;
+    if (!queue_move(from, count, path[0]))
+        return false;
+    G.route[slot].used = true;
+    G.route[slot].leg = id;
+    G.route[slot].lands = -1;
+    G.route[slot].at = path[0];
+    G.route[slot].dest = (uint8_t)dest;
+    G.route[slot].count = (uint16_t)count;
+    return true;
+}
+
+/* After tick t ran: legs that landed go on, finding the way again from where they are. */
+static void routes_after_step(int32_t t)
+{
+    for (int i = 0; i < UI_ROUTES; i++) {
+        if (!G.route[i].used)
+            continue;
+        if (G.route[i].lands < 0) {
+            for (int j = 0; j < MAX_MARCH; j++)
+                if (G.reveal[j].used && G.reveal[j].id == G.route[i].leg && G.reveal[j].reveal_tick >= 0)
+                    G.route[i].lands = G.reveal[j].reveal_tick;
+            continue;
+        }
+        if (t < G.route[i].lands)
+            continue;
+        int at = G.route[i].at, dest = G.route[i].dest;
+        int have = G.world.region[at].units[G.me];
+        char a[REGION_NAME_LEN], d[REGION_NAME_LEN];
+        region_name(at, a);
+        region_name(dest, d);
+        G.route[i].used = false;
+        if (have <= 0 || G.world.region[at].owner != G.me || G.world.eliminated[G.me])
+            continue; /* lost on the way, or turned back home (R3.5): the order ends */
+        int n = G.route[i].count < have ? G.route[i].count : have;
+        uint8_t path[MAX_R];
+        if (engine_route(&G.world, &G.map, G.me, at, dest, path, MAX_R) < 1) {
+            char line[UI_LOG_LEN];
+            snprintf(line, sizeof line, "往 %s 的路斷了，人馬停在 %s", d, a);
+            log_line(TONE_ALERT, line);
+            continue;
+        }
+        queue_route(at, n, dest); /* finds the way again: another road if the old one is cut */
+    }
+}
 
 void region_name(int r, char out[REGION_NAME_LEN])
 {
@@ -346,8 +406,10 @@ void *tick_main(void *arg)
         apply_watch(&after, t);
         if (t >= G.catchup_to) /* not the whole history while catching up */
             log_events(&ev, &before, &after);
-        if (!from_log)
+        if (!from_log) {
             intel_after_step(t, &ev);
+            routes_after_step(t);
+        }
         G.cur_tick = t + 1;
         if (G.rejoining && !G.ready_sent && G.cur_tick >= G.catchup_to) {
             send_server(MSG_REJOIN_READY, NULL, 0);

@@ -136,6 +136,13 @@ int engine_hq_protected(const World *w, const Map *m, const Params *p, int r);
 bool engine_asking(const World *w, int k, int to);
 uint64_t world_fingerprint(const World *w); /* public state only (5.8) */
 
+/* Long-distance orders (遠征, played by the client as one adjacent march after another; the rules
+ * still only move to a neighbour, R3.2). A route may pass only through `player`'s own castles.
+ * engine_route: the castles after `from` on a shortest such route to `dest`, written to path (up to max),
+ * returns how many (dest last), or 0 if there is none. engine_reach: bit r set = a route to r exists. */
+int engine_route(const World *w, const Map *m, int player, int from, int dest, uint8_t *path, int max);
+uint64_t engine_reach(const World *w, const Map *m, int player, int from);
+
 /* Can this command apply to this world? engine_step calls it on every command first
  * and drops the ones that fail (logged as EV_INVALID_CMD), identically on every client.
  * It only rejects impossible input (bad ids, more units than you have, unknown march);

@@ -19,6 +19,8 @@
 
 enum UiTone { TONE_PLAIN = 0, TONE_GOOD, TONE_BAD, TONE_ALERT, TONE_NET, TONE_LINE };
 
+#define UI_ROUTES 16 /* long-distance orders under way at once */
+
 typedef struct {
     int32_t tick;              /* the tick the event happened in */
     Event e;
@@ -76,6 +78,9 @@ typedef struct {
     uint32_t ev_epoch;         /* changes when the world jumps back (a replay rewinds): drop old effects */
     UiStats stats;
     int8_t march_dest[MAX_MARCH]; /* where our own marches go (only we know before arrival), else -1 */
+    /* our long-distance orders (遠征): `count` men on their way to `dest`, the current leg landing at `at` */
+    struct { int8_t at, dest; int16_t count; } route[UI_ROUTES];
+    int nroute;
     bool need_login;           /* show the login form: no name was given on the command line */
     bool connecting;           /* ui_connect() is trying to reach the server */
     char conn_error[128];      /* why the last ui_connect() failed, "" if it didn't */
@@ -107,6 +112,9 @@ static inline int64_t ui_final_score(const UiSnapshot *s, int k)
 
 /* Provided by the client. */
 void ui_snapshot(UiSnapshot *s);
+/* Send `count` men from `from` to `dest`: a neighbour, or any castle a route through our own castles
+ * reaches (engine_route): then the client marches it one leg at a time, finding the way again at every
+ * stop, and stops in the castle it is in when the way forward is gone. */
 bool ui_queue_move(int from, int count, int dest);
 /* R4.2: join `leader`'s side in `region` (now if we stand there, else when we arrive); leader < 0: the
  * strongest other side there. */

@@ -1081,6 +1081,59 @@ uint64_t world_fingerprint(const World *w)
     return h;
 }
 
+int engine_route(const World *w, const Map *m, int player, int from, int dest, uint8_t *path, int max)
+{
+    if (!w || !m || from < 0 || from >= m->n || dest < 0 || dest >= m->n || from == dest)
+        return 0;
+    int prev[MAX_R], queue[MAX_R], head = 0, tail = 0;
+    for (int r = 0; r < m->n; r++)
+        prev[r] = -2;
+    prev[from] = -1;
+    queue[tail++] = from;
+    while (head < tail && prev[dest] == -2) {
+        int r = queue[head++];
+        for (int i = 0; i < m->nadj[r]; i++) {
+            int o = m->adj[r][i];
+            if (prev[o] != -2 || (o != dest && w->region[o].owner != player))
+                continue;
+            prev[o] = r;
+            queue[tail++] = o;
+        }
+    }
+    if (prev[dest] == -2)
+        return 0;
+    int n = 0;
+    for (int r = dest; r != from; r = prev[r])
+        n++;
+    if (n > max)
+        return 0;
+    int i = n;
+    for (int r = dest; r != from; r = prev[r])
+        path[--i] = (uint8_t)r;
+    return n;
+}
+
+uint64_t engine_reach(const World *w, const Map *m, int player, int from)
+{
+    if (!w || !m || from < 0 || from >= m->n)
+        return 0;
+    uint64_t seen = 1ull << from, out = 0;
+    int queue[MAX_R], head = 0, tail = 0;
+    queue[tail++] = from;
+    while (head < tail) {
+        int r = queue[head++];
+        for (int i = 0; i < m->nadj[r]; i++) {
+            int o = m->adj[r][i];
+            out |= 1ull << o;
+            if (!(seen >> o & 1u) && w->region[o].owner == player) {
+                seen |= 1ull << o;
+                queue[tail++] = o;
+            }
+        }
+    }
+    return out & ~(1ull << from);
+}
+
 void make_view(const World *w, const Map *m, int player, View *out)
 {
     memset(out, 0, sizeof *out);
