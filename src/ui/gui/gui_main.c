@@ -389,6 +389,7 @@ int ui_run(void)
             match_draw();
         widgets_frame_end();
         EndDrawing();
+        sfx_flush();
         font_frame_end();
 
         if (shot) {

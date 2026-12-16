@@ -274,7 +274,7 @@ static void f_select(Buf *b) /* a hand on the hilt: small metal tick */
 }
 static void f_send(Buf *b) /* orders given: a sword drawn */
 {
-    shing(b, 0, 0.22f, 0.9f);
+    shing(b, 0, 0.16f, 0.9f);
     drum(b, 0, 120, 0.35f, 0.05f);
 }
 static void f_depart(Buf *b) /* troops march out: two drum beats, armour and boots */
@@ -290,23 +290,17 @@ static void f_arrive(Buf *b) /* they halt: boots stamp, a single drum */
     drum(b, 0.12f, 120, 0.6f, 0.09f);
     armour(b, 0.10f, 0.12f, 0.08f);
 }
-static void f_fight(Buf *b) /* melee: drum, blades and halberds ringing against each other */
+static void f_fight(Buf *b) /* blades meet: a drum and two clashes */
 {
-    drum(b, 0, 72, 1.0f, 0.22f);
+    drum(b, 0, 72, 1.0f, 0.18f);
     clash(b, 0.00f, 1.00f, 0.55f);
-    clash(b, 0.09f, 0.82f, 0.40f);
-    clash(b, 0.17f, 1.12f, 0.45f);
-    drum(b, 0.17f, 80, 0.55f, 0.12f);
-    clash(b, 0.29f, 0.92f, 0.30f);
-    armour(b, 0.0f, 0.35f, 0.10f);
+    clash(b, 0.11f, 0.85f, 0.35f);
 }
-static void f_capture(Buf *b) /* the city falls: drums, a horn call and a bronze bell */
+static void f_capture(Buf *b) /* the city is ours: two drum beats and a bronze bell */
 {
-    drum(b, 0, 90, 0.8f, 0.12f);
-    drum(b, 0.12f, 90, 0.8f, 0.12f);
-    clash(b, 0.12f, 1.0f, 0.25f);
-    horn(b, 0.22f, 0.55f, G4, 0.32f);
-    bell(b, 0.25f, C5, 0.35f, 0.5f);
+    drum(b, 0, 90, 0.8f, 0.10f);
+    drum(b, 0.11f, 90, 0.9f, 0.12f);
+    bell(b, 0.11f, C5, 0.35f, 0.35f);
 }
 static void f_spawn(Buf *b) { bell(b, 0, A5, 0.35f, 0.15f); }
 static void f_pickup(Buf *b)
@@ -447,9 +441,9 @@ void sfx_init(void)
         float level, wet;
     } def[SFX_N] = {
         [SFX_CLICK] = {0.08f, f_click, 0.30f, 0.10f},     [SFX_SELECT] = {0.30f, f_select, 0.35f, 0.15f},
-        [SFX_SEND] = {0.50f, f_send, 0.50f, 0.18f},       [SFX_DEPART] = {0.45f, f_depart, 0.60f, 0.15f},
-        [SFX_ARRIVE] = {0.40f, f_arrive, 0.45f, 0.15f},   [SFX_FIGHT] = {0.90f, f_fight, 0.85f, 0.20f},
-        [SFX_CAPTURE] = {0.90f, f_capture, 0.65f, 0.22f}, [SFX_SPAWN] = {0.40f, f_spawn, 0.30f, 0.20f},
+        [SFX_SEND] = {0.40f, f_send, 0.45f, 0.12f},       [SFX_DEPART] = {0.45f, f_depart, 0.60f, 0.15f},
+        [SFX_ARRIVE] = {0.40f, f_arrive, 0.45f, 0.15f},   [SFX_FIGHT] = {0.55f, f_fight, 0.75f, 0.15f},
+        [SFX_CAPTURE] = {0.70f, f_capture, 0.65f, 0.18f}, [SFX_SPAWN] = {0.40f, f_spawn, 0.30f, 0.20f},
         [SFX_PICKUP] = {0.45f, f_pickup, 0.45f, 0.20f},   [SFX_ALERT] = {1.20f, f_alert, 0.75f, 0.20f},
         [SFX_LINE] = {0.70f, f_line, 0.45f, 0.25f},       [SFX_MSG] = {0.35f, f_msg, 0.35f, 0.20f},
         [SFX_CARD] = {0.45f, f_card, 0.35f, 0.20f},       [SFX_ENDGAME] = {2.90f, f_endgame, 0.85f, 0.25f},
@@ -471,12 +465,42 @@ void sfx_free(void)
     ready = false;
 }
 
+/* Fewer, clearer sounds. One action used to set off a chain (button click, select, send, depart,
+ * arrive, fight, capture), so requests are gathered over a frame and only the most important
+ * one plays; a sound also stays quiet if something at least as important just played. */
+static const struct {
+    int prio;  /* higher wins when several want to play in the same moment */
+    float gap; /* seconds before the same sound may play again */
+} rule[SFX_N] = {
+    [SFX_CLICK] = {0, 0.08f},  [SFX_SELECT] = {1, 0.10f},  [SFX_SEND] = {2, 0.15f},  [SFX_DEPART] = {2, 0.30f},
+    [SFX_ARRIVE] = {2, 0.30f}, [SFX_MSG] = {3, 0.40f},     [SFX_CARD] = {3, 0.30f},  [SFX_ERROR] = {3, 0.20f},
+    [SFX_SPAWN] = {1, 0.30f},  [SFX_PICKUP] = {3, 0.30f},  [SFX_COUNT] = {4, 0.50f}, [SFX_LINE] = {5, 0.40f},
+    [SFX_FIGHT] = {6, 0.35f},  [SFX_CAPTURE] = {7, 0.35f}, [SFX_ALERT] = {8, 0.60f}, [SFX_GO] = {9, 0.50f},
+    [SFX_ENDGAME] = {9, 1.0f}, [SFX_WIN] = {9, 1.0f},
+};
+static int pending = -1, last_id = -1;
+static double last_any = -10;
+
 void sfx_play(int id)
 {
     if (!ready || g.muted || id < 0 || id >= SFX_N)
         return;
-    if (g.now - last_play[id] < 0.06) /* a burst of the same event: once is enough */
+    if (pending < 0 || rule[id].prio > rule[pending].prio)
+        pending = id;
+}
+
+/* once a frame, after everything that might ask for a sound */
+void sfx_flush(void)
+{
+    int id = pending;
+    pending = -1;
+    if (!ready || g.muted || id < 0)
         return;
-    last_play[id] = g.now;
+    if (g.now - last_play[id] < rule[id].gap)
+        return;
+    if (last_id >= 0 && g.now - last_any < 0.15 && rule[id].prio <= rule[last_id].prio)
+        return; /* something as important is still sounding */
+    last_play[id] = last_any = g.now;
+    last_id = id;
     PlaySound(snd[id]);
 }
