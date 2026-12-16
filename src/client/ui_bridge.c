@@ -55,7 +55,7 @@ void ui_snapshot(UiSnapshot *s)
     s->no_fog = G.world.eliminated[G.me];
     memcpy(s->ev, G.ring, sizeof s->ev);
     s->ev_seq = G.ev_seq;
-    s->ev_epoch = 0;
+    s->ev_epoch = G.ev_epoch;
     s->stats = G.stats;
     memset(s->march_dest, -1, sizeof s->march_dest);
     for (int i = 0; i < MAX_MARCH; i++) {

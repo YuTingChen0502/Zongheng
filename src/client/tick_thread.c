@@ -254,7 +254,7 @@ void *tick_main(void *arg)
         pthread_mutex_lock(&G.mx);
         resync_apply(); /* a correct world arrived after a desync (5.8): take it before tick t */
         bool from_log = t < G.rejoin_at;
-        while (from_log && !G.quit && cmdlog_input(G.hist, &G.world, t, &in) >= 0) {
+        while (from_log && !G.quit && !G.net_stop && cmdlog_input(G.hist, &G.world, t, &in) >= 0) {
             struct timeval tv;
             gettimeofday(&tv, NULL);
             struct timespec ts = {tv.tv_sec + 1, (long)tv.tv_usec * 1000};
@@ -263,7 +263,7 @@ void *tick_main(void *arg)
         int64_t wait_from = now_ms();
         uint32_t stall_said = 0; /* players reported for this tick: each one once (a relay may fill one gap) */
         int who;
-        while (!from_log && (who = missing_for(t)) >= 0 && !G.quit) {
+        while (!from_log && (who = missing_for(t)) >= 0 && !G.quit && !G.net_stop) {
             G.waiting_on = now_ms() - wait_from > TICK_MS ? who : -1;
             struct timeval tv;
             gettimeofday(&tv, NULL);
@@ -281,8 +281,10 @@ void *tick_main(void *arg)
                 stall_said |= 1u << who;
             }
         }
-        if (G.quit) {
+        if (G.quit || G.net_stop) {
             pthread_mutex_unlock(&G.mx);
+            if (G.net_stop)
+                return NULL;
             break;
         }
 

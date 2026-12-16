@@ -240,14 +240,14 @@ void results_draw(void)
     table((Rectangle){box.x + FS(28), inner_y + avail * 0.48f + FS(44), box.width - FS(56), avail * 0.52f - FS(44)}, order);
 
     /* buttons */
-    float by = box.y + box.height - bottom_bar + FS(12), bw = FS(130), bh = FS(40);
+    float by = box.y + box.height - bottom_bar + FS(12), bw = FS(120), bh = FS(40);
     float bx = box.x + box.width - FS(28);
-    Rectangle quit = {bx - bw, by, bw, bh};
-    bx -= bw + FS(10);
+    Rectangle quit = {bx - FS(100), by, FS(100), bh};
+    bx -= FS(100) + FS(10);
     if (button_colored(quit, "離開", C_RED, true))
         ui_quit();
-    Rectangle look = {bx - bw, by, bw, bh};
-    bx -= bw + FS(10);
+    Rectangle look = {bx - FS(130), by, FS(130), bh};
+    bx -= FS(130) + FS(10);
     if (button(look, "看最後的地圖", true, false))
         g.hide_results = true;
     if (g.s.local_replay) {
@@ -265,13 +265,19 @@ void results_draw(void)
         if (button_colored(again, "從頭播放", C_GOLD, ui_seek != NULL) && ui_seek)
             ui_seek(0);
     } else {
-        Rectangle rp = {bx - bw * 1.3f, by, bw * 1.3f, bh};
+        Rectangle rp = {bx - FS(144), by, FS(144), bh};
+        bx -= FS(144) + FS(10);
         if (button_colored(rp, "觀看本局重播", C_GOLD, g.s.can_replay)) {
             if (ui_replay_start())
                 g.results_seen = false;
         }
         if (!g.s.can_replay && mouse_in(rp))
             tooltip("這一局的紀錄不完整，無法重播");
+        if (!gui_extra_draw) {
+            Rectangle again = {bx - bw, by, bw, bh};
+            if (button_colored(again, "再來一局", C_GREEN, true))
+                gui_rematch();
+        }
     }
     text("重播時可暫停、調速、拖時間軸，V 切換全知/玩家視角", box.x + FS(28), by + FS(12), FS(15), C_FAINT);
 }

@@ -26,6 +26,55 @@ const bool ui_needs_tty = false;
 const char *ui_font;
 
 static const char *phase_text[] = {"連線中", "等待其他玩家加入", "玩家互連中", "準備開始", "進行中", "本局結束"};
+static double rematch_connect_at; /* host rematch: wait for the fresh zh-server to listen */
+static bool force_login;          /* show the menu (after a connection error or returning to menu) */
+static bool in_rematch;           /* waiting_draw() hint: waiting for the next match */
+
+static void reset_gui_match(void)
+{
+    g.last_tick = -1;
+    g.cur = -1;
+    g.hide_results = false;
+    g.results_seen = false;
+    g.log_scroll = 0;
+    input_reset();
+    fx_reset();
+}
+
+void gui_rematch(void)
+{
+    char name[NAME_LEN + 1], srv[80];
+    snprintf(name, sizeof name, "%s", g.s.def_name);
+    snprintf(srv, sizeof srv, "%s", g.s.def_server);
+    bool was_host = host_was_used();
+    ui_reset();
+    reset_gui_match();
+    force_login = false;
+    in_rematch = true;
+    if (was_host) {
+        host_stop();
+        char err[160];
+        if (host_launch(cfg.host_seats, cfg.host_standard, cfg.host_port, err, sizeof err)) {
+            rematch_connect_at = g.now + 0.5;
+        } else {
+            in_rematch = false;
+            force_login = true;
+        }
+    } else {
+        ui_connect(name, srv);
+    }
+}
+
+void gui_to_menu(void)
+{
+    rematch_connect_at = 0;
+    in_rematch = false;
+    host_stop();
+    host_clear_used();
+    ui_reset();
+    reset_gui_match();
+    force_login = true;
+}
 
 static void compute_view(void)
 {
@@ -81,7 +130,11 @@ void waiting_draw(void)
     int ph = g.s.phase >= 0 && g.s.phase < 6 ? g.s.phase : 0;
     char status[160];
     int dots = (int)(g.now * 2) % 4;
-    snprintf(status, sizeof status, "%s%.*s", g.s.connecting ? "連線到 server 中" : phase_text[ph], dots, "...");
+    const char *base = rematch_connect_at > 0           ? "正在建立新房間"
+                       : g.s.connecting && in_rematch   ? "等待房主開啟下一局"
+                       : g.s.connecting                 ? "連線到 server 中"
+                                                        : phase_text[ph];
+    snprintf(status, sizeof status, "%s%.*s", base, dots, "...");
     text_center(status, (Rectangle){0, cy + FS(100), W, FS(28)}, FS(22), C_TEXT);
     if (g.s.connecting || ph == 0) {
         char srv[120];
@@ -118,9 +171,18 @@ void waiting_draw(void)
     }
     if (g.s.conn_error[0] && !g.s.connecting)
         text_center(g.s.conn_error, (Rectangle){0, cy + FS(210), W, FS(20)}, FS(14), C_RED);
-    Rectangle q = {W / 2 - FS(60), H - FS(70), FS(120), FS(38)};
-    if (button_colored(q, "離開 Q", C_RED, true) || IsKeyPressed(KEY_Q))
-        ui_quit();
+    if (ph == 0 && (g.s.connecting || rematch_connect_at > 0)) {
+        Rectangle back = {W / 2 - FS(135), H - FS(70), FS(130), FS(38)};
+        Rectangle q = {W / 2 + FS(5), H - FS(70), FS(130), FS(38)};
+        if (button(back, "返回選單", true, false) || IsKeyPressed(KEY_ESCAPE))
+            gui_to_menu();
+        if (button_colored(q, "離開 Q", C_RED, true) || IsKeyPressed(KEY_Q))
+            ui_quit();
+    } else {
+        Rectangle q = {W / 2 - FS(60), H - FS(70), FS(120), FS(38)};
+        if (button_colored(q, "離開 Q", C_RED, true) || IsKeyPressed(KEY_Q))
+            ui_quit();
+    }
 }
 
 static void match_draw(void)
@@ -196,7 +258,8 @@ int ui_run(void)
     g.last_tick = -1;
 
     int last_phase = -1, last_left = -1;
-    bool tried_connect = false, force_login = false;
+    bool tried_connect = false;
+    force_login = false;
     /* testing: ZH_GUI_SCREENSHOT=name saves name-1.png, name-2.png ... in the working directory at the
      * seconds listed in ZH_GUI_SCREENSHOT_AT ("3" by default, e.g. "5,20,45"), then quits */
     const char *shot = getenv("ZH_GUI_SCREENSHOT");
@@ -234,14 +297,31 @@ int ui_run(void)
             last_left = left;
         }
 
+        /* host rematch: connect once the fresh zh-server has opened its port */
+        if (rematch_connect_at > 0 && g.now >= rematch_connect_at) {
+            rematch_connect_at = 0;
+            if (!host_alive()) {
+                in_rematch = false;
+                force_login = true;
+            } else {
+                char addr[32];
+                snprintf(addr, sizeof addr, "127.0.0.1:%d", host_port());
+                ui_connect(cfg.name[0] ? cfg.name : g.s.def_name, addr);
+            }
+        }
+        if (g.s.phase >= 1)
+            in_rematch = false;
+
         /* connect straight away when the command line named us; the form otherwise */
-        if (!g.s.need_login && !tried_connect && g.s.phase == 0 && !g.s.connecting) {
+        if (!g.s.need_login && !tried_connect && g.s.phase == 0 && !g.s.connecting && rematch_connect_at == 0) {
             tried_connect = true;
             ui_connect(g.s.def_name, g.s.def_server);
         }
-        if (g.s.phase == 0 && !g.s.connecting && g.s.conn_error[0] && tried_connect)
-            force_login = true; /* it failed: let them fix the address */
-        bool login = (g.s.need_login || force_login) && g.s.phase == 0 && !g.s.connecting;
+        if (g.s.phase == 0 && !g.s.connecting && rematch_connect_at == 0 && g.s.conn_error[0]) {
+            in_rematch = false;
+            force_login = true; /* it failed: let them fix the address or retry */
+        }
+        bool login = (g.s.need_login || force_login) && g.s.phase == 0 && !g.s.connecting && rematch_connect_at == 0;
 
         if (IsKeyPressed(KEY_F11))
             settings_toggle_fullscreen();

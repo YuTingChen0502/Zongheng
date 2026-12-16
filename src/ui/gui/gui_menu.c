@@ -375,6 +375,7 @@ static void play_screen(void)
         if (play_tab == 0) {
             start_host();
         } else {
+            host_clear_used();
             local_error[0] = '\0';
             ui_connect(cfg.name, cfg.server);
         }
@@ -555,15 +556,16 @@ void menu_end(void) { font_face(FACE_THEME); }
 void menu_draw(void)
 {
     static bool first = true;
-    if (first) { /* a failed connection brings us back here: straight to where it failed */
+    if (first) {
         first = false;
         if (!cfg.name[0] && strcmp(g.s.def_name, "player") != 0)
             snprintf(cfg.name, sizeof cfg.name, "%s", g.s.def_name);
-        if (g.s.conn_error[0]) { /* --server failed: let them fix that address */
-            screen = SCR_PLAY;
-            play_tab = 1;
+    }
+    if (g.s.conn_error[0] && screen == SCR_MAIN) { /* failed connect or rematch: straight to where it failed */
+        screen = SCR_PLAY;
+        play_tab = host_was_used() ? 0 : 1;
+        if (!cfg.server[0] || !host_was_used())
             snprintf(cfg.server, sizeof cfg.server, "%s", g.s.def_server);
-        }
     }
     menu_begin();
     if (screen != SCR_SETTINGS) /* 設定 has its own row for it */

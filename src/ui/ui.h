@@ -117,6 +117,8 @@ bool ui_should_exit(void);
 /* Connect to `server` ("host" or "host:port") as `name`, in the background; progress and errors
  * show in the snapshot. The graphical interface calls it from its login form. */
 bool ui_connect(const char *name, const char *server);
+/* Stop the current match or connection and reset the client to CONNECTING, ready for ui_connect(). */
+void ui_reset(void);
 /* After the match: play it again from the client's own record, and back to the results. */
 bool ui_replay_start(void);
 void ui_replay_stop(void);

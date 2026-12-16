@@ -241,11 +241,18 @@ bool host_launch(int seats, bool standard, int port, char *err, size_t errlen);
 bool host_alive(void);
 bool host_running(void);
 bool host_started(void);      /* 開始 was pressed */
+bool host_was_used(void);     /* true if this window launched zh-server for the current/last match */
+void host_clear_used(void);
 int host_port(void);
 void host_start_match(void);
 void host_stop(void);
 int host_addresses(char out[][16], int max);
 bool spectate_launch(const char *addr, char *err, size_t errlen); /* 觀戰: hands over to zh-replay-gui */
+
+/* ---------- gui_main.c ---------- */
+
+void gui_rematch(void);       /* 再來一局: reset client; host relaunches room, guest reconnects */
+void gui_to_menu(void);       /* cancel connecting or leave results back to the menu */
 
 /* ---------- screens ---------- */
 

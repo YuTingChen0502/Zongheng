@@ -27,6 +27,7 @@ static pid_t pid = -1;
 static int to_server = -1;
 static int port;
 static bool started;
+static bool hosted; /* this window hosted the last room (stays true after zh-server exits at match end) */
 
 static void say_server(const char *line)
 {
@@ -38,7 +39,7 @@ static void say_server(const char *line)
 
 bool host_launch(int seats, bool standard, int listen_port, char *err, size_t errlen)
 {
-    if (pid > 0)
+    if (host_alive())
         return true;
     const char *dir = GetApplicationDirectory(); /* ends with '/' */
     char server[600], client[600], root[600], logf[600];
@@ -94,6 +95,7 @@ bool host_launch(int seats, bool standard, int listen_port, char *err, size_t er
     pid = child;
     port = listen_port;
     started = false;
+    hosted = true;
     return true;
 }
 
@@ -113,8 +115,10 @@ bool host_alive(void)
     return true;
 }
 
-bool host_running(void) { return pid > 0; }
+bool host_running(void) { return host_alive(); }
 bool host_started(void) { return started; }
+bool host_was_used(void) { return hosted; }
+void host_clear_used(void) { hosted = false; }
 int host_port(void) { return port; }
 
 void host_start_match(void)

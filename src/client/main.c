@@ -148,12 +148,20 @@ int missing_for(int32_t t)
 }
 
 
+static bool stop_connecting(void)
+{
+    pthread_mutex_lock(&G.mx);
+    bool stop = G.quit || G.net_stop;
+    pthread_mutex_unlock(&G.mx);
+    return stop;
+}
+
 /* CONNECTING: connect and send JOIN, retrying until the server is up (5.10). Returns 0 or -1. */
 static int connect_and_join(int timeout_ms)
 {
     int64_t deadline = now_ms() + timeout_ms;
     for (int attempt = 0;; attempt++) {
-        if (ui_should_exit())
+        if (stop_connecting())
             return -1;
         int64_t rem = deadline - now_ms();
         if (attempt > 0 && rem <= 0) {
@@ -161,19 +169,25 @@ static int connect_and_join(int timeout_ms)
             return -1;
         }
         int wait_ms = rem > 0 ? (int)rem : 200;
-        G.server_fd = net_connect_timeout(G.server_host, G.server_port, wait_ms, ui_should_exit);
+        G.server_fd = net_connect_timeout(G.server_host, G.server_port, wait_ms, stop_connecting);
         if (G.server_fd >= 0)
             break;
         if (attempt == 0)
             say("waiting for server %s:%u ...", G.server_host, (unsigned)G.server_port);
-        if (ui_should_exit() || now_ms() >= deadline) {
-            say("cannot reach server");
+        if (stop_connecting() || now_ms() >= deadline) {
+            if (!stop_connecting())
+                say("cannot reach server");
             return -1;
         }
-        for (int s = 0; s < 4 && !ui_should_exit() && now_ms() < deadline; s++) {
+        for (int s = 0; s < 4 && !stop_connecting() && now_ms() < deadline; s++) {
             int64_t left = deadline - now_ms();
             sleep_ms(left < 50 ? left : 50);
         }
+    }
+    if (stop_connecting()) {
+        close(G.server_fd);
+        G.server_fd = -1;
+        return -1;
     }
     pthread_mutex_lock(&G.mx);
     G.server_alive = true;
@@ -198,10 +212,15 @@ static int connect_and_join(int timeout_ms)
 static void *net_connect_main(void *arg)
 {
     (void)arg;
-    if (connect_and_join(3000) < 0) {
+    pthread_mutex_lock(&G.mx);
+    int timeout_ms = G.rematch_wait ? 15000 : 3000;
+    G.rematch_wait = false;
+    pthread_mutex_unlock(&G.mx);
+    if (connect_and_join(timeout_ms) < 0) {
         pthread_mutex_lock(&G.mx);
-        snprintf(G.conn_error, sizeof G.conn_error, "連不上 %s:%u，請確認 server 已啟動、位址正確",
-                 G.server_host, (unsigned)G.server_port);
+        if (!G.net_stop)
+            snprintf(G.conn_error, sizeof G.conn_error, "連不上 %s:%u，請確認 server 已啟動、位址正確",
+                     G.server_host, (unsigned)G.server_port);
         G.connecting = false;
         G.net_started = false; /* back to the login form */
         pthread_mutex_unlock(&G.mx);
@@ -212,6 +231,10 @@ static void *net_connect_main(void *arg)
     pthread_mutex_unlock(&G.mx);
     net_loop();
     pthread_mutex_lock(&G.mx);
+    if (G.net_stop) {
+        pthread_mutex_unlock(&G.mx);
+        return NULL;
+    }
     if (G.refused && G.state < C_RUNNING && G.login) {
         /* turned away before the match (name taken, version, mesh timeout): back to the login
          * form, which shows the reason, instead of closing the window */
@@ -246,6 +269,123 @@ static void *net_connect_main(void *arg)
     pthread_mutex_unlock(&G.mx);
     ui_quit();
     return NULL;
+}
+
+void ui_reset(void)
+{
+    ui_replay_stop();
+    pthread_mutex_lock(&G.mx);
+    G.net_stop = true;
+    pthread_cond_broadcast(&G.cv);
+    pthread_mutex_unlock(&G.mx);
+    if (G.net_th_live) {
+        pthread_join(G.net_th, NULL);
+        G.net_th_live = false;
+    }
+    if (G.tick_started) {
+        pthread_join(G.tick_th, NULL);
+        G.tick_started = false;
+    }
+    voice_stop_all();
+
+    for (int p = 0; p < MAX_P; p++) {
+        if (G.peer_fd[p] >= 0)
+            close(G.peer_fd[p]);
+        G.peer_fd[p] = -1;
+        free(G.peer_rd[p]);
+        G.peer_rd[p] = NULL;
+        if (G.pending[p].fd >= 0)
+            close(G.pending[p].fd);
+        G.pending[p].fd = -1;
+        G.pending[p].id = -1;
+        G.pending[p].promoted_to = -1;
+        free(G.pending[p].rd);
+        G.pending[p].rd = NULL;
+        G.rtt[p] = -1;
+        G.offline_from[p] = INT32_MAX;
+        G.online_from[p] = INT32_MAX;
+        G.frozen[p] = false;
+        G.copy_until[p] = 0;
+    }
+    if (G.server_fd >= 0)
+        close(G.server_fd);
+    G.server_fd = -1;
+    free(G.server_rd);
+    G.server_rd = NULL;
+    G.server_alive = false;
+    G.server_rtt = -1;
+
+    cmdlog_free(G.hist);
+    G.hist = NULL;
+    free(G.resync_buf);
+    G.resync_buf = NULL;
+    G.resync_len = 0;
+    G.resyncs = 0;
+    pb_free(G.rec);
+    G.rec = NULL;
+    G.rec_failed = false;
+
+    memset(&G.setup, 0, sizeof G.setup);
+    memset(&G.map, 0, sizeof G.map);
+    memset(&G.params, 0, sizeof G.params);
+    memset(&G.world, 0, sizeof G.world);
+    memset(&G.lobby, 0, sizeof G.lobby);
+    memset(G.have, 0, sizeof G.have);
+    memset(G.cmds, 0, sizeof G.cmds);
+    memset(G.ncmd, 0, sizeof G.ncmd);
+    memset(G.queue, 0, sizeof G.queue);
+    memset(G.reveal, 0, sizeof G.reveal);
+    memset(G.snap, 0, sizeof G.snap);
+    memset(G.in_hist, 0, sizeof G.in_hist);
+    memset(G.hand, 0, sizeof G.hand);
+    memset(G.card_q, 0, sizeof G.card_q);
+    memset(G.notice, 0, sizeof G.notice);
+    memset(G.mywatch, 0, sizeof G.mywatch);
+    memset(G.mytap, 0, sizeof G.mytap);
+    memset(G.ring, 0, sizeof G.ring);
+    memset(&G.stats, 0, sizeof G.stats);
+    for (int t = 0; t < WINDOW; t++)
+        G.slot_tick[t] = G.in_tick[t] = -1;
+
+    G.state = C_CONNECTING;
+    G.me = G.n = 0;
+    G.cur_tick = 0;
+    G.nqueue = 0;
+    G.next_depart_id = 0;
+    G.start_at = 0;
+    G.tick_done = false;
+    G.end_received = false;
+    G.done_at = 0;
+    G.stat_fights = G.stat_joins = G.stat_defects = G.stat_lines = 0;
+    G.stat_cards = G.stat_intel = 0;
+    G.relayed = 0;
+    G.mesh_sent = -1;
+    G.last_dial = 0;
+    G.last_ping = 0;
+    G.refused = false;
+    G.rejoining = false;
+    G.rejoin_at = 0;
+    G.catchup_to = 0;
+    G.ready_sent = false;
+    G.nhand = 0;
+    G.ncard_q = 0;
+    G.voice_sent = G.voice_heard = 0;
+    G.voice_tried = false;
+    G.waiting_on = -1;
+    G.desync = false;
+    G.line_last = 0;
+    G.line_seen = -1;
+    G.ev_seq = 0;
+    G.ev_epoch++;
+    G.connecting = false;
+    G.net_started = false;
+    G.net_stop = false;
+    G.rematch_wait = true;
+    G.conn_error[0] = '\0';
+
+    pthread_mutex_lock(&G.log_mx);
+    G.nlog = 0;
+    pthread_mutex_unlock(&G.log_mx);
 }
 
 static bool parse_server(const char *arg, char *host, size_t hostlen, uint16_t *port)

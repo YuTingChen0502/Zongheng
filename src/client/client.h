@@ -182,12 +182,15 @@ typedef struct {
     /* graphical interface (ui.h additions) */
     UiEvent ring[UI_EV_RING];  /* every tick's events, for animation and sound */
     uint32_t ev_seq;
+    uint32_t ev_epoch;         /* bumped on ui_reset() so effects drop the previous match */
     UiStats stats;
     Playback *rec;           /* every TickInput we ran, so the player can watch the match again */
     bool rec_failed;         /* out of memory while recording: no replay */
     bool replay_mode;        /* ui_snapshot shows the recording instead of the live world */
     bool login;              /* no --name given: the window asks for it first */
     bool connecting, net_started;
+    bool net_stop;           /* stop net_th/tick_th for ui_reset() without quitting the window */
+    bool rematch_wait;       /* give the host longer to open the next room when reconnecting */
     char conn_error[128];
     LobbyMsg lobby;          /* MSG_LOBBY: who is in the room before the match */
     pthread_t net_th;

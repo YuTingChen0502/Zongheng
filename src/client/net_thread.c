@@ -528,7 +528,7 @@ static void close_peer(int p, const char *why)
 void net_loop(void)
 {
     int64_t last_hb = 0;
-    while (!G.quit) {
+    while (!G.quit && !G.net_stop) {
         if (released) { /* closed outside any pump() (promote_pending from on_setup) */
             free(released);
             released = NULL;
@@ -655,6 +655,10 @@ void net_loop(void)
             G.quit = true; /* with a UI, the player leaves the final screen with q */
         pthread_cond_broadcast(&G.cv);
         pthread_mutex_unlock(&G.mx);
+    }
+    if (released) {
+        free(released);
+        released = NULL;
     }
 }
 
