@@ -137,6 +137,19 @@ static void log_events(const Events *ev, const View *before, const View *after)
         case EV_CARD_USED: /* R6.2: public, kind hidden */
             snprintf(line, sizeof line, "%s 用了一張情報卡", who);
             break;
+        case EV_ASK: /* R4.8: only the two of them hear of a request */
+            if (e->a != G.me && e->b != G.me)
+                break;
+            tone = e->value ? TONE_GOOD : TONE_PLAIN;
+            if (e->value && e->b == G.me)
+                snprintf(line, sizeof line, "%s 求與你結盟（%s）：按「結盟」准許", who, rn);
+            else if (e->value)
+                snprintf(line, sizeof line, "已向 %s 求盟（%s），等他准許", pn(e->b), rn);
+            else if (e->b == G.me)
+                snprintf(line, sizeof line, "%s 的求盟已失效", who);
+            else
+                snprintf(line, sizeof line, "向 %s 的求盟已失效：沒准之前仍是敵軍", pn(e->b));
+            break;
         case EV_HQ_BLOCKED: /* R2.10: the marcher and the HQ's owner hear of it */
             if (e->a == G.me) {
                 tone = TONE_ALERT;

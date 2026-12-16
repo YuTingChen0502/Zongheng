@@ -17,6 +17,7 @@ territory_centi     = 1.00     # 城池每秒得分
 match_ticks         = 900      # 對局長度
 endgame_ticks       = 180      # 收網時長
 endgame_mult        = 2        # 收網得分倍率
+ask_ticks           = 30       # 求盟時限
 idle_ticks          = 30       # 密線閒置掛斷
 hand_max            = 2        # 情報卡手牌上限
 watch_ticks         = 20       # 監視時長

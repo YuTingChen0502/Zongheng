@@ -1,323 +1,305 @@
 highlights:
-  tick    39  fight in P5, winner -
-  tick    41  fight in P2, winner -
-  tick    42  fight in P3, winner -
-  tick    45  fight in P1, winner -
-  tick    54  fight in P4, winner -
-  tick    60  fight in P6, winner -
-  tick   111  fight in P5, winner E
-  tick   114  fight in P6, winner F
-  tick   116  fight in P3, winner C
-  tick   116  fight in P4, winner D
-  tick   117  fight in P2, winner B
-  tick   118  fight in P1, winner A
-  tick   230  fight in N2, winner B
-  tick   232  fight in N2, winner C
-  tick   233  fight in N6, winner F
-  tick   235  fight in N4, winner D
-  tick   243  fight in N1, winner A
-  tick   250  fight in N5, winner E
-  tick   272  F joins E in N5
-  tick   273  fight in N1, winner B
-  tick   274  fight in N3, winner D
-  tick   284  fight in N3, winner C
-  tick   284  fight in P2, winner C
-  tick   288  fight in N2, winner C
-  tick   288  fight in P2, winner C
-  tick   289  fight in N6, winner A
-  tick   290  fight in N4, winner E
-  tick   293  fight in N6, winner A
-  tick   293  fight in P2, winner C
-  tick   295  fight in P2, winner C
-  tick   299  fight in N4, winner E
-  tick   299  fight in P5, winner D
-  tick   302  fight in N5, winner -
-  tick   325  fight in P1, winner A
-  tick   334  C joins B in B
-  tick   334  fight in P4, winner D
-  tick   337  fight in N6, winner F
-  tick   342  D joins E in N4
-  tick   350  fight in P6, winner F
-  tick   352  fight in P1, winner A
-  tick   353  fight in N6, winner E
-  tick   353  fight in P6, winner E
-  tick   359  fight in P4, winner D
-  tick   359  fight in G1, winner -
-  tick   359  fight in G2, winner -
-  tick   363  fight in P4, winner D
-  tick   365  fight in D, winner C
-  tick   365  fight in G2, winner -
-  tick   376  C joins D in N3
-  tick   376  fight in N1, winner A
-  tick   376  fight in N4, winner D
-  tick   376  fight in P3, winner C
-  tick   388  fight in P3, winner C
-  tick   388  fight in G2, winner -
-  tick   393  fight in G2, winner E
-  tick   393  fight in G3, winner -
-  tick   399  E joins F in N6
-  tick   405  fight in P4, winner D
-  tick   413  fight in N6, winner A
-  tick   419  fight in N5, winner E
-  tick   423  fight in P2, winner A
-  tick   426  fight in N4, winner D
-  tick   433  fight in P2, winner B
-  tick   435  fight in P2, winner C
-  tick   437  F joins A in A
-  tick   437  fight in N6, winner -
-  tick   439  fight in P4, winner D
-  tick   439  fight in G3, winner E
-  tick   441  fight in P1, winner F
-  tick   441  fight in G3, winner E
-  tick   449  fight in G2, winner C
-  tick   458  fight in N6, winner F
-  tick   458  fight in P6, winner A
-  tick   463  fight in P3, winner C
-  tick   463  fight in G3, winner -
-  tick   464  fight in B, winner A
-  tick   464  fight in P2, winner C
-  tick   476  fight in N1, winner F
-  tick   482  fight in N1, winner E
-  tick   482  fight in G3, winner F
-  tick   483  fight in G2, winner -
-  tick   486  fight in N6, winner B
-  tick   486  fight in P2, winner B
-  tick   490  D joins A in P6
-  tick   490  fight in P5, winner D
-  tick   490  fight in P6, winner A
-  tick   496  fight in P5, winner E
-  tick   496  fight in G3, winner E
-  tick   502  fight in N1, winner E
-  tick   502  fight in N5, winner A
-  tick   502  fight in G1, winner -
-  tick   506  fight in P2, winner A
-  tick   506  fight in P4, winner C
-  tick   506  fight in G1, winner -
-  tick   514  fight in P1, winner F
-  tick   514  fight in P6, winner D
-  tick   524  fight in G2, winner D
-  tick   528  fight in P1, winner F
-  tick   534  fight in F, winner F
-  tick   534  fight in P4, winner C
-  tick   534  fight in G1, winner A
-  tick   539  fight in P5, winner D
-  tick   540  fight in P5, winner D
-  tick   552  fight in N1, winner A
-  tick   552  fight in P5, winner A
-  tick   556  fight in E, winner D
-  tick   556  fight in N6, winner -
-  tick   556  fight in P4, winner C
-  tick   557  E joins F in G1
-  tick   557  fight in P4, winner E
-  tick   566  C joins E in P4
-  tick   566  fight in P2, winner C
-  tick   572  F joins B in P6
-  tick   572  fight in P1, winner F
-  tick   572  fight in G3, winner F
-  tick   576  fight in P3, winner C
-  tick   578  fight in N4, winner C
-  tick   581  fight in P2, winner C
-  tick   589  fight in G1, winner E
-  tick   596  fight in P4, winner E
-  tick   600  fight in G2, winner -
-  tick   602  fight in N2, winner -
-  tick   602  fight in P4, winner E
-  tick   602  fight in G3, winner C
-  tick   604  fight in P5, winner E
-  tick   605  fight in P4, winner E
-  tick   605  fight in P6, winner E
-  tick   606  fight in E, winner A
-  tick   606  fight in P2, winner A
-  tick   606  fight in P6, winner A
-  tick   615  A joins E in N4
-  tick   621  fight in P5, winner F
-  tick   629  fight in G2, winner F
-  tick   630  fight in N5, winner B
-  tick   630  fight in P3, winner C
-  tick   647  C joins F in G2
-  tick   649  fight in P2, winner C
-  tick   649  fight in P6, winner C
-  tick   649  fight in G1, winner -
-  tick   652  fight in E, winner E
-  tick   652  fight in N4, winner E
-  tick   652  fight in N5, winner -
-  tick   652  fight in P1, winner E
-  tick   652  fight in P6, winner C
-  tick   656  fight in F, winner F
-  tick   665  F joins C in G3
-  tick   667  fight in P6, winner C
-  tick   668  fight in P2, winner F
-  tick   671  fight in P1, winner C
-  tick   671  fight in P2, winner F
-  tick   671  fight in P6, winner C
-  tick   671  fight in G2, winner C
-  tick   671  fight in G3, winner C
-  tick   673  fight in N4, winner D
-  tick   679  fight in N5, winner -
-  tick   689  fight in P2, winner B
-  tick   691  fight in P1, winner A
-  tick   691  fight in P2, winner B
-  tick   691  fight in G1, winner -
-  tick   701  fight in G3, winner -
-  tick   710  fight in N4, winner C
-  tick   710  fight in G1, winner F
-  tick   710  fight in G3, winner C
-  tick   721  fight in P5, winner E
-  tick   722  fight in P5, winner E
-  tick   723  fight in N6, winner E
-  tick   723  fight in P2, winner A
-  tick   728  fight in P6, winner C
-  tick   729  fight in P5, winner E
-  tick   730  fight in G1, winner F
-  tick   733  fight in N6, winner A
-  tick   733  fight in G3, winner E
-  tick   734  D joins C in P4
-  tick   735  fight in G1, winner C
-  tick   738  fight in N4, winner C
-  tick   740  fight in N2, winner C
-  tick   741  fight in P6, winner E
-  tick   745  fight in P6, winner E
-  tick   748  B joins F in N1
-  tick   752  fight in G1, winner F
-  tick   756  fight in G1, winner C
-  tick   769  fight in N1, winner A
-  tick   769  fight in P1, winner C
-  tick   769  fight in P6, winner C
-  tick   775  A joins F in P2
-  tick   775  fight in P1, winner -
-  tick   790  fight in N6, winner F
-  tick   790  fight in P1, winner A
-  tick   790  fight in P6, winner C
-  tick   793  fight in G1, winner C
-  tick   794  fight in P2, winner F
-  tick   799  fight in B, winner F
-  tick   809  fight in P5, winner E
-  tick   814  fight in P6, winner C
-  tick   814  fight in G1, winner F
-  tick   814  fight in G3, winner F
-  tick   836  fight in P2, winner A
-  tick   836  fight in P5, winner C
-  tick   839  B joins F in B
+  tick    89  fight in 玉門關, winner C
+  tick    90  fight in 雁門關, winner A
+  tick    91  fight in 劍門關, winner B
+  tick    92  fight in 虎牢關, winner E
+  tick   106  fight in 龍門關, winner D
+  tick   108  fight in 潼關, winner F
+  tick   206  fight in 松岡, winner A
+  tick   210  fight in 竹溪, winner E
+  tick   224  fight in 柳營, winner C
+  tick   229  fight in 桃渡, winner B
+  tick   243  fight in 竹溪, winner F
+  tick   250  fight in 鳳都, winner -
+  tick   272  fight in 桃渡, winner -
+  tick   272  fight in 楓林, winner A
+  tick   275  fight in 柳營, winner -
+  tick   279  fight in 天京, winner -
+  tick   287  fight in 楓林, winner F
+  tick   294  fight in 竹溪, winner E
+  tick   303  fight in 龍門關, winner D
+  tick   304  B joins C in 玉門關
+  tick   304  fight in 龍城, winner -
+  tick   325  A joins B in 劍門關
+  tick   325  fight in 楓林, winner F
+  tick   329  D joins C in 玉門關
+  tick   329  fight in 梅嶺, winner D
+  tick   332  C joins B in 劍門關
+  tick   332  fight in 柳營, winner C
+  tick   334  fight in 楓林, winner F
+  tick   336  fight in 玉門關, winner C
+  tick   343  fight in 松岡, winner B
+  tick   350  fight in 玉門關, winner C
+  tick   353  E joins F in 潼關
+  tick   353  fight in 梅嶺, winner E
+  tick   353  fight in 劍門關, winner B
+  tick   356  fight in 桃渡, winner -
+  tick   368  fight in 鳳都, winner -
+  tick   370  A joins F in 楓林
+  tick   371  fight in 鳳都, winner -
+  tick   377  fight in 梅嶺, winner E
+  tick   382  fight in 楓林, winner F
+  tick   383  fight in 虎牢關, winner E
+  tick   384  fight in 天京, winner B
+  tick   388  fight in 竹溪, winner -
+  tick   397  fight in 天京, winner -
+  tick   403  fight in 柳營, winner D
+  tick   410  fight in 鳳都, winner C
+  tick   416  fight in 天京, winner A
+  tick   422  E joins D in 龍門關
+  tick   426  C joins D in 龍門關
+  tick   426  fight in 龍城, winner F
+  tick   427  fight in 龍城, winner F
+  tick   446  B joins A in 天京
+  tick   446  fight in 雁門關, winner A
+  tick   446  fight in 龍城, winner E
+  tick   447  D joins C in 玉門關
+  tick   447  fight in 梅嶺, winner D
+  tick   458  fight in 龍城, winner F
+  tick   460  A joins B in 劍門關
+  tick   460  fight in 楓林, winner F
+  tick   462  fight in 雁門關, winner A
+  tick   462  fight in 天京, winner A
+  tick   464  fight in 天京, winner B
+  tick   482  fight in 雁門關, winner A
+  tick   493  fight in 龍城, winner A
+  tick   496  F joins E in 竹溪
+  tick   509  fight in 龍城, winner B
+  tick   511  fight in 龍城, winner E
+  tick   514  fight in 虎牢關, winner E
+  tick   514  fight in 龍城, winner F
+  tick   515  C joins F in 龍城
+  tick   515  fight in 潼關, winner F
+  tick   515  fight in 龍城, winner F
+  tick   518  fight in 龍城, winner C
+  tick   539  fight in 玉門關, winner C
+  tick   539  fight in 鳳都, winner C
+  tick   543  B joins E in 虎牢關
+  tick   543  fight in 雁門關, winner A
+  tick   547  fight in 雁門關, winner C
+  tick   558  fight in 鳳都, winner -
+  tick   559  fight in 雁門關, winner -
+  tick   563  fight in 龍城, winner F
+  tick   564  fight in 潼關, winner D
+  tick   577  fight in 龍城, winner -
+  tick   587  F joins D in 潼關
+  tick   587  fight in 虎牢關, winner E
+  tick   590  fight in 虎牢關, winner -
+  tick   598  fight in 雁門關, winner A
+  tick   600  C joins B in 劍門關
+  tick   600  fight in 雁門關, winner A
+  tick   600  fight in 鳳都, winner C
+  tick   606  fight in 桃渡, winner -
+  tick   606  fight in 雁門關, winner B
+  tick   607  fight in 雁門關, winner A
+  tick   609  fight in 玉門關, winner C
+  tick   610  fight in 龍城, winner C
+  tick   614  fight in 龍城, winner -
+  tick   638  B joins C in 鳳都
+  tick   638  F joins B in 天京
+  tick   663  A joins B in 松岡
+  tick   670  fight in 虎牢關, winner D
+  tick   671  B defects in 鳳都
+  tick   671  B defects in 天京
+  tick   671  B defects in 天京
+  tick   671  fight in 雁門關, winner B
+  tick   671  fight in 天京, winner B
+  tick   671  fight in 鳳都, winner C
+  tick   676  fight in 雁門關, winner B
+  tick   679  fight in 玉門關, winner C
+  tick   679  fight in 鳳都, winner C
+  tick   681  fight in 鳳都, winner C
+  tick   698  fight in 松岡, winner B
+  tick   707  B defects in 雁門關
+  tick   707  fight in 雁門關, winner B
+  tick   719  fight in 鳳都, winner C
+  tick   731  fight in 鳳都, winner D
+  tick   746  E defects in 潼關
+  tick   746  E defects in 潼關
+  tick   746  F defects in 潼關
+  tick   746  F defects in 潼關
+  tick   746  fight in 虎牢關, winner D
+  tick   746  fight in 潼關, winner D
+  tick   746  fight in 潼關, winner E
+  tick   756  A joins B in 雁門關
+  tick   757  F is refused by B in 雁門關
+  tick   757  fight in 雁門關, winner B
+  tick   757  fight in 虎牢關, winner -
+  tick   764  fight in 虎牢關, winner B
+  tick   779  F is refused by B in 雁門關
+  tick   779  fight in 雁門關, winner B
+  tick   782  fight in 雁門關, winner A
+  tick   784  fight in 雁門關, winner F
+  tick   785  fight in 龍城, winner B
+  tick   794  fight in 劍門關, winner B
+  tick   794  fight in 鳳都, winner -
+  tick   797  D joins B in 虎牢關
+  tick   797  fight in 玉門關, winner C
+  tick   797  fight in 龍城, winner D
+  tick   799  fight in 鳳都, winner -
+  tick   805  fight in 龍城, winner D
+  tick   810  C joins F in 潼關
+  tick   810  fight in 鳳都, winner C
+  tick   812  fight in 楓林, winner B
+  tick   812  fight in 雁門關, winner B
+  tick   825  fight in 鳳都, winner -
+  tick   836  fight in 雁門關, winner B
   tick   840  endgame: points doubled
-  tick   843  fight in N1, winner A
-  tick   844  fight in P2, winner A
-  tick   851  C defects in G2
-  tick   851  fight in G2, winner C
-  tick   851  D eliminated
-  tick   853  E joins F in G3
-  tick   855  C defects in P5
-  tick   855  fight in P5, winner C
-  tick   865  F defects in G3
-  tick   865  F defects in G3
-  tick   865  fight in P6, winner -
-  tick   865  fight in G3, winner -
-  tick   871  fight in P5, winner E
-  tick   874  C defects in G3
-  tick   874  fight in G3, winner E
-  tick   874  fight in G3, winner C
-  tick   877  fight in G1, winner -
-  tick   887  F defects in P2
-  tick   887  fight in P2, winner A
-  tick   887  fight in P2, winner A
-  tick   887  B eliminated
-  tick   899  fight in P5, winner C
-  tick   899  fight in P6, winner C
-  tick   912  fight in N1, winner F
-  tick   912  fight in P2, winner C
-  tick   912  fight in P6, winner F
-  tick   913  fight in N2, winner A
-  tick   913  fight in P1, winner F
-  tick   915  fight in N5, winner E
-  tick   915  fight in N6, winner -
-  tick   915  fight in P5, winner C
-  tick   915  fight in P6, winner E
-  tick   917  fight in P5, winner C
-  tick   919  fight in N2, winner -
-  tick   931  fight in B, winner A
-  tick   931  fight in P2, winner C
-  tick   933  fight in P1, winner F
-  tick   933  fight in P2, winner C
-  tick   944  fight in N1, winner C
-  tick   944  fight in N6, winner -
-  tick   944  fight in P1, winner A
-  tick   944  fight in P6, winner C
-  tick   961  fight in N2, winner C
-  tick   961  fight in P5, winner E
-  tick   961  fight in P6, winner E
-  tick   964  fight in P6, winner E
-  tick   978  fight in G2, winner F
-  tick   979  fight in B, winner -
-  tick   979  fight in G1, winner -
-  tick   979  fight in G2, winner C
-  tick   989  A joins F in P2
-  tick   989  fight in N6, winner -
-  tick   991  fight in P1, winner C
-  tick  1003  fight in P2, winner C
-  tick  1005  E joins C in P5
-  tick  1005  fight in P6, winner C
-  tick  1007  fight in P1, winner E
-  tick  1008  fight in N1, winner F
-  tick  1008  fight in P1, winner E
-  tick  1008  fight in G2, winner -
-  tick  1010  fight in N6, winner C
-  tick  1017  fight in F, winner F
-  tick  1022  fight in N4, winner E
-  tick  1022  fight in G3, winner -
-  tick  1033  fight in N2, winner F
-  tick  1033  fight in P1, winner E
-  tick  1035  fight in P5, winner C
-  tick  1038  fight in E, winner C
-  tick  1040  A joins C in P2
-  tick  1041  fight in P6, winner C
-  tick  1044  fight in B, winner C
-  tick  1044  fight in P1, winner C
-  tick  1053  E defects in G3
-  tick  1053  fight in G3, winner C
-  tick  1059  C defects in P2
-  tick  1059  F joins C in P6
-  tick  1059  fight in P2, winner C
-  tick  1063  E joins C in P6
-  tick  1063  fight in N1, winner C
-  tick  1063  fight in P2, winner C
-  tick  1063  fight in P4, winner E
-  tick  1063  fight in P5, winner C
-  tick  1074  fight in P2, winner C
-  tick  1074  fight in P3, winner A
-  tick  1075  fight in P2, winner C
-  tick  1089  E defects in P6
-  tick  1089  fight in P6, winner C
-  tick  1096  C joins A in P3
-  tick  1096  fight in P6, winner C
-  tick  1097  F joins C in P1
-  tick  1097  fight in P6, winner C
-  tick  1100  fight in P4, winner C
-  tick  1105  F defects in P1
-  tick  1105  fight in P1, winner C
-  tick  1128  A joins C in C
-  tick  1128  E joins C in P5
-  tick  1128  fight in N3, winner E
-  tick  1130  F defects in N5
-  tick  1130  fight in N5, winner C
-  tick  1130  fight in N5, winner C
-  tick  1130  fight in P3, winner C
-  tick  1130  fight in P6, winner F
-  tick  1151  C defects in P5
-  tick  1151  fight in P5, winner C
-  tick  1162  fight in P5, winner E
-  tick  1175  C defects in P3
-  tick  1175  fight in P3, winner A
-  tick  1175  fight in P5, winner C
-  tick  1175  fight in P6, winner C
-  tick  1182  C defects in P3
-  tick  1182  fight in P3, winner C
-  tick  1191  E joins C in P3
-  tick  1192  fight in N3, winner C
-  tick  1196  fight in P6, winner C
-  tick  1196  fight in G3, winner C
-replay: 6 players, seed 4de4aa4373d48324, 7188 records, tick 1200/1200, fingerprint 33103ca6d134725b
-  A score 1585.58 units 2
-  B score 416.47 units 0
-  C score 7027.54 units 223
-  D score 785.48 units 0
-  E score 2462.37 units 3
-  F score 2185.47 units 7
+  tick   845  B defects in 虎牢關
+  tick   845  B defects in 楓林
+  tick   845  fight in 楓林, winner A
+  tick   845  fight in 虎牢關, winner C
+  tick   847  C defects in 虎牢關
+  tick   847  C defects in 竹溪
+  tick   847  fight in 竹溪, winner F
+  tick   847  fight in 竹溪, winner -
+  tick   847  fight in 虎牢關, winner C
+  tick   850  fight in 雁門關, winner B
+  tick   853  fight in 虎牢關, winner C
+  tick   853  fight in 潼關, winner F
+  tick   855  fight in 潼關, winner E
+  tick   859  fight in 龍城, winner D
+  tick   866  fight in 虎牢關, winner C
+  tick   866  fight in 龍城, winner -
+  tick   867  fight in 虎牢關, winner D
+  tick   868  fight in 虎牢關, winner D
+  tick   873  fight in 楓林, winner B
+  tick   875  fight in 潼關, winner E
+  tick   878  A joins B in 雁門關
+  tick   880  fight in 虎牢關, winner D
+  tick   884  fight in 潼關, winner F
+  tick   894  fight in 龍城, winner B
+  tick   901  fight in 雁門關, winner B
+  tick   902  fight in 柳營, winner C
+  tick   902  fight in 龍城, winner C
+  tick   905  C joins B in 劍門關
+  tick   905  fight in 龍城, winner C
+  tick   910  fight in 龍城, winner -
+  tick   912  fight in 虎牢關, winner F
+  tick   913  fight in 雁門關, winner B
+  tick   916  fight in 鳳都, winner C
+  tick   931  D joins E in 上林
+  tick   931  fight in 天京, winner B
+  tick   931  fight in 鳳都, winner D
+  tick   933  fight in 鳳都, winner -
+  tick   935  E defects in 上林
+  tick   935  fight in 上林, winner E
+  tick   936  fight in 玉門關, winner C
+  tick   936  fight in 虎牢關, winner F
+  tick   938  fight in 虎牢關, winner F
+  tick   938  fight in 潼關, winner F
+  tick   938  fight in 鳳都, winner C
+  tick   942  fight in 雁門關, winner B
+  tick   943  fight in 虎牢關, winner F
+  tick   944  fight in 雁門關, winner A
+  tick   945  fight in 龍城, winner -
+  tick   956  fight in 鳳都, winner D
+  tick   961  fight in 潼關, winner B
+  tick   970  fight in 鳳都, winner -
+  tick   972  C joins D in 龍門關
+  tick   973  B defects in 潼關
+  tick   973  fight in 潼關, winner B
+  tick   974  fight in 鳳都, winner D
+  tick   976  C defects in 龍門關
+  tick   976  fight in 龍門關, winner D
+  tick   978  F joins B in 楓林
+  tick   981  fight in 龍城, winner B
+  tick   982  F defects in 楓林
+  tick   982  B defects in 龍城
+  tick   982  C defects in 龍城
+  tick   982  fight in 楓林, winner B
+  tick   982  fight in 龍城, winner B
+  tick   986  fight in 虎牢關, winner F
+  tick   991  fight in 龍門關, winner D
+  tick   993  fight in 楓林, winner B
+  tick   993  fight in 潼關, winner F
+  tick   997  fight in 鳳都, winner D
+  tick  1000  fight in 龍門關, winner D
+  tick  1008  D joins C in 玉門關
+  tick  1010  fight in 雁門關, winner A
+  tick  1010  fight in 鳳都, winner B
+  tick  1017  fight in 玉門關, winner -
+  tick  1021  fight in 虎牢關, winner F
+  tick  1026  A joins B in 天京
+  tick  1034  fight in 虎牢關, winner -
+  tick  1036  fight in 天京, winner B
+  tick  1044  fight in 虎牢關, winner E
+  tick  1044  fight in 天京, winner -
+  tick  1044  fight in 鳳都, winner B
+  tick  1045  fight in 劍門關, winner B
+  tick  1045  fight in 鳳都, winner B
+  tick  1053  fight in 鳳都, winner -
+  tick  1054  fight in 楓林, winner F
+  tick  1067  B joins C in 桃渡
+  tick  1067  fight in 玉門關, winner C
+  tick  1067  fight in 虎牢關, winner -
+  tick  1067  fight in 潼關, winner F
+  tick  1072  D joins B in 鳳都
+  tick  1073  fight in 雁門關, winner A
+  tick  1073  fight in 潼關, winner F
+  tick  1074  fight in 虎牢關, winner B
+  tick  1081  fight in 虎牢關, winner B
+  tick  1083  fight in 玉門關, winner B
+  tick  1083  fight in 虎牢關, winner D
+  tick  1086  fight in 虎牢關, winner D
+  tick  1088  fight in 虎牢關, winner D
+  tick  1090  fight in 雁門關, winner A
+  tick  1092  fight in 玉門關, winner C
+  tick  1092  fight in 鳳都, winner B
+  tick  1094  D defects in 鳳都
+  tick  1094  fight in 桃渡, winner C
+  tick  1094  fight in 鳳都, winner D
+  tick  1106  B defects in 虎牢關
+  tick  1106  fight in 虎牢關, winner D
+  tick  1106  fight in 虎牢關, winner B
+  tick  1107  F joins B in 龍城
+  tick  1115  B defects in 玉門關
+  tick  1115  C joins D in 甘泉
+  tick  1115  fight in 玉門關, winner C
+  tick  1119  C defects in 甘泉
+  tick  1119  fight in 甘泉, winner D
+  tick  1121  A joins F in 楓林
+  tick  1125  fight in 甘泉, winner D
+  tick  1126  fight in 雁門關, winner F
+  tick  1133  fight in 雁門關, winner -
+  tick  1137  fight in 雁門關, winner A
+  tick  1138  fight in 雁門關, winner F
+  tick  1138  fight in 龍城, winner B
+  tick  1141  C is refused by D in 甘泉
+  tick  1141  fight in 甘泉, winner D
+  tick  1141  fight in 鳳都, winner D
+  tick  1144  fight in 甘泉, winner D
+  tick  1144  fight in 鳳都, winner D
+  tick  1146  fight in 雁門關, winner B
+  tick  1149  B defects in 虎牢關
+  tick  1149  fight in 虎牢關, winner B
+  tick  1150  E joins B in 虎牢關
+  tick  1160  B is refused by D in 鳳都
+  tick  1160  fight in 鳳都, winner D
+  tick  1161  fight in 劍門關, winner B
+  tick  1163  fight in 劍門關, winner B
+  tick  1166  fight in 鳳都, winner D
+  tick  1167  fight in 梅嶺, winner D
+  tick  1167  fight in 鳳都, winner D
+  tick  1168  fight in 鳳都, winner D
+  tick  1175  A joins B in 雁門關
+  tick  1176  F joins B in 虎牢關
+  tick  1182  fight in 龍城, winner -
+  tick  1186  fight in 虎牢關, winner B
+  tick  1187  F defects in 楓林
+  tick  1187  F defects in 虎牢關
+  tick  1187  fight in 楓林, winner -
+  tick  1187  fight in 虎牢關, winner -
+  tick  1190  B defects in 雁門關
+  tick  1190  fight in 雁門關, winner B
+  tick  1193  fight in 雁門關, winner B
+  tick  1194  B defects in 竹溪
+  tick  1194  fight in 竹溪, winner -
+  tick  1194  fight in 鳳都, winner B
+replay: 6 players, seed 656b7d65ceed3935, 7188 records, tick 1200/1200, fingerprint 1e1fbeb0779d427b
+  A score 1476.73 units 6
+  B score 4748.46 units 46
+  C score 3284.75 units 33
+  D score 3018.70 units 14
+  E score 1495.55 units 7
+  F score 2230.09 units 17

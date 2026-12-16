@@ -77,7 +77,7 @@ Alliances and secret lines (R4, R6.4):
 
 | Key | What |
 |---|---|
-| `p` then a letter | let that player join you (press again to take it back) |
+| `p` then a letter | let that player join you (press again to take it back); this is also how you grant a request to join (R4.8), listed as 求盟 in the side panel |
 | `a` | join the strongest other side in the cursor cell; if you are not there yet, march there and you join on arrival |
 | `d` | defect: leave every alliance you are in; your units stay and fight the alliance on the spot, earn no merit, and everyone sees you for a while (R4.7) |
 | `c` then a letter | open a secret line to that player, or hang up if you are already on one with them |

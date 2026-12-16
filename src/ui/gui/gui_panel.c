@@ -142,8 +142,6 @@ static float scoreboard(float x, float y, float w)
             text("叛跡敗露", tx, y + ty + FS(1), FS(15), C_RED);
         else if (g.v.spotlit[k] && wd->score[k] > 0 && nspot < g.s.n)
             text("眾矢之的", tx, y + ty + FS(1), FS(15), C_GOLD);
-        else if (!g.s.replay && k != g.s.me && !(wd->allow[g.s.me] >> k & 1))
-            text("未許盟", tx, y + ty + FS(1), FS(15), C_FAINT);
         char sc[24];
         fmt_score(ui_final_score(&g.s, k), sc, sizeof sc);
         text_right(sc, x + w - FS(8), y + ty, FS(17), C_TEXT);
@@ -269,62 +267,53 @@ static float actions(float x, float y, float w)
     struct {
         const char *label, *tip;
         Color tint;
-    } b[5] = {
-        {"結盟", "與游標那座城裡的一方結盟；人不在那裡就先派過去，抵達時會合（快捷鍵 A）", C_GREEN},
-        {"倒戈", "脫離所有盟約並立刻開火：不拿戰功，且叛跡全場可見（快捷鍵 D）", C_RED},
-        {"許盟", "選一位玩家，許他與你結盟，或撤回（快捷鍵 P）", C_GREEN},
+    } b[4] = {
+        {"結盟", "與游標那座城裡的一方結盟：向他求盟，他准了才算盟友；有人向你求盟時這裡會蓋朱印，按開就能准（快捷鍵 A）",
+         C_GREEN},
+        {"倒戈", "脫離所有盟約並立刻開火：不拿戰功，叛跡全場可見，別人給你的准許也全部作廢（快捷鍵 D）", C_RED},
         {in_line ? "密函" : "遣使",
          in_line ? "寫一封密函給對方，直接送到、不經過 server；也可以在這裡召回密使（快捷鍵 C）"
                  : "遣密使去見一位玩家，接通後就能互通密函（快捷鍵 C）",
          C_MAGENTA},
         {pct_label, "拖曳出兵時預設帶走半數或全軍（快捷鍵 /；數字鍵可指定人數）", C_BLUE},
     };
-    float bw = (w - FS(8) * 2) / 3, bh = FS(40);
-    float bw2 = (w - FS(8)) / 2; /* the second row holds two wider buttons */
-    for (int i = 0; i < 5; i++) {
-        Rectangle r = i < 3 ? (Rectangle){x + (float)i * (bw + FS(8)), y, bw, bh}
-                            : (Rectangle){x + (float)(i - 3) * (bw2 + FS(8)), y + bh + FS(8), bw2, bh};
+    int req[MAX_P], nreq = gui_requests(req);
+    float bw = (w - FS(8)) / 2, bh = FS(40);
+    for (int i = 0; i < 4; i++) {
+        Rectangle r = {x + (float)(i % 2) * (bw + FS(8)), y + (float)(i / 2) * (bh + FS(8)), bw, bh};
         if (button_colored(r, b[i].label, b[i].tint, live)) {
             switch (i) {
             case 0: act_join(cur); break;
             case 1: act_defect(); break;
-            case 2: act_mode(MODE_ALLOW); break;
-            case 3: act_line(); break;
-            case 4:
+            case 2: act_line(); break;
+            case 3:
                 g.send_pct = g.send_pct == 50 ? 100 : 50;
                 flash(g.send_pct == 50 ? "預設出兵：半數" : "預設出兵：全軍");
                 break;
             }
         }
-        if (mouse_in(r) && ui_live())
-            tooltip(b[i].tip);
-    }
-    y += 2 * (bh + FS(8));
-    /* whom we let join us (R4.1): say so only when it is not everyone */
-    if (!g.s.replay) {
-        char allow[32] = "";
-        int n = 0, ok = 0, others = 0;
-        for (int k = 0; k < g.s.n; k++) {
-            if (k == g.s.me || g.s.world.eliminated[k])
-                continue;
-            others++;
-            if (g.s.world.allow[g.s.me] >> k & 1) {
-                n += snprintf(allow + n, sizeof allow - (size_t)n, "%s ", pname(k));
-                ok++;
+        if (i == 0 && nreq > 0 && live) { /* R4.8: a seal in the corner, like an unread badge */
+            char nb[8];
+            snprintf(nb, sizeof nb, "%d", nreq);
+            float d = FS(24);
+            draw_seal_stamp((Rectangle){r.x + r.width - d * 0.6f, r.y - d * 0.45f, d, d}, nb,
+                            C_SEAL);
+        }
+        if (mouse_in(r) && ui_live()) {
+            if (i == 0 && nreq > 0) {
+                char tip[256];
+                int n = snprintf(tip, sizeof tip, "求盟中：");
+                for (int j = 0; j < nreq && n < (int)sizeof tip - 40; j++)
+                    n += snprintf(tip + n, sizeof tip - (size_t)n, "%s%s", j ? "、" : "", pname(req[j]));
+                snprintf(tip + n, sizeof tip - (size_t)n, "\n按「結盟」打開，點朱紅的人就准");
+                tooltip(tip);
+            } else {
+                tooltip(b[i].tip);
             }
         }
-        char line[64];
-        if (ok == 0)
-            snprintf(line, sizeof line, "目前不許任何人與你結盟");
-        else if (ok < others)
-            snprintf(line, sizeof line, "只許 %s與你結盟", allow);
-        else
-            line[0] = '\0';
-        if (line[0])
-            text(line, x, y, FS(15), C_DIM);
-        y += FS(22);
     }
-    return y;
+    y += 2 * (bh + FS(8));
+    return y + FS(6);
 }
 
 static float replay_controls(float x, float y, float w)

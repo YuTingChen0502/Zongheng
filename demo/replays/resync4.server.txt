@@ -1,46 +1,44 @@
-[server] listening on port 45427, waiting for 4 players
-[server] spawned bot1 (pid 1994)
-[server] spawned bot2 (pid 1995)
-[server] spawned bot3 (pid 1996)
-[server] spawned bot4 (pid 1997)
-[server] bot1 joined (1/4)
+[server] listening on port 37603, waiting for 4 players
+[server] spawned bot1 (pid 10910)
+[server] spawned bot2 (pid 10911)
+[server] spawned bot3 (pid 10912)
+[server] spawned bot4 (pid 10913)
+[server] bot2 joined (1/4)
 [server] bot3 joined (2/4)
-[server] bot2 joined (3/4)
-[server] bot4 joined (4/4)
-[bot4] anomaly: msg 0x43 from unidentified peer in state WAIT_SETUP, ignored
-[bot2] anomaly: msg 0x43 from unidentified peer in state WAIT_SETUP, ignored
-[server] game set up: 4 players, map maps/short4.txt, seed 7f96b73097d83d82, log build/itest-resync4.zhlog
+[server] bot4 joined (3/4)
+[server] bot1 joined (4/4)
+[server] game set up: 4 players, map maps/short4.txt, seed eabf1957fd191880, log build/itest-resync4.zhlog
 [server] state WAIT_PLAYERS -> MESHING
-[server] player 1 (bot3) meshed
-[server] player 2 (bot2) meshed
 [server] player 0 (bot1) meshed
+[server] player 2 (bot3) meshed
 [server] player 3 (bot4) meshed
+[server] player 1 (bot2) meshed
 [server] everyone meshed; match starts in 3000 ms
 [server] state MESHING -> RUNNING
-[server] DESYNC at tick 60: p0=ff4af1f8c9e50446 p1=ff4af1f8c9e50446 p2=eba49198928c405b p3=ff4af1f8c9e50446
+[server] DESYNC at tick 60: p0=2cc4b2efa1fac791 p1=a274d8142d870a6c p2=2cc4b2efa1fac791 p3=2cc4b2efa1fac791
 [bot1] server reports DESYNC at tick 60
 [bot2] server reports DESYNC at tick 60
 [bot3] server reports DESYNC at tick 60
-[server] resync: asking player 0 for its world at tick 60
 [bot4] server reports DESYNC at tick 60
-[server] resync: sent player 0's world at tick 60 to player 2
+[server] resync: asking player 0 for its world at tick 60
+[server] resync: sent player 0's world at tick 60 to player 1
 [bot2] 對帳不一致：已從 server 取得第 60 拍的正確世界，重算到第 60 拍
-[server] player 1 watches region 2 until tick 184
-[server] player 3 watches region 10 until tick 184
-[server] player 2 watches region 3 until tick 186
-[server] player 0 watches region 9 until tick 194
-[bot3] finished at tick 160, fingerprint 7e7f8994f4961901, score 102.00, fights 8 joins 0 defects 0 lines 1 cards 1 intel 0 voice 0/0
-[server] player 1 finished at tick 160, fingerprint 7e7f8994f4961901
-[bot2] finished at tick 160, fingerprint 7e7f8994f4961901, score 104.00, fights 8 joins 0 defects 0 lines 1 cards 1 intel 0 voice 0/0
-[server] player 2 finished at tick 160, fingerprint 7e7f8994f4961901
-[bot4] finished at tick 160, fingerprint 7e7f8994f4961901, score 104.00, fights 8 joins 0 defects 0 lines 1 cards 1 intel 0 voice 0/0
-[bot1] finished at tick 160, fingerprint 7e7f8994f4961901, score 100.00, fights 8 joins 0 defects 0 lines 1 cards 1 intel 0 voice 0/0
-[server] player 0 finished at tick 160, fingerprint 7e7f8994f4961901
-[server] player 3 finished at tick 160, fingerprint 7e7f8994f4961901
-[server] all 4 online players finished; final fingerprints AGREE (7e7f8994f4961901)
+[server] player 1 taps 0<->3 until tick 210
+[server] player 3 taps 1<->2 until tick 227
+[server] player 0 taps 1<->2 until tick 230
+[server] player 2 watches region 8 until tick 171
+[bot4] finished at tick 160, fingerprint 3b46c7cb903fe095, score 112.00, fights 4 joins 0 defects 0 lines 2 cards 1 intel 6 voice 0/0
+[server] player 3 finished at tick 160, fingerprint 3b46c7cb903fe095
+[bot3] finished at tick 160, fingerprint 3b46c7cb903fe095, score 116.00, fights 4 joins 0 defects 0 lines 2 cards 1 intel 0 voice 0/0
+[bot1] finished at tick 160, fingerprint 3b46c7cb903fe095, score 110.00, fights 4 joins 0 defects 0 lines 2 cards 1 intel 6 voice 0/0
+[server] player 0 finished at tick 160, fingerprint 3b46c7cb903fe095
+[server] player 2 finished at tick 160, fingerprint 3b46c7cb903fe095
+[server] player 1 finished at tick 160, fingerprint 3b46c7cb903fe095
+[server] all 4 online players finished; final fingerprints AGREE (3b46c7cb903fe095)
+[bot2] finished at tick 160, fingerprint 3b46c7cb903fe095, score 118.00, fights 4 joins 0 defects 0 lines 2 cards 1 intel 5 voice 0/0
 [server] state RUNNING -> ENDED
-[bot2] match over; server says fingerprints agree
-[bot4] match over; server says fingerprints agree
-[bot3] match over; server says fingerprints agree
 [bot1] match over; server says fingerprints agree
+[bot2] match over; server says fingerprints agree
+[bot3] match over; server says fingerprints agree
+[bot4] match over; server says fingerprints agree
 server exit 0

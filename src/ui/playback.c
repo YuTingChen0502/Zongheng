@@ -264,6 +264,9 @@ static void log_events(Playback *pb, const Events *ev, int32_t tick)
         case EV_DEFECT: pb_say(pb, TONE_BAD, "[%d] %c 倒戈（%s）", tick, a, rn); break;
         case EV_LINE_OPEN: pb_say(pb, TONE_LINE, "[%d] %c 遣密使與 %c 往來", tick, a, b); break;
         case EV_LINE_CLOSE: pb_say(pb, TONE_LINE, "[%d] %c 召回與 %c 往來的密使", tick, a, b); break;
+        case EV_ASK:
+            pb_say(pb, TONE_PLAIN, e->value ? "[%d] %c 向 %c 求盟" : "[%d] %c 向 %c 的求盟失效", tick, a, b);
+            break;
         case EV_HQ_BLOCKED: pb_say(pb, TONE_ALERT, "[%d] %c 被 %c 主城的開局保護擋回", tick, a, b); break;
         /* EV_INVALID_CMD is not logged: bots hit it all the time (their orders take effect two
          * ticks later, when the units may be gone), and it drowned the spectator's log. */
