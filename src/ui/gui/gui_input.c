@@ -130,6 +130,14 @@ void act_compose(void)
     }
 }
 
+static void leave_match(void)
+{
+    if (g.s.replay || gui_extra_draw) /* standalone replay / lab have no main menu */
+        ui_quit();
+    else
+        gui_to_menu();
+}
+
 void ask_quit(void)
 {
     if (g.s.local_replay) { /* q in our own replay: back to the results, not out of the program */
@@ -526,7 +534,7 @@ void input_keys(void)
     }
     if (g.modal == MODAL_QUIT) {
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_Y))
-            ui_quit();
+            leave_match();
         if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_N))
             g.modal = MODAL_NONE;
         while (GetCharPressed() > 0) {
@@ -964,7 +972,7 @@ static void quit_confirm(void)
     if (button(stay, "繼續 N", true, false))
         g.modal = MODAL_NONE;
     if (button_colored(leave, "離開 Y", C_RED, true))
-        ui_quit();
+        leave_match();
 }
 
 /* ---------- pause menu (Esc): the match goes on, this only covers the screen ---------- */

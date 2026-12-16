@@ -643,6 +643,14 @@ void menu_theme_button(void)
 void menu_begin(void) { font_face(FACE_SANS); }
 void menu_end(void) { font_face(FACE_THEME); }
 
+void menu_to_main(void)
+{
+    screen = SCR_MAIN;
+    focus = -1;
+    connect_at = 0;
+    local_error[0] = '\0';
+}
+
 void menu_draw(void)
 {
     static bool first = true;

@@ -77,6 +77,7 @@ void gui_to_menu(void)
     host_clear_used();
     ui_reset();
     reset_gui_match();
+    menu_to_main();
     force_login = true;
 }
 

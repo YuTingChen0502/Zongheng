@@ -259,7 +259,7 @@ bool spectate_launch(const char *addr, char *err, size_t errlen); /* 觀戰: han
 /* ---------- gui_main.c ---------- */
 
 void gui_rematch(void);       /* 再來一局: reset client; host relaunches room, guest reconnects */
-void gui_to_menu(void);       /* cancel connecting or leave results back to the menu */
+void gui_to_menu(void);       /* cancel connecting or leave a match back to the main menu */
 
 /* ---------- screens ---------- */
 
@@ -281,6 +281,7 @@ bool text_field(Rectangle r, const char *label, char *buf, size_t cap, int *focu
 void menu_begin(void);        /* the menus' face (sans) for what follows */
 void menu_end(void);
 void menu_draw(void);
+void menu_to_main(void);
 void lobby_card(void);
 void menu_theme_button(void);
 bool settings_card(bool esc); /* true when its 返回 (or Esc, if esc) was pressed */
