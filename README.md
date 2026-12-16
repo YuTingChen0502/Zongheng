@@ -174,6 +174,7 @@ make gui
 build/zh-lab                              # you play A against 3 bots on maps/short4.txt, no server
 build/zh-lab -n 6 --standard              # other player count / the standard preset
 build/zh-lab --params params/lab.txt      # start from a saved file; the panel saves back to it
+build/zh-lab -m maps/sanguo7.txt -n 3     # start on another map
 ```
 
 One process runs the engine: seat A takes the usual keys and mouse, the other seats are the built-in bot.
@@ -183,6 +184,8 @@ applies from the next tick; a march keeps the arrival time it set out with, and 
 Changed values show in gold. Buttons: pause, speed, A on autopilot, no fog, restart (same seed / new seed),
 儲存 / 載入 (the `--params` file, `params/lab.txt` by default), 還原預設. Keys: `P` pause, `+`/`-` speed,
 `R` restart with a new seed, `B` autopilot, `V` fog.
+The **地圖** row steps through the lobby's maps (問鼎, 合縱, 棋枰, 赤壁, 會盟, 鴻門, and the `-m` file if it is
+another one) and **人數** goes from 2 up to the map's capitals; either starts the match over on the new map.
 
 Parameter files are `key = value` lines (`#` comments; times in seconds in steps of 0.25, scores in points);
 a file may list only some keys. `params/short.txt` and `params/standard.txt` hold the presets for reference.

@@ -3,6 +3,7 @@
  *   build/zh-lab                          # 4 players on maps/short4.txt, short preset
  *   build/zh-lab -n 6 --standard
  *   build/zh-lab --params params/lab.txt  # start from a saved file; 儲存 writes back to it
+ *   build/zh-lab -m maps/sanguo7.txt -n 3 # another map; the panel's 地圖 / 人數 row changes both later
  *
  * One process runs the rules engine. Seat A is played through the normal graphical interface
  * (it implements ui.h like the client does), the other seats by bot_decide() as in tools/sim.c.
@@ -10,6 +11,8 @@
  * every tick, so the change shows from the next tick on. A march keeps the arrival tick it had
  * when it set out (engine.c depart()), so a new 行軍時間 applies to marches sent after the change.
  * Panel values can be saved as a "key = value" file (params.h: params_format / params_parse).
+ * The 地圖 row steps through the lobby's maps (map.h room_maps, files picked as the server picks them) and a
+ * -m file not on that list; 人數 goes up to the map's capitals. Either starts the match over.
  *
  * Not here: secret-line messages and intel cards need the server.
  */
@@ -20,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "bot_brain.h"
 #include "engine.h"
@@ -53,6 +57,9 @@ static struct {
     bool standard;
     uint64_t seed;
     char map_path[256];
+    int room_map; /* room_maps[] id (the lobby's list), -1 for a -m file that is not on it */
+    int max_n;    /* most players the map takes: one per capital */
+    char custom_path[256]; /* the -m file when it is not on the list: the map picker keeps it as a choice */
     char params_path[256];
     Map map;
     Params P;   /* live: the panel edits these */
@@ -451,6 +458,88 @@ static void do_restart(bool new_seed)
     g.src = -1;
 }
 
+/* ---------- the map: the lobby's list (map.h room_maps), picked in the panel ---------- */
+
+/* The file for room map id with n players, as the server's room_resolve_map / pick_map choose it. */
+static void map_file(int id, int n, char *out, size_t len)
+{
+    const char *pre[2] = {L.standard ? "std" : "short", L.standard ? "short" : "std"};
+    if (room_maps[id].file) {
+        snprintf(out, len, "%s", room_maps[id].file);
+        return;
+    }
+    for (int i = 0; id == ROOM_MAP_CLASSIC && i < 2; i++) {
+        snprintf(out, len, "maps/classic/%s%d.txt", pre[i], n);
+        if (access(out, R_OK) == 0)
+            return;
+    }
+    for (int i = 0; i < 2; i++) { /* 問鼎, or 棋枰 without this size */
+        snprintf(out, len, "maps/%s%d.txt", pre[i], n);
+        if (access(out, R_OK) == 0)
+            return;
+    }
+    snprintf(out, len, "maps/grid7.txt");
+}
+
+/* Most players a -m file takes: the most it loads with (one per capital). */
+static int file_max(const char *path)
+{
+    static Map m;
+    char err[160];
+    for (int n = MAX_P; n > 2; n--)
+        if (map_load_grid(&m, path, n, err, sizeof err) == 0)
+            return n;
+    return 2;
+}
+
+static int map_max(int id) { return id >= 0 ? room_maps[id].max : file_max(L.custom_path); }
+
+static const char *map_name(int id)
+{
+    if (id >= 0)
+        return room_maps[id].name;
+    const char *slash = strrchr(L.custom_path, '/');
+    return slash ? slash + 1 : L.custom_path;
+}
+
+/* Room map id (-1: the -m file) with n players: load it and start over on it. If it does not load, says why
+ * in the panel and the match on screen goes on. */
+static void set_map(int id, int n)
+{
+    static Map m;
+    char path[256], err[160];
+    int max = map_max(id);
+    if (n > max)
+        n = max;
+    if (n < 2)
+        n = 2;
+    if (id >= 0)
+        map_file(id, n, path, sizeof path);
+    else
+        snprintf(path, sizeof path, "%s", L.custom_path);
+    if (map_load_grid(&m, path, n, err, sizeof err) < 0) {
+        note(C_RED, "%s：%s", path, err);
+        return;
+    }
+    L.map = m;
+    L.n = n;
+    L.room_map = id;
+    L.max_n = max;
+    snprintf(L.map_path, sizeof L.map_path, "%s", path);
+    L.P.players = L.ref.players = n; /* the presets differ by nothing else (params.c) */
+    input_reset();                   /* a selection or open menu may name a castle the new map lacks */
+    g.hover = -1;
+    do_restart(false);
+    note(C_GREEN, "%s %d 人：%s", map_name(id), n, path);
+}
+
+/* The next map on the list (dir +1 / -1), the -m file included when it is not one of them. */
+static int next_map(int dir)
+{
+    int lo = L.custom_path[0] ? -1 : 0, span = ROOM_MAPS - lo;
+    return ((L.room_map - lo + dir) % span + span) % span + lo;
+}
+
 static bool lab_key(int ch)
 {
     switch (ch) {
@@ -471,7 +560,8 @@ static void lab_draw(void)
     if (IsKeyPressed(KEY_F1))
         panel_open = !panel_open;
     if (!panel_open) {
-        Rectangle tab = {W - FS(356), FS(12), FS(92), FS(32)};
+        /* left of the header's 選單 / 音效 / 風格 buttons (gui_panel.c: each 96 wide, 8 apart, from W - 98) */
+        Rectangle tab = {W - FS(410), FS(8), FS(96), FS(40)};
         g.extra = tab;
         if (button(tab, "參數 F1", true, false))
             panel_open = true;
@@ -483,7 +573,7 @@ static void lab_draw(void)
     DrawRectangleRounded(rect_inset(r, -FS(4)), 0.03f, 8, C_BG); /* hide the side panel underneath */
     panel(r, theme_is_gufeng() ? C_PANEL : (Color){18, 22, 32, 255});
     float pad = FS(12), x = r.x + pad, w = r.width - 2 * pad, y = r.y + pad;
-    float bh = FS(28), gap = FS(6);
+    float bh = FS(28), gap = FS(6), sbw = FS(30);
 
     text("參數面板", x, y, FS(18), C_GOLD);
     text("改動下一拍就生效", x + FS(84), y + FS(4), FS(13), C_DIM);
@@ -545,6 +635,34 @@ static void lab_draw(void)
         note(C_DIM, "已還原為 %s 預設值", L.standard ? "standard" : "short");
     }
     y += bh + gap;
+
+    /* map and players: either starts the match over */
+    float lw = FS(40), half = w * 0.6f;
+    text("地圖", x, y + (bh - FS(15)) / 2, FS(15), C_TEXT);
+    Rectangle prev = {x + lw, y, sbw, bh}, next = {x + half - gap - sbw, y, sbw, bh};
+    if (button(prev, "<", true, false))
+        set_map(next_map(-1), L.n);
+    if (button(next, ">", true, false))
+        set_map(next_map(+1), L.n);
+    Rectangle name = {prev.x + sbw, y, next.x - prev.x - sbw, bh};
+    text_center(map_name(L.room_map), name, FS(16), C_GOLD);
+    if (mouse_in(name)) {
+        char tip[320];
+        snprintf(tip, sizeof tip, "%s%s%s，最多 %d 人。換地圖或人數會重開本局", L.map.title[0] ? L.map.title : "",
+                 L.map.title[0] ? "，" : "", L.map_path, L.max_n);
+        tooltip(tip);
+    }
+    float px = x + half + gap;
+    text("人數", px, y + (bh - FS(15)) / 2, FS(15), C_TEXT);
+    Rectangle less = {px + lw, y, sbw, bh}, more = {x + w - sbw, y, sbw, bh};
+    if (button(less, "−", L.n > 2, false))
+        set_map(L.room_map, L.n - 1);
+    if (button(more, "+", L.n < L.max_n, false))
+        set_map(L.room_map, L.n + 1);
+    char nb[8];
+    snprintf(nb, sizeof nb, "%d", L.n);
+    text_center(nb, (Rectangle){less.x + sbw, y, more.x - less.x - sbw, bh}, FS(16), C_TEXT);
+    y += bh + gap;
     if (panel_msg[0])
         text_fit(panel_msg, x, y, FS(13), w, panel_msg_color);
     else
@@ -565,7 +683,6 @@ static void lab_draw(void)
     if (panel_scroll < 0)
         panel_scroll = 0;
     BeginScissorMode((int)list.x, (int)list.y, (int)list.width, (int)list.height);
-    float sbw = FS(30);
     for (int i = 0; i < params_nfields; i++) {
         const ParamField *f = &params_fields[i];
         float ry = list.y + (float)i * rh - panel_scroll;
@@ -617,6 +734,7 @@ static void usage(const char *argv0)
     fprintf(stderr,
             "usage: %s [-n players] [-m map] [--standard] [--params FILE] [-s seed] [--font FILE]\n"
             "  an offline sandbox: you play A against bots and tune the parameters live (F1)\n"
+            "  -m FILE        start on this map (default: maps/short<n>.txt); the panel's 地圖/人數 change it later\n"
             "  --params FILE  load these values at start; 儲存/載入 in the panel use this file (default params/lab.txt)\n",
             argv0);
 }
@@ -646,22 +764,22 @@ int main(int argc, char **argv)
         return 1;
     }
     char err[256];
-    if (!map_path) { /* as zh-sim and the server pick it */
-        snprintf(L.map_path, sizeof L.map_path, "maps/%s%d.txt", L.standard ? "std" : "short", L.n);
-        FILE *f = fopen(L.map_path, "r");
-        if (!f)
-            snprintf(L.map_path, sizeof L.map_path, "maps/std%d.txt", L.n), f = fopen(L.map_path, "r");
-        if (!f)
-            snprintf(L.map_path, sizeof L.map_path, "maps/grid7.txt");
-        else
-            fclose(f);
-    } else {
+    L.room_map = 0; /* 問鼎: maps/short<n> (std<n> with --standard), as zh-sim and the server pick it */
+    for (int id = 0; map_path && id < ROOM_MAPS; id++)
+        if (room_maps[id].file && strcmp(room_maps[id].file, map_path) == 0)
+            L.room_map = id;
+    if (map_path && L.room_map == 0) { /* a file not on the list */
+        L.room_map = -1;
+        snprintf(L.custom_path, sizeof L.custom_path, "%s", map_path);
         snprintf(L.map_path, sizeof L.map_path, "%s", map_path);
+    } else {
+        map_file(L.room_map, L.n, L.map_path, sizeof L.map_path);
     }
     if (map_load_grid(&L.map, L.map_path, L.n, err, sizeof err) < 0) {
-        fprintf(stderr, "zh-lab: %s\n", err);
+        fprintf(stderr, "zh-lab: %s: %s\n", L.map_path, err);
         return 1;
     }
+    L.max_n = map_max(L.room_map);
     preset(&L.ref);
     L.P = L.ref;
     snprintf(L.params_path, sizeof L.params_path, "%s", params_path ? params_path : "params/lab.txt");
