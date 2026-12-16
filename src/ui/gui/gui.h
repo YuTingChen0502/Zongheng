@@ -108,12 +108,15 @@ char pletter(int k);
 const char *pname(int k);
 const char *pinitial(int k);
 const char *name_initial(const char *name);
-void gui_region_name(int r, char out[8]);
+void gui_region_name(int r, char out[REGION_NAME_LEN]);
 void draw_init(void);
 void draw_free(void);
 void draw_sand_texture(Rectangle r, float alpha);
 void draw_ornate_frame(Rectangle r, Color outer, Color inner);
 void layout_compute(void);
+void splitter_input(void); /* the board | panel divider: drag to resize the panel (before input_board) */
+void splitter_draw(void);
+void cursor_resize(void);  /* this frame the mouse shows the left-right resize arrow */
 void draw_background(void);
 void panel(Rectangle r, Color fill);
 bool mouse_in(Rectangle r);
@@ -227,6 +230,7 @@ typedef struct {
     int host_map; /* 0 逐鹿 (maps/short<n>, std<n>), 1 戰國七雄, 2 舊版 (maps/classic/), 3 三國鼎立, 4 春秋爭霸,
                    * 5 楚漢相爭 (maps/qixiong7, sanguo7, chunqiu8, chuhan8) */
     int host_port;
+    float side_w;             /* width of the right-hand panel in 1280-wide units, dragged by the player; 0 = default */
 } GuiConfig;
 extern GuiConfig cfg;
 /* 畫質. Low keeps what does not move on the board in a cached picture, draws the fog of war as flat ink wash
@@ -246,8 +250,8 @@ void settings_draw(Rectangle area);
 
 /* ---------- gui_host.c ---------- */
 
-bool host_launch(int seats, bool standard, const char *map, int port, char *err, size_t errlen); /* map: NULL = server picks */
-const char *host_map_path(void); /* gui_menu.c: the map file for the room's 地圖 choice (NULL = server picks) */
+bool host_launch(int seats, bool standard, int map, int port, char *err, size_t errlen); /* map: room_maps[] id */
+void host_set_room(int seats, int map); /* lobby: the room's size and map (the server keeps them within bounds) */
 bool host_alive(void);
 bool host_running(void);
 bool host_started(void);      /* 開始 was pressed */

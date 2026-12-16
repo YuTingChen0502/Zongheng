@@ -1,5 +1,14 @@
 #include "map.h"
 
+const RoomMap room_maps[ROOM_MAPS] = {
+    {"問鼎", NULL, MAX_P},
+    {"合縱", "maps/qixiong7.txt", 7},
+    {"棋枰", NULL, MAX_P},
+    {"赤壁", "maps/sanguo7.txt", 7},
+    {"會盟", "maps/chunqiu8.txt", 8},
+    {"鴻門", "maps/chuhan8.txt", 8},
+};
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +32,8 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
     int edges[MAX_R * MAX_ADJ][3], nedges = 0; /* a, b, source line: applied after the grid/nodes */
     bool seen_node[MAX_R] = {false};
     int max_node_id = -1, neutral_seq = 0;
+    int8_t count_bonus[MAX_R] = {0}; /* "bonus <id> <n> <players>" lines for this many players */
+    bool have_count_bonus = false;
     const char *p = text;
     while (*p) {
         line++;
@@ -66,10 +77,16 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
             size_t n = len < sizeof tmp - 1 ? len : sizeof tmp - 1;
             memcpy(tmp, p, n);
             tmp[n] = '\0';
-            int id, v;
-            if (sscanf(tmp, "bonus %d %d %c", &id, &v, &tail) != 2 || id < 0 || id >= MAX_R || v < -5 || v > 20)
-                return fail(err, errlen, "bonus needs a node id and -5..20", line);
-            m->bonus[id] = (int8_t)v;
+            int id, v, for_n = 0;
+            int got = sscanf(tmp, "bonus %d %d %d %c", &id, &v, &for_n, &tail);
+            if ((got != 2 && got != 3) || id < 0 || id >= MAX_R || v < -5 || v > 20 || (got == 3 && (for_n < 2 || for_n > MAX_P)))
+                return fail(err, errlen, "bonus needs a node id, -5..20 and maybe a player count 2..8", line);
+            if (got == 2)
+                m->bonus[id] = (int8_t)v;
+            else if (for_n == players) {
+                count_bonus[id] = (int8_t)v;
+                have_count_bonus = true;
+            }
         } else if (len >= 6 && strncmp(p, "label ", 6) == 0) {
             if (m->nlabels >= MAX_TLABELS)
                 return fail(err, errlen, "too many label lines", line);
@@ -115,7 +132,7 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
             tmp[n] = '\0';
             int id = -1, x = -1, y = -1;
             char sym = 0, lab[16] = {0};
-            int got = sscanf(tmp, "node %d %c %d %d %7s", &id, &sym, &x, &y, lab);
+            int got = sscanf(tmp, "node %d %c %d %d %15s", &id, &sym, &x, &y, lab);
             if (got < 4)
                 return fail(err, errlen, "node needs id, symbol, x, y", line);
             if (id < 0 || id >= MAX_R)
@@ -238,6 +255,8 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
     for (int i = 0; i < nedges; i++)
         if (map_add_edge(m, edges[i][0], edges[i][1]) < 0)
             return fail(err, errlen, "bad edge (unknown id, self-loop or region full)", edges[i][2]);
+    if (have_count_bonus) /* tuned for exactly this many players: replaces the plain bonus lines */
+        memcpy(m->bonus, count_bonus, sizeof m->bonus);
     return 0;
 }
 
@@ -285,15 +304,15 @@ int map_adjacent(const Map *m, int a, int b)
     return 0;
 }
 
-void map_region_name(const Map *m, int r, char out[8])
+void map_region_name(const Map *m, int r, char out[REGION_NAME_LEN])
 {
     if (r >= 0 && r < m->n && m->label[r][0]) {
-        snprintf(out, 8, "%s", m->label[r]);
+        snprintf(out, REGION_NAME_LEN, "%s", m->label[r]);
         return;
     }
     if (m->w > 0 && r >= 0 && r < m->n) {
-        snprintf(out, 8, "%c%u", 'a' + r % m->w, (unsigned)(r / m->w + 1) % 100u);
+        snprintf(out, REGION_NAME_LEN, "%c%u", 'a' + r % m->w, (unsigned)(r / m->w + 1) % 100u);
         return;
     }
-    snprintf(out, 8, "C%d", r);
+    snprintf(out, REGION_NAME_LEN, "C%d", r);
 }

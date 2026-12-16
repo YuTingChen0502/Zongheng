@@ -9,14 +9,14 @@ node 3 4 552 276 趙
 node 4 5 727 55 燕
 node 5 6 599 588 魏
 node 6 7 476 675 韓
-node 7 P 210 521 函谷
+node 7 P 210 521 函谷關
 node 8 P 174 716 武關
-node 9 P 452 838 方城
-node 10 P 448 161 井陘
-node 11 P 760 394 平陰
+node 9 P 452 838 方城關
+node 10 P 448 161 井陘關
+node 11 P 760 394 平陰關
 node 12 G 335 605 洛陽
-node 13 G 742 558 陶
-node 14 T 305 785 宛
+node 13 G 742 558 定陶
+node 14 T 305 785 宛城
 node 15 T 629 755 陳
 node 16 T 335 319 上黨
 node 17 T 592 117 中山
@@ -54,12 +54,30 @@ edge 13 15
 edge 18 3
 edge 18 5
 edge 5 15
-bonus 0 -1
+bonus 0 -3
 bonus 1 -2
-bonus 3 2
-bonus 4 -3
-bonus 5 4
+bonus 2 -3
+bonus 3 5
+bonus 4 -4
+bonus 5 7
 bonus 6 5
+bonus 0 2 2
+bonus 0 7 3
+bonus 1 -5 3
+bonus 2 4 3
+bonus 0 6 4
+bonus 1 -3 4
+bonus 2 2 4
+bonus 0 -2 5
+bonus 1 1 5
+bonus 2 -2 5
+bonus 3 2 5
+bonus 4 2 5
+bonus 0 -1 6
+bonus 1 -1 6
+bonus 2 -3 6
+bonus 3 6 6
+bonus 4 1 6
 river 218 164 160 453 155 552 218 549 307 540 501 577 647 428 693 306 713 226 755 181 793 180
 river 65 567 79 578 121 574 155 552
 river 78 866 173 879 271 919 373 960 462 960 549 950 643 960 744 904 828 814 875 758

@@ -161,7 +161,7 @@ static bool highlights; /* --highlights: list the moments worth showing, with th
 /* One line per notable event, so a demo can jump straight to it (`]` in the viewer, or --until). */
 static void print_highlights(const Events *ev, int32_t t)
 {
-    char rn[8];
+    char rn[REGION_NAME_LEN];
     for (int k = 0; k < pb_players(PB); k++) {
         if (pb_mark(PB, k, t, false))
             printf("  tick %5d  %c offline from here (5.7)\n", t, 'A' + k);

@@ -55,15 +55,16 @@ int main(void)
     CHECK(strcmp(j2.name, "alice") == 0 && j2.listen_port == 40001 && j2.version == PROTO_VERSION);
 
     /* lobby roster */
-    LobbyMsg lo = {.seats = 6, .preset = PRESET_STANDARD, .match_ticks = 1200, .n = 2}, lo2;
+    LobbyMsg lo = {.seats = 6, .preset = PRESET_STANDARD, .match_ticks = 1200, .map = 4, .map_max = 8, .n = 2}, lo2;
     strcpy(lo.name[0], "alice");
     strcpy(lo.name[1], "bot2");
     len = proto_encode_lobby(buf, sizeof buf, &lo);
     CHECK(len > 0 && proto_decode_lobby(buf, (size_t)len, &lo2) == 0);
-    CHECK(lo2.seats == 6 && lo2.preset == PRESET_STANDARD && lo2.match_ticks == 1200 && lo2.n == 2);
+    CHECK(lo2.seats == 6 && lo2.preset == PRESET_STANDARD && lo2.match_ticks == 1200 && lo2.n == 2 &&
+          lo2.map == 4 && lo2.map_max == 8);
     CHECK(strcmp(lo2.name[0], "alice") == 0 && strcmp(lo2.name[1], "bot2") == 0);
     CHECK(proto_decode_lobby(buf, (size_t)len - 1, &lo2) == -1); /* cut short */
-    buf[6] = MAX_P + 1;                                            /* too many names */
+    buf[8] = MAX_P + 1;                                            /* too many names */
     CHECK(proto_decode_lobby(buf, (size_t)len, &lo2) == -1);
 
     static SetupMsg su, su2;

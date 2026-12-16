@@ -83,6 +83,7 @@ typedef struct {
     /* lobby (MSG_LOBBY), before the match is set up; lobby_seats 0 until the server says */
     int lobby_seats, lobby_n, lobby_preset;
     uint32_t lobby_ticks;      /* 0 = the preset's length */
+    int lobby_map, lobby_map_max; /* room_maps[] id (LOBBY_MAP_FIXED: set on the server's command line), its most seats */
     char lobby_name[MAX_P][NAME_LEN + 1];
     uint8_t lobby_pick[MAX_P];                 /* nation (HQ digit) each has picked, 0 = any */
     int lobby_nnations;                        /* 0: the map has no nations to pick */

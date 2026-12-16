@@ -34,6 +34,21 @@ int main(void)
             CHECK(pass == n && city == ncity[n]);
         }
         CHECK(map_load_grid(&m, "maps/std8.txt", 8, err, sizeof err) == 0 && m.graph && m.n == 28);
+        /* every pass is named as one on the board: its name ends in 關 (Austin 12/16) */
+        {
+            static const char *const all[] = {"maps/short2.txt", "maps/short3.txt", "maps/short4.txt", "maps/short5.txt",
+                                              "maps/short6.txt", "maps/short7.txt", "maps/short8.txt", "maps/std6.txt",
+                                              "maps/std7.txt", "maps/std8.txt", "maps/qixiong7.txt", "maps/sanguo7.txt",
+                                              "maps/chunqiu8.txt", "maps/chuhan8.txt"};
+            for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) {
+                CHECK(map_load_grid(&m, all[i], 2, err, sizeof err) == 0);
+                for (int r = 0; r < m.n; r++) {
+                    size_t l = strlen(m.label[r]);
+                    if (m.kind[r] == KIND_PASS)
+                        CHECK(l >= 3 && strcmp(m.label[r] + l - 3, "關") == 0);
+                }
+            }
+        }
         CHECK(map_load_grid(&m, "maps/classic/std6.txt", 6, err, sizeof err) == 0 && m.graph && m.n == 12);
         /* 戰國七雄: 7 capitals, scenery lines, title; with 4 players the other capitals stay neutral */
         CHECK(map_load_grid(&m, "maps/qixiong7.txt", 7, err, sizeof err) == 0 && m.n == 20 && m.ntlines == 11);
@@ -52,6 +67,11 @@ int main(void)
         CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nnode 2 T 5 5\nbonus 0 3\nbonus 2 -9\n", 2, err, sizeof err) == -1);
         CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nnode 2 T 5 5\nbonus 0 3\nbonus 2 2\n", 2, err, sizeof err) == 0 &&
               m.bonus[0] == 3 && m.bonus[2] == 2);
+        /* per player count: those lines replace the plain ones for that count only */
+        const char *pc = "node 0 1 0 0\nnode 1 2 9 9\nnode 2 3 5 5\nbonus 0 3\nbonus 1 4 2\nbonus 2 -2 3\n";
+        CHECK(map_parse_grid(&m, pc, 2, err, sizeof err) == 0 && m.bonus[0] == 0 && m.bonus[1] == 4 && m.bonus[2] == 0);
+        CHECK(map_parse_grid(&m, pc, 3, err, sizeof err) == 0 && m.bonus[0] == 0 && m.bonus[1] == 0 && m.bonus[2] == -2);
+        CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nbonus 0 3 9\n", 2, err, sizeof err) == -1);
         CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nsea -200 0 1200 0 1200 900\n", 2, err, sizeof err) == 0);
     }
 

@@ -58,7 +58,7 @@ void gui_rematch(void)
     if (was_host) {
         host_stop();
         char err[160];
-        if (host_launch(cfg.host_seats, cfg.host_standard, host_map_path(), cfg.host_port, err, sizeof err)) {
+        if (host_launch(cfg.host_seats, cfg.host_standard, cfg.host_map, cfg.host_port, err, sizeof err)) {
             rematch_connect_at = g.now + 0.5;
         } else {
             in_rematch = false;
@@ -181,11 +181,11 @@ void waiting_draw(void)
         Rectangle q = {W / 2 + FS(5), H - FS(70), FS(130), FS(38)};
         if (button(back, "返回選單", true, false) || IsKeyPressed(KEY_ESCAPE))
             gui_to_menu();
-        if (button_colored(q, "離開 Q", C_RED, true) || IsKeyPressed(KEY_Q))
+        if (button_colored(q, "離開", C_RED, true) || IsKeyPressed(KEY_Q))
             ui_quit();
     } else {
         Rectangle q = {W / 2 - FS(60), H - FS(70), FS(120), FS(38)};
-        if (button_colored(q, "離開 Q", C_RED, true) || IsKeyPressed(KEY_Q))
+        if (button_colored(q, "離開", C_RED, true) || IsKeyPressed(KEY_Q))
             ui_quit();
     }
 }
@@ -198,10 +198,12 @@ static void match_draw(void)
     map_draw();
     fx_draw_board();
     overlays_draw();
+    splitter_input();
     input_board();
     header_draw();
     side_draw();
     log_draw();
+    splitter_draw();
     bar_draw();
     transport_draw();
     map_draw_hover_card();

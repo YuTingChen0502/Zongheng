@@ -223,6 +223,16 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
             rejoin(i, &j);
             return;
         }
+        if (S.room_map >= 0 && !reseat && !S.start_asked && joined_count() >= S.nplayers) {
+            if (S.nplayers >= room_max()) { /* the map has a capital for no one more */
+                char why[96];
+                snprintf(why, sizeof why, "房間已滿：%s最多 %d 人", room_maps[S.room_map].name, room_max());
+                refuse(i, why);
+                return;
+            }
+            S.nplayers++; /* room to spare on this map: the room grows by a seat */
+            room_resolve_map();
+        }
         c->joined = true;
         c->pick = 0;
         memcpy(c->name, j.name, sizeof c->name);
@@ -234,7 +244,7 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
             return;
         }
         printf("[server] %s joined (%d/%d)\n", c->name, joined_count(), S.nplayers);
-        if (joined_count() == S.nplayers)
+        if (joined_count() == S.nplayers && (S.room_map < 0 || S.start_asked))
             begin_game();
         else
             S.lobby_dirty = true;
@@ -389,6 +399,76 @@ static void on_accept(void)
     close(fd); /* table full */
 }
 
+/* ---------- the room's size and map, set from the lobby (--room) ---------- */
+
+int room_max(void)
+{
+    return S.room_map >= 0 ? room_maps[S.room_map].max : S.nplayers;
+}
+
+static void pick_map(void);
+
+/* S.map_path for the room's map and size. A new map (or a 問鼎 map for another size) drops the nation picks. */
+void room_resolve_map(void)
+{
+    static char path[2][64];
+    static int which;
+    if (S.room_map < 0)
+        return;
+    const char *old = S.map_path;
+    which ^= 1;
+    const RoomMap *rm = &room_maps[S.room_map];
+    S.map_path = NULL;
+    if (rm->file) {
+        snprintf(path[which], sizeof path[which], "%s", rm->file);
+        S.map_path = path[which];
+    } else if (S.room_map == ROOM_MAP_CLASSIC) {
+        const char *pre[2] = {S.preset == PRESET_STANDARD ? "std" : "short", S.preset == PRESET_STANDARD ? "short" : "std"};
+        for (int i = 0; i < 2 && !S.map_path; i++) {
+            snprintf(path[which], sizeof path[which], "maps/classic/%s%d.txt", pre[i], S.nplayers);
+            if (access(path[which], R_OK) == 0)
+                S.map_path = path[which];
+        }
+    }
+    if (!S.map_path) {
+        pick_map(); /* 問鼎, or 棋枰 without this size */
+        snprintf(path[which], sizeof path[which], "%s", S.map_path);
+        S.map_path = path[which];
+    }
+    if (!old || strcmp(old, S.map_path) != 0) {
+        S.nnations = -1;
+        for (int i = 0; i < MAX_CONN; i++)
+            S.conn[i].pick = 0;
+    }
+    S.lobby_dirty = true;
+}
+
+/* stdin `seats N` / `map ID` from the host's window. Never fewer seats than people in the room, never more
+ * than the map has capitals; a map too small for the people already here is refused. */
+static void room_setting(const char *line)
+{
+    if (S.room_map < 0 || S.state != S_WAIT_PLAYERS || S.start_asked) {
+        printf("[server] the room can't be changed now\n");
+        return;
+    }
+    int v = atoi(strchr(line, ' ') + 1), here = joined_count();
+    if (line[0] == 's') {
+        int lo = here > 2 ? here : 2;
+        S.nplayers = v < lo ? lo : v > room_max() ? room_max() : v;
+    } else {
+        if (v < 0 || v >= ROOM_MAPS || room_maps[v].max < here) {
+            printf("[server] map %d refused (%d in the room)\n", v, here);
+            S.lobby_dirty = true;
+            return;
+        }
+        S.room_map = v;
+        if (S.nplayers > room_max())
+            S.nplayers = room_max();
+    }
+    room_resolve_map();
+    printf("[server] room: %d seats, map %s\n", S.nplayers, S.map_path);
+}
+
 static bool stdin_open = true;
 
 static void on_stdin(void)
@@ -404,13 +484,19 @@ static void on_stdin(void)
             return;
         }
         printf("[server] host start: filling empty seats with bots\n");
-        fill_with_bots();
+        S.start_asked = true;
+        if (joined_count() >= S.nplayers)
+            begin_game();
+        else
+            fill_with_bots();
+    } else if (strncmp(line, "seats ", 6) == 0 || strncmp(line, "map ", 4) == 0) {
+        room_setting(line);
     } else if (strncmp(line, "status", 6) == 0) {
         printf("[server] state %s, %d/%d joined\n", state_name[S.state], joined_count(), S.nplayers);
     } else if (strncmp(line, "quit", 4) == 0) {
         S.quit = true;
     } else {
-        printf("[server] commands: start | status | quit\n");
+        printf("[server] commands: start | status | quit | seats N | map ID (--room)\n");
     }
 }
 
@@ -438,13 +524,15 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
             "usage: %s [-p port] [-n players] [-m map] [-o log] [-t match_ticks] [--standard]\n"
-            "          [--autostart] [--client path] [--test-drop-bot N:TICK] [--test-no-mesh-bot N]\n"
+            "          [--autostart] [--room ID] [--client path] [--test-drop-bot N:TICK] [--test-no-mesh-bot N]\n"
             "          [--test-cut-bot N:TICK] [--test-corrupt-bot N:TICK] [--test-voice-bots]\n"
             "          [--llm-bots N]\n"
             "  -n          seats in the match (default 4)\n"
             "  -m          map file (default maps/short<n>.txt, or maps/std<n>.txt with --standard)\n"
             "  -t          end the match after this many ticks (default: preset length)\n"
             "  --autostart fill every seat with bots right away (tests)\n"
+            "  --room ID   a room set up from the lobby: map room_maps[ID] (0 問鼎 1 合縱 2 棋枰 3 赤壁 4 會盟 5 鴻門);\n"
+            "              stdin 'seats N' / 'map ID' change it, it grows as people join, and starts only on 'start'\n"
             "  --test-drop-bot N:TICK  bot N vanishes at TICK after a partial send (5.7 test)\n"
             "  --test-no-mesh-bot N    bot N never links with its peers (mesh timeout test)\n"
             "  --test-cut-bot N:TICK   bot N cuts its link to one peer at TICK, for good (backup relay test)\n"
@@ -467,10 +555,12 @@ int main(int argc, char **argv)
     S.log_path = "game.zhlog";
     S.client_path = "build/zh-client";
     S.preset = PRESET_SHORT;
+    S.room_map = -1;
 
     static struct option opts[] = {
         {"standard", no_argument, NULL, 'S'},
         {"autostart", no_argument, NULL, 'A'},
+        {"room", required_argument, NULL, 'R'},
         {"client", required_argument, NULL, 'C'},
         {"test-drop-bot", required_argument, NULL, 'D'},
         {"test-no-mesh-bot", required_argument, NULL, 'M'},
@@ -491,6 +581,7 @@ int main(int argc, char **argv)
         case 't': S.match_ticks = (uint32_t)strtoul(optarg, NULL, 10); break;
         case 'S': S.preset = PRESET_STANDARD; break;
         case 'A': S.autostart = true; break;
+        case 'R': S.room_map = atoi(optarg); break;
         case 'C': S.client_path = optarg; break;
         case 'M': S.test_no_mesh_bot = atoi(optarg); break;
         case 'V': S.test_voice_bots = true; break;
@@ -519,6 +610,15 @@ int main(int argc, char **argv)
     if (S.nplayers < 2 || S.nplayers > MAX_P) {
         fprintf(stderr, "players must be 2..%d\n", MAX_P);
         return 1;
+    }
+    if (S.room_map >= ROOM_MAPS) {
+        fprintf(stderr, "--room takes a map id 0..%d\n", ROOM_MAPS - 1);
+        return 1;
+    }
+    if (S.room_map >= 0) {
+        if (S.nplayers > room_max())
+            S.nplayers = room_max();
+        room_resolve_map();
     }
     pick_map();
     for (int i = 0; i < MAX_CONN; i++) {

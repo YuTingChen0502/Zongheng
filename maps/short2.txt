@@ -4,8 +4,8 @@ node 0 1 70 500 長樂
 node 1 2 930 500 未央
 node 2 T 500 80 松岡
 node 3 T 500 920 桃渡
-node 4 P 210 500 雁門
-node 5 P 790 500 劍門
+node 4 P 210 500 雁門關
+node 5 P 790 500 劍門關
 node 6 G 500 500 天京
 edge 0 4
 edge 4 2

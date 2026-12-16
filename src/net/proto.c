@@ -156,6 +156,8 @@ int proto_encode_lobby(uint8_t *out, size_t cap, const LobbyMsg *m)
     w_u8(&w, m->seats);
     w_u8(&w, m->preset);
     w_u32(&w, m->match_ticks);
+    w_u8(&w, m->map);
+    w_u8(&w, m->map_max);
     w_u8(&w, m->n);
     for (int k = 0; k < m->n; k++) {
         w_str(&w, m->name[k], NAME_LEN);
@@ -178,6 +180,8 @@ int proto_decode_lobby(const uint8_t *in, size_t len, LobbyMsg *m)
     m->seats = r_u8(&r);
     m->preset = r_u8(&r);
     m->match_ticks = r_u32(&r);
+    m->map = r_u8(&r);
+    m->map_max = r_u8(&r);
     m->n = r_u8(&r);
     if (m->n > MAX_P || m->seats > MAX_P)
         return -1;

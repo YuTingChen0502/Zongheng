@@ -72,20 +72,60 @@ void pb_free(Playback *pb)
     free(pb);
 }
 
-void ui_display_name(char *dst, size_t n, const char *raw)
+/* Famous people of each era, by the capital a computer player starts from (the HQ's map label). */
+static const char *const era_people[][2] = {
+    /* 戰國 */
+    {"秦", "白起"}, {"齊", "田單"}, {"楚", "春申君"}, {"趙", "廉頗"}, {"燕", "樂毅"}, {"魏", "信陵君"}, {"韓", "韓非"},
+    /* 三國 */
+    {"曹操", "司馬懿"}, {"孫權", "周瑜"}, {"劉備", "諸葛亮"}, {"劉璋", "法正"}, {"馬超", "龐德"}, {"張魯", "閻圃"},
+    {"公孫康", "公孫淵"},
+    /* 春秋 */
+    {"晉", "重耳"}, {"齊", "管仲"}, {"楚", "孫叔敖"}, {"秦", "百里奚"}, {"吳", "伍子胥"}, {"越", "范蠡"}, {"宋", "子罕"},
+    {"鄭", "子產"},
+    /* 楚漢 */
+    {"楚", "項羽"}, {"漢", "劉邦"}, {"趙", "陳餘"}, {"齊", "田橫"}, {"燕", "臧荼"}, {"雍", "章邯"}, {"塞", "司馬欣"},
+    {"翟", "董翳"},
+};
+
+/* Which block of era_people a map uses: the same capital (秦, 楚 ...) has a different hero in each era. */
+static int era_of(const Map *m)
+{
+    if (!m || !m->title[0])
+        return -1;
+    if (strstr(m->title, "三國"))
+        return 1;
+    if (strstr(m->title, "春秋"))
+        return 2;
+    if (strstr(m->title, "楚漢"))
+        return 3;
+    return 0; /* 戰國七雄 */
+}
+
+void ui_display_name(char *dst, size_t n, const char *raw, const Map *m, int k)
 {
     static const char *const strategist[] = {"蘇秦", "張儀", "孫臏", "龐涓", "樂毅", "白起", "廉頗", "田單"};
+    static const int era_start[] = {0, 7, 14, 22, 30};
     int id = 0, len = 0;
-    if (strncmp(raw, "bot", 3) == 0 && sscanf(raw + 3, "%d%n", &id, &len) == 1 && raw[3 + len] == '\0' && id > 0)
-        snprintf(dst, n, "%s", strategist[(id - 1) % 8]);
-    else
+    if (strncmp(raw, "bot", 3) != 0 || sscanf(raw + 3, "%d%n", &id, &len) != 1 || raw[3 + len] != '\0' || id <= 0) {
         snprintf(dst, n, "%s", raw);
+        return;
+    }
+    int era = era_of(m);
+    if (era >= 0 && k >= 0 && k < MAX_P && m->hq[k] < m->n) {
+        const char *cap = m->label[m->hq[k]];
+        for (int i = era_start[era]; i < era_start[era + 1]; i++)
+            if (strcmp(era_people[i][0], cap) == 0) {
+                snprintf(dst, n, "%s", era_people[i][1]);
+                return;
+            }
+    }
+    snprintf(dst, n, "%s", strategist[(id - 1) % 8]);
 }
 
 void pb_set_name(Playback *pb, int k, const char *name)
 {
     if (k >= 0 && k < MAX_P)
-        ui_display_name(pb->name[k], sizeof pb->name[k], name);
+        ui_display_name(pb->name[k], sizeof pb->name[k], name, &pb->map, k);
 }
 
 int pb_set_cmds(Playback *pb, int32_t t, int player, const Cmd *cmds, int n)
@@ -184,10 +224,10 @@ void pb_say(Playback *pb, int tone, const char *fmt, ...)
     pb->tone[pb->nlog++] = tone;
 }
 
-static void rname(const Playback *pb, int r, char out[8])
+static void rname(const Playback *pb, int r, char out[REGION_NAME_LEN])
 {
     if (r < 0 || r >= pb->map.n)
-        snprintf(out, 8, "?");
+        snprintf(out, REGION_NAME_LEN, "?");
     else
         map_region_name(&pb->map, r, out);
 }
@@ -195,7 +235,7 @@ static void rname(const Playback *pb, int r, char out[8])
 /* What happened this tick, as a spectator sees it (no fog: this is the record). */
 static void log_events(Playback *pb, const Events *ev, int32_t tick)
 {
-    char rn[8];
+    char rn[REGION_NAME_LEN];
     for (int p = 0; p < pb->nplayers; p++) {
         if (cmdlog_mark(pb->hist, p, tick, false))
             pb_say(pb, TONE_ALERT, "[%d] %c 斷線，從這拍起離線", tick, 'A' + p);

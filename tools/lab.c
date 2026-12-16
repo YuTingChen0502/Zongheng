@@ -156,11 +156,11 @@ static bool io_move(void *ctx, int from, int count, int dest)
     return true;
 }
 
-static void rname(int r, char out[8]) { bot_region_name(&L.map, r, out); }
+static void rname(int r, char out[REGION_NAME_LEN]) { bot_region_name(&L.map, r, out); }
 
 static void log_events(const Events *ev, int32_t t)
 {
-    char rn[8];
+    char rn[REGION_NAME_LEN];
     for (int i = 0; i < ev->n; i++) {
         const Event *e = &ev->ev[i];
         char a = e->a >= 0 ? (char)('A' + e->a) : '?', b = e->b >= 0 ? (char)('A' + e->b) : '?';

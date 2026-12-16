@@ -115,7 +115,7 @@ void intel_after_step(int32_t t, const Events *ev)
 /* Server messages about cards. Caller holds G.mx. */
 void on_intel(uint8_t type, const uint8_t *p, uint16_t len)
 {
-    char line[UI_LOG_LEN], rn[8], rd[8];
+    char line[UI_LOG_LEN], rn[REGION_NAME_LEN], rd[REGION_NAME_LEN];
     if (G.state != C_RUNNING) {
         anomaly("server", type);
         return;
