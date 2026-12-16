@@ -87,6 +87,8 @@ void config_load(void)
             cfg.win = clampi(atoi(v), 0, NWIN - 1);
         else if (strcmp(k, "quality") == 0)
             cfg.quality = strcmp(v, "high") == 0 ? QUALITY_HIGH : strcmp(v, "low") == 0 ? QUALITY_LOW : QUALITY_AUTO;
+        else if (strcmp(k, "shake") == 0)
+            cfg.shake = atoi(v) != 0;
         else if (strcmp(k, "host_seats") == 0)
             cfg.host_seats = clampi(atoi(v), 2, MAX_P);
         else if (strcmp(k, "host_standard") == 0)
@@ -116,6 +118,7 @@ void config_save(void)
     fprintf(f, "side_w=%.0f\n", cfg.side_w);
     static const char *const qname[] = {"auto", "high", "low"};
     fprintf(f, "quality=%s\n", qname[cfg.quality]);
+    fprintf(f, "shake=%d\n", cfg.shake);
     fclose(f);
 }
 
@@ -301,6 +304,12 @@ static void page_display(Rectangle a)
              GetFPS());
     hint_at(c.x, y - FS(12), h);
     hint_at(c.x, y + FS(14), "低畫質：雲霧改成平面水墨、城池旗幟不飄動，畫面會順很多。");
+
+    y += FS(56);
+    c = row(a, &y, "畫面晃動", FS(34));
+    if (mswitch((Rectangle){c.x, c.y, FS(64), FS(34)}, &cfg.shake))
+        config_save();
+    hint_at(c.x + FS(140), c.y + FS(7), "交戰、倒戈時地圖震一下");
 }
 
 static void page_audio(Rectangle a)

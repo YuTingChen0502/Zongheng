@@ -225,6 +225,7 @@ typedef struct {
     int win;                  /* window size preset */
     int theme;                /* THEME_*, -1 until read from the file */
     int quality;              /* QUALITY_* (畫質) */
+    bool shake;               /* 畫面晃動: the board jolts on battles and defections; off by default */
     int host_seats;           /* 建立房間 */
     bool host_standard;
     int host_map; /* 0 逐鹿 (maps/short<n>, std<n>), 1 戰國七雄, 2 舊版 (maps/classic/), 3 三國鼎立, 4 春秋爭霸,
