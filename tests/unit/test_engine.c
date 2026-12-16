@@ -67,6 +67,11 @@ int main(void)
         CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nnode 2 T 5 5\nbonus 0 3\nbonus 2 -9\n", 2, err, sizeof err) == -1);
         CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nnode 2 T 5 5\nbonus 0 3\nbonus 2 2\n", 2, err, sizeof err) == 0 &&
               m.bonus[0] == 3 && m.bonus[2] == 2);
+        /* per player count: those lines replace the plain ones for that count only */
+        const char *pc = "node 0 1 0 0\nnode 1 2 9 9\nnode 2 3 5 5\nbonus 0 3\nbonus 1 4 2\nbonus 2 -2 3\n";
+        CHECK(map_parse_grid(&m, pc, 2, err, sizeof err) == 0 && m.bonus[0] == 0 && m.bonus[1] == 4 && m.bonus[2] == 0);
+        CHECK(map_parse_grid(&m, pc, 3, err, sizeof err) == 0 && m.bonus[0] == 0 && m.bonus[1] == 0 && m.bonus[2] == -2);
+        CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nbonus 0 3 9\n", 2, err, sizeof err) == -1);
         CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nsea -200 0 1200 0 1200 900\n", 2, err, sizeof err) == 0);
     }
 

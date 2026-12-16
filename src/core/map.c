@@ -32,6 +32,8 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
     int edges[MAX_R * MAX_ADJ][3], nedges = 0; /* a, b, source line: applied after the grid/nodes */
     bool seen_node[MAX_R] = {false};
     int max_node_id = -1, neutral_seq = 0;
+    int8_t count_bonus[MAX_R] = {0}; /* "bonus <id> <n> <players>" lines for this many players */
+    bool have_count_bonus = false;
     const char *p = text;
     while (*p) {
         line++;
@@ -75,10 +77,16 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
             size_t n = len < sizeof tmp - 1 ? len : sizeof tmp - 1;
             memcpy(tmp, p, n);
             tmp[n] = '\0';
-            int id, v;
-            if (sscanf(tmp, "bonus %d %d %c", &id, &v, &tail) != 2 || id < 0 || id >= MAX_R || v < -5 || v > 20)
-                return fail(err, errlen, "bonus needs a node id and -5..20", line);
-            m->bonus[id] = (int8_t)v;
+            int id, v, for_n = 0;
+            int got = sscanf(tmp, "bonus %d %d %d %c", &id, &v, &for_n, &tail);
+            if ((got != 2 && got != 3) || id < 0 || id >= MAX_R || v < -5 || v > 20 || (got == 3 && (for_n < 2 || for_n > MAX_P)))
+                return fail(err, errlen, "bonus needs a node id, -5..20 and maybe a player count 2..8", line);
+            if (got == 2)
+                m->bonus[id] = (int8_t)v;
+            else if (for_n == players) {
+                count_bonus[id] = (int8_t)v;
+                have_count_bonus = true;
+            }
         } else if (len >= 6 && strncmp(p, "label ", 6) == 0) {
             if (m->nlabels >= MAX_TLABELS)
                 return fail(err, errlen, "too many label lines", line);
@@ -247,6 +255,8 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
     for (int i = 0; i < nedges; i++)
         if (map_add_edge(m, edges[i][0], edges[i][1]) < 0)
             return fail(err, errlen, "bad edge (unknown id, self-loop or region full)", edges[i][2]);
+    if (have_count_bonus) /* tuned for exactly this many players: replaces the plain bonus lines */
+        memcpy(m->bonus, count_bonus, sizeof m->bonus);
     return 0;
 }
 

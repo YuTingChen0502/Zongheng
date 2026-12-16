@@ -9,7 +9,8 @@
  * MAX_TLINE_PTS points) draw a river or a mountain range, "sea x y x y ..." fills a polygon with sea;
  * "label x y size text" writes a large place name on the ground (size in the same 0..1000 units);
  * "title <name>" names the map. "bonus <id> <n>" (-5..20) balances an asymmetric map: n more starting units
- * if that node is a player's HQ, else n more neutral garrison (never below 1 / 0). */
+ * if that node is a player's HQ, else n more neutral garrison (never below 1 / 0). "bonus <id> <n> <players>"
+ * applies only to a match of that many players; if any such line matches, the plain bonus lines are ignored. */
 #ifndef ZH_MAP_H
 #define ZH_MAP_H
 

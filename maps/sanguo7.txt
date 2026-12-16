@@ -51,12 +51,30 @@ edge 20 1
 edge 1 11
 edge 11 21
 edge 21 12
-bonus 0 4
-bonus 1 1
-bonus 2 3
+bonus 0 10
+bonus 1 -1
+bonus 2 6
 bonus 4 -4
 bonus 5 -2
-bonus 6 -4
+bonus 6 -1
+bonus 0 0 2
+bonus 0 -2 3
+bonus 1 6 3
+bonus 2 1 3
+bonus 0 -2 4
+bonus 1 3 4
+bonus 2 4 4
+bonus 0 4 5
+bonus 1 13 5
+bonus 2 18 5
+bonus 3 7 5
+bonus 4 -5 5
+bonus 0 -3 6
+bonus 1 1 6
+bonus 2 4 6
+bonus 3 3 6
+bonus 4 -1 6
+bonus 5 2 6
 river 105 352 158 253 231 140 293 54 376 31 425 66 393 195 369 287 344 372 519 326 615 339 671 299 725 255 780 230
 river 150 860 210 838 265 810 317 789 433 840 497 868 598 882 632 823 699 855 750 784 803 707 823 646 843 630 885 651
 river 187 565 267 615 377 665 493 749 570 821 632 823
