@@ -1,17 +1,18 @@
 highlights:
-  tick    63  B offline from here (5.7)
-  tick    63  D offline from here (5.7)
-  tick    86  fight in 潼關, winner F
-  tick    89  D failed a reveal, back to 甘泉
-  tick    89  fight in 雁門關, winner A
-  tick    90  fight in 虎牢關, winner E
-  tick   101  fight in 玉門關, winner C
-replay: 6 players, seed 12d681f8da579d14, 756 records, tick 160/160, fingerprint ec3b0b8d56ba200b
-  B offline from tick 63
-  D offline from tick 63
-  A score 116.00 units 9
-  B score 80.00 units 12 (offline)
-  C score 110.00 units 8
-  D score 80.00 units 12 (offline)
-  E score 116.00 units 9
-  F score 118.00 units 9
+  tick    63  C offline from here (5.7)
+  tick    63  E offline from here (5.7)
+  tick    87  fight in 雁門關, winner A
+  tick    94  C failed a reveal, back to 建章
+  tick    94  E failed a reveal, back to 上林
+  tick    94  fight in 潼關, winner F
+  tick    99  fight in 龍門關, winner D
+  tick   114  fight in 劍門關, winner B
+replay: 6 players, seed 85c1adc92b1f2943, 756 records, tick 160/160, fingerprint e927cb7b2e484ecf
+  C offline from tick 63
+  E offline from tick 63
+  A score 118.00 units 9
+  B score 104.00 units 8
+  C score 80.00 units 12 (offline)
+  D score 112.00 units 8
+  E score 80.00 units 12 (offline)
+  F score 114.00 units 9

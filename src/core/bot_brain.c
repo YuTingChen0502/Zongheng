@@ -6,6 +6,8 @@
 
 bool bot_allied(const World *w, int a, int b)
 {
+    if (engine_allied(w, a, b))
+        return true; /* R4.1: allies everywhere */
     for (int i = 0; i < MAX_P; i++) {
         const Alliance *al = &w->alliance[i];
         if (!al->used)
@@ -178,19 +180,25 @@ void bot_decide(const BotView *v, const BotIO *io)
     int me = v->me, n = v->n;
     if (w->eliminated[me])
         return;
-    if (w->tick == 0) { /* open doors: allow everyone (R4.1) */
-        for (int k = 0; k < n; k++)
-            if (k != me)
-                simple(io, CMD_ALLOW, 1, k);
-        return;
-    }
     /* About once every 2 seconds, at a random tick. A fixed stagger ((tick + me) % 8) let the bot
      * that always moved last in each round react to everyone else's departures, and with instant
      * captures that compounded: player B won 57% of 6-player zh-sim matches (docs/balance.md). */
-    /* R4.8: answer requests to join us at once; one who just defected stays out */
+    /* R4.8: answer requests at once, but keep the camp to at most half the table, and never take in
+     * someone who just defected or the score leader */
+    int64_t top = 0;
     for (int k = 0; k < n; k++)
-        if (k != me && engine_asking(w, k, me) && w->tick >= w->exposed_until[k])
+        if (!w->eliminated[k] && w->score[k] > top)
+            top = w->score[k];
+    for (int k = 0; k < n; k++) {
+        if (k == me || !engine_asking(w, k, me) || w->tick < w->exposed_until[k] || (top > 0 && w->score[k] == top))
+            continue;
+        uint32_t camp = w->allow[me] | w->allow[k] | (1u << me) | (1u << k);
+        int size = 0;
+        for (int j = 0; j < n; j++)
+            size += (camp >> j) & 1;
+        if (size * 2 <= n || size == 2)
             simple(io, CMD_ALLOW, 1, k);
+    }
     if (rng_below(v->rng, 2 * TICKS_PER_SEC) != 0)
         return;
 
@@ -238,9 +246,7 @@ void bot_decide(const BotView *v, const BotIO *io)
     }
 
     bool endgame = w->tick >= v->p->match_ticks - v->p->endgame_ticks;
-    bool in_alliance = false;
-    for (int r = 0; r < m->n; r++)
-        in_alliance |= w->region[r].units[me] && engine_alliance_at(w, r, me) >= 0;
+    bool in_alliance = w->allow[me] != 0; /* R4.7: any pact can be broken */
     if (in_alliance && endgame && rng_below(v->rng, 4) == 0) {
         simple(io, CMD_DEFECT, 0, 0); /* 倒戈 */
         return;
@@ -277,26 +283,17 @@ void bot_decide(const BotView *v, const BotIO *io)
         }
         if (units - keep <= 0)
             continue;
-        if (a < 0 && units - keep > 0) { /* a stronger neighbour that lets us in: walk over and join it (R4.2) */
-            int join_at = -1, join_side = NO_PLAYER, ask_at = -1, ask_side = NO_PLAYER;
-            for (int i = 0; i < m->nadj[r] && join_at < 0; i++) {
+        if (a < 0 && units - keep > 0) { /* R4.8: a stronger neighbour: ask it to become allies */
+            int ask_at = -1, ask_side = NO_PLAYER;
+            for (int i = 0; i < m->nadj[r] && ask_at < 0; i++) {
                 int nb = m->adj[r][i], their, side = bot_strongest_other(w, n, nb, me, &their);
-                if (side >= 0 && their > mine && ((w->allow[side] >> me) & 1)) {
-                    join_at = nb;
-                    join_side = side;
-                } else if (side >= 0 && their > mine && ask_at < 0) {
+                if (side >= 0 && their > mine) {
                     ask_at = nb;
                     ask_side = side;
                 }
             }
-            /* R4.8: a stronger neighbour that has not let us in yet: ask first, walk over once allowed */
-            if (join_at < 0 && ask_at >= 0 && w->ask_until[me] <= w->tick && rng_below(v->rng, 4) == 0)
+            if (ask_at >= 0 && w->ask_until[me] <= w->tick && rng_below(v->rng, 4) == 0)
                 simple(io, CMD_JOIN, ask_side, ask_at);
-            if (join_at >= 0 && rng_below(v->rng, 2) == 0) {
-                simple(io, CMD_JOIN, join_side, join_at);
-                io->move(io->ctx, r, units - keep, join_at);
-                continue;
-            }
         }
         int step = next_step(v, &view, r, mine - keep);
         if (step < 0)

@@ -259,7 +259,7 @@ static void log_events(Playback *pb, const Events *ev, int32_t tick)
         case EV_ENDGAME: pb_say(pb, TONE_BAD, "[%d] 收網開始，得分加倍", tick); break;
         case EV_REVEAL_FAIL: pb_say(pb, TONE_ALERT, "[%d] %c 揭曉失敗，退回 %s", tick, a, rn); break;
         case EV_JOIN:
-            pb_say(pb, TONE_PLAIN, "[%d] %c %s %c 的盟軍（%s）", tick, a, e->value ? "投入" : "被拒於", b, rn);
+            pb_say(pb, TONE_PLAIN, e->value ? "[%d] %c 與 %c 結盟" : "[%d] %c 被 %c 拒絕結盟", tick, a, b);
             break;
         case EV_DEFECT: pb_say(pb, TONE_BAD, "[%d] %c 倒戈（%s）", tick, a, rn); break;
         case EV_LINE_OPEN: pb_say(pb, TONE_LINE, "[%d] %c 遣密使與 %c 往來", tick, a, b); break;

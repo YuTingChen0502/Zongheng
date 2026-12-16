@@ -110,14 +110,7 @@ int engine_hq_protected(const World *w, const Map *m, const Params *p, int r)
 static bool hq_lets_in(const World *w, const Map *m, const Params *p, int k, int dest)
 {
     int owner = engine_hq_protected(w, m, p, dest);
-    if (owner == NO_PLAYER || owner == k)
-        return true;
-    if (w->region[dest].units[k] && engine_side_of(w, dest, k) == engine_side_of(w, dest, owner))
-        return true; /* already in the owner's alliance there: reinforcements */
-    if (w->intent[k].region != dest || w->intent[k].leader < 0 || engine_alliance_at(w, dest, k) >= 0)
-        return false;
-    int side = engine_side_of(w, dest, w->intent[k].leader);
-    return side >= 0 && side != k && w->region[dest].units[side] && ((w->allow[side] >> k) & 1);
+    return owner == NO_PLAYER || owner == k || engine_allied(w, owner, k); /* R4.1: allies are let in */
 }
 
 /* Drop every command that cannot apply, judged on the world at the start of the tick.
@@ -300,23 +293,81 @@ static int new_alliance(World *w, int r, int leader)
     return -1;
 }
 
-/* R4.2 / R4.3: k (not yet allied in r) joins the side led by `side` in r, if that leader allows it. */
-static bool try_join(World *w, int r, int k, int side, Events *out)
+bool engine_allied(const World *w, int a, int b)
 {
-    if (engine_alliance_at(w, r, k) >= 0 || !in_side(w, r, side, side) || side == k)
-        return false;
-    bool ok = (w->allow[side] >> k) & 1;
-    emit(out, EV_JOIN, r, k, side, ok);
-    if (!ok)
-        return false;
-    int a = engine_alliance_at(w, r, side);
-    if (a < 0)
-        a = new_alliance(w, r, side);
-    if (a < 0)
-        return false;
-    Alliance *al = &w->alliance[a];
+    return a != b && a >= 0 && b >= 0 && a < MAX_P && b < MAX_P && ((w->allow[a] >> b) & 1);
+}
+
+/* R4.1: a and b become allies, and with them everyone either was allied with (one camp). */
+static void ally(World *w, int a, int b, int r, Events *out)
+{
+    uint32_t camp = w->allow[a] | w->allow[b] | (1u << a) | (1u << b);
+    for (int k = 0; k < MAX_P; k++)
+        if ((camp >> k) & 1)
+            w->allow[k] = camp & ~(1u << k);
+    emit(out, EV_JOIN, r, a, b, 1);
+}
+
+static void add_member(Alliance *al, int k)
+{
+    for (int j = 0; j < al->nmembers; j++)
+        if (al->members[j] == k)
+            return;
     al->members[al->nmembers++] = (uint8_t)k;
-    return true;
+}
+
+/* R4.2: allies' units in one castle are one side. The castle's owner leads it when there,
+ * otherwise an existing leader, otherwise whoever has the most units (lowest id on ties). */
+static void merge_allies(World *w, int r)
+{
+    const Region *g = &w->region[r];
+    uint32_t done = 0;
+    for (int k = 0; k < MAX_P; k++) {
+        if (!g->units[k] || ((done >> k) & 1))
+            continue;
+        uint32_t group = 1u << k;
+        for (int j = k + 1; j < MAX_P; j++)
+            if (g->units[j] && engine_allied(w, k, j))
+                group |= 1u << j;
+        done |= group;
+        if (!(group & (group - 1)))
+            continue; /* alone here */
+        int a = -1;
+        for (int j = 0; j < MAX_P && a < 0; j++)
+            if (((group >> j) & 1) && engine_alliance_at(w, r, j) >= 0 && w->alliance[engine_alliance_at(w, r, j)].leader == j)
+                a = engine_alliance_at(w, r, j);
+        int owner = g->owner;
+        bool owner_in = owner >= 0 && ((group >> owner) & 1);
+        if (a < 0) {
+            int lead = owner_in ? owner : -1;
+            for (int j = 0; j < MAX_P && !owner_in; j++)
+                if (((group >> j) & 1) && (lead < 0 || g->units[j] > g->units[lead]))
+                    lead = j;
+            a = new_alliance(w, r, lead);
+            if (a < 0)
+                continue;
+        }
+        Alliance *al = &w->alliance[a];
+        for (int j = 0; j < MAX_P; j++) { /* fold any other alliance of the group here into this one */
+            if (!((group >> j) & 1) || j == al->leader)
+                continue;
+            int b = engine_alliance_at(w, r, j);
+            if (b >= 0 && b != a) {
+                memset(&w->alliance[b], 0, sizeof w->alliance[b]);
+                w->alliance[b].march = -1;
+            }
+            add_member(al, j);
+        }
+        if (owner_in && al->leader != owner) { /* the owner of the castle leads in it */
+            for (int j = 0; j < al->nmembers; j++)
+                if (al->members[j] == owner) {
+                    remove_member(al, j);
+                    break;
+                }
+            add_member(al, al->leader);
+            al->leader = (uint8_t)owner;
+        }
+    }
 }
 
 bool engine_asking(const World *w, int k, int to)
@@ -350,8 +401,9 @@ typedef struct {
  * members defect on arrival (marked here, handled in step 2). */
 static void defect(World *w, const Params *p, int k, Scratch *sc, Events *out)
 {
-    for (int j = 0; j < MAX_P; j++) /* R4.8: a permission holds until the one it was given to defects */
+    for (int j = 0; j < MAX_P; j++) /* R4.7: defecting breaks every pact, all over the map */
         w->allow[j] &= ~(1u << k);
+    w->allow[k] = 0;
     for (int a = 0; a < MAX_P; a++) {
         Alliance *al = &w->alliance[a];
         if (!al->used)
@@ -429,7 +481,7 @@ static int free_march(const World *w)
     return -1;
 }
 
-/* R3.2 departure; a leader takes the alliance's members along (R4.4). */
+/* R3.2 departure. */
 static void depart(World *w, const Params *p, int k, const Cmd *c, Events *out)
 {
     int from = c->u.depart.from;
@@ -440,8 +492,6 @@ static void depart(World *w, const Params *p, int k, const Cmd *c, Events *out)
         emit(out, EV_INVALID_CMD, from, k, NO_PLAYER, c->op);
         return;
     }
-    int a = engine_alliance_at(w, from, k);
-    bool leading = a >= 0 && w->alliance[a].leader == k;
 
     March *mv = &w->march[slot];
     memset(mv, 0, sizeof *mv);
@@ -457,29 +507,7 @@ static void depart(World *w, const Params *p, int k, const Cmd *c, Events *out)
     g->units[k] = (uint16_t)(g->units[k] - c->u.depart.count);
     emit(out, EV_DEPART, from, k, NO_PLAYER, mv->count);
 
-    if (!leading)
-        return; /* a member moving on its own leaves the alliance with the moved units (R4.4) */
-    Alliance *al = &w->alliance[a];
-    for (int j = 0; j < al->nmembers; j++) {
-        int mk = al->members[j];
-        int f = free_march(w);
-        if (f < 0 || !g->units[mk])
-            continue;
-        March *fv = &w->march[f];
-        memset(fv, 0, sizeof *fv);
-        fv->used = true;
-        fv->player = (uint8_t)mk;
-        fv->from = (uint8_t)from;
-        fv->count = g->units[mk];
-        fv->arrive_tick = mv->arrive_tick;
-        fv->dest = -1;
-        fv->follow = (int16_t)slot;
-        g->units[mk] = 0;
-        emit(out, EV_DEPART, from, mk, NO_PLAYER, fv->count);
-    }
-    /* the alliance travels; the leader's remaining units stay behind on their own */
-    al->region = MARCHING;
-    al->march = (int16_t)slot;
+    /* R4.4: everyone moves only their own units; allies stay friends wherever they meet */
 }
 
 /* R7.2 step 1: allow list -> defect -> same-region join -> secret line -> card -> depart.
@@ -499,48 +527,36 @@ static void step_commands(World *w, const Map *m, const Params *p, Scratch *sc, 
                 if (c->op != order[o])
                     continue;
                 switch (c->op) {
-                case CMD_ALLOW: /* R4.1; already-joined members are not affected */
-                    if (c->u.allow.add) {
-                        int a = c->u.allow.player;
-                        bool asked = engine_asking(w, a, k);
-                        w->allow[k] |= 1u << a;
-                        if (asked) { /* R4.8: granting a request; one already standing in the castle joins now */
-                            w->ask_until[a] = 0;
-                            int r = w->intent[a].region;
-                            if (w->region[r].units[a] > 0 && try_join(w, r, a, engine_side_of(w, r, k), out))
-                                w->intent[a].leader = NO_PLAYER;
-                        }
-                    } else {
-                        w->allow[k] &= ~(1u << c->u.allow.player);
+                case CMD_ALLOW: { /* R4.8: granting a request makes allies; nothing else changes a pact */
+                    int a = c->u.allow.player;
+                    if (c->u.allow.add && engine_asking(w, a, k)) {
+                        int r = w->intent[a].region;
+                        w->ask_until[a] = 0;
+                        w->intent[a].leader = NO_PLAYER;
+                        ally(w, a, k, r, out);
                     }
                     break;
+                }
                 case CMD_DEFECT:
                     defect(w, p, k, sc, out);
                     break;
-                case CMD_JOIN: { /* R4.2: same region joins now; otherwise on arrival there */
+                case CMD_JOIN: { /* R4.8: ask a player to become allies; the region only places the news */
                     int r = c->u.join.region;
-                    int to = engine_side_of(w, r, c->u.join.leader);
-                    if (to < 0)
-                        to = c->u.join.leader;
+                    int to = c->u.join.leader;
+                    if (to == k || engine_allied(w, k, to))
+                        break; /* already friends everywhere */
                     if (w->ask_until[k])
                         ask_end(w, k, out); /* one request at a time: a new one replaces the old */
-                    if (to != k && !((w->allow[to] >> k) & 1) && engine_asking(w, to, k)) {
-                        w->allow[to] |= 1u << k; /* R4.8: both asked each other, so both are allowed */
-                        w->allow[k] |= 1u << to;
+                    if (engine_asking(w, to, k)) { /* both asked each other */
                         w->ask_until[to] = 0;
                         w->intent[to].leader = NO_PLAYER;
+                        ally(w, k, to, r, out);
+                        break;
                     }
-                    bool open = to != k && (w->allow[to] >> k) & 1;
-                    if (w->region[r].units[k] > 0 && open) {
-                        try_join(w, r, k, to, out);
-                    } else {
-                        w->intent[k].leader = (int8_t)to;
-                        w->intent[k].region = (uint8_t)r;
-                        if (!open && to != k) { /* R4.8: ask the leader; they answer by allowing us */
-                            w->ask_until[k] = w->tick + p->ask_ticks;
-                            emit(out, EV_ASK, r, k, to, 1);
-                        }
-                    }
+                    w->intent[k].leader = (int8_t)to;
+                    w->intent[k].region = (uint8_t)r;
+                    w->ask_until[k] = w->tick + p->ask_ticks;
+                    emit(out, EV_ASK, r, k, to, 1);
                     break;
                 }
                 case CMD_LINE:
@@ -592,29 +608,18 @@ static void land(World *w, const Params *p, Scratch *sc, int k, int count, int d
     Region *g = &w->region[dest];
     bool own = g->units[k] > 0;
     bool empty = region_empty(g);
-    bool joined = false;
 
-    /* pending join intent: if refused, falls through to attack arrival */
-    if (!own && !defected && w->intent[k].region == dest && w->intent[k].leader >= 0 && !empty) {
-        int side = engine_side_of(w, dest, w->intent[k].leader);
-        g->units[k] = (uint16_t)(g->units[k] + count);
-        joined = try_join(w, dest, k, side, out);
-        if (!joined)
-            g->units[k] = (uint16_t)(g->units[k] - count);
-    }
-    if (w->intent[k].region == dest) {
-        w->intent[k].leader = NO_PLAYER;
-        w->ask_until[k] = 0; /* R4.8: arrived; refused means it comes to a fight */
-    }
-    if (!joined)
-        g->units[k] = (uint16_t)(g->units[k] + count);
-
+    g->units[k] = (uint16_t)(g->units[k] + count);
+    if (!defected)
+        merge_allies(w, dest); /* R4.2: allies here take us in */
+    int only;
+    int sides = sides_in(w, dest, p->players, &only);
     if (defected) {
         w->exposed_until[k] = w->tick + p->defect_expose_ticks;
         emit(out, EV_DEFECT, dest, k, NO_PLAYER, 0);
         sc->defector_mask[dest] |= 1u << k;
         sc->peace[dest][k] = (uint16_t)(sc->peace[dest][k] + count); /* sits out wave 1, fights wave 2 */
-    } else if ((!own && !empty && !joined) || g->neutral_units > 0) {
+    } else if ((!own && !empty && sides >= 2) || g->neutral_units > 0) {
         sc->fight[dest] = true;                                      /* 4. 進攻抵達 */
     }
     emit(out, EV_ARRIVE, dest, k, NO_PLAYER, count);
@@ -878,11 +883,17 @@ static void step_fights(World *w, const Map *m, const Params *p, Scratch *sc, Ev
     static const uint16_t zero_peace[MAX_P] = {0};
     for (int r = 0; r < m->n; r++) {
         Region *g = &w->region[r];
+        merge_allies(w, r);
         for (int k = 0; k < p->players; k++) { /* R4.8: the two armies meet in battle here, so the request is off */
             int to = w->intent[k].leader;
-            if (w->ask_until[k] && to >= 0 && g->units[k] && g->units[to] &&
-                engine_side_of(w, r, k) != engine_side_of(w, r, to))
-                ask_end(w, k, out);
+            if (!w->ask_until[k] || to < 0 || !g->units[k])
+                continue;
+            for (int j = 0; j < p->players; j++) /* them or anyone in their camp */
+                if (g->units[j] && (j == to || engine_allied(w, j, to)) &&
+                    engine_side_of(w, r, k) != engine_side_of(w, r, j)) {
+                    ask_end(w, k, out);
+                    break;
+                }
         }
         int count[MAX_P];
         int fighting = side_counts(w, r, p->players, sc->peace[r], count) + (g->neutral_units > 0 ? 1 : 0);
@@ -904,7 +915,7 @@ static void step_economy(World *w, const Map *m, const Params *p, Events *out)
         int side;
         if (g->neutral_units > 0 || sides_in(w, r, p->players, &side) != 1)
             continue;
-        bool owner_inside = g->owner != NO_PLAYER && in_side(w, r, side, g->owner);
+        bool owner_inside = g->owner != NO_PLAYER && (in_side(w, r, side, g->owner) || engine_allied(w, side, g->owner));
         if (owner_inside)
             continue;
         g->owner = (int8_t)side;
@@ -1144,9 +1155,13 @@ void make_view(const World *w, const Map *m, int player, View *out)
         for (int r = 0; r < m->n; r++)
             out->visible[r] = true;
     } else {
-        /* R6.1: regions with your units or owned by you, plus their neighbours. */
+        /* R6.1: regions with your or your allies' units or castles, plus their neighbours (allies share sight). */
+        uint32_t camp = (player >= 0 && player < MAX_P ? w->allow[player] : 0) | (1u << player);
         for (int r = 0; r < m->n; r++) {
-            if (w->region[r].units[player] == 0 && w->region[r].owner != player)
+            bool seen = false;
+            for (int k = 0; k < m->players && !seen; k++)
+                seen = ((camp >> k) & 1) && (w->region[r].units[k] > 0 || w->region[r].owner == k);
+            if (!seen)
                 continue;
             out->visible[r] = true;
             for (int i = 0; i < m->nadj[r]; i++)

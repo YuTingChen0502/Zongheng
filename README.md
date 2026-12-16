@@ -151,8 +151,8 @@ plus the mouse:
 |---|---|
 | drag from your castle to a neighbour | send units (50% or 100% of them: the 派 button or `/` switches) |
 | left-click your castle, then a neighbour | send it; the `−`/`+`/全部 chooser under the castle or the wheel sets how many |
-| right-click a castle | its actions: send, 聯手, 監視 |
-| side panel buttons | 聯手 / 倒戈 / 允許 / 密線 / 傳話 / 派 50%·100% / 監視 / 監聽; player pickers for 允許, 密線, 監聽 |
+| right-click a castle | its actions: send, 結盟, 斥候 |
+| side panel buttons | 結盟（seal badge = pending requests）/ 倒戈 / 遣使·密函 / 出兵 半數·全軍 / 斥候 / 細作; the 結盟 picker lists every player (allies, requests in seal red, one click asks or grants) |
 | hand cards | click 監視 to watch the cursor region, 監聽 to choose two players |
 | hover | region details, march destination and arrival time, full log lines |
 

@@ -348,7 +348,7 @@ void ui_toggle_allow(int player)
     Cmd c;
     memset(&c, 0, sizeof c);
     c.op = CMD_ALLOW;
-    c.u.allow.add = (L.w.allow[0] >> player) & 1 ? 0 : 1;
+    c.u.allow.add = 1;
     c.u.allow.player = (uint8_t)player;
     queue(&c);
 }
