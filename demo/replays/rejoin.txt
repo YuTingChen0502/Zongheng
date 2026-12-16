@@ -1,43 +1,22 @@
 highlights:
-  tick    32  fight in N4, winner D
-  tick    36  fight in N1, winner B
-  tick    41  fight in N1, winner A
-  tick    43  B offline from here (5.7)
-  tick    56  B back in the match (rejoin)
-  tick    57  fight in N2, winner C
-  tick    73  fight in N4, winner A
-  tick    83  D joins A in A
-  tick    83  fight in N4, winner A
-  tick    86  fight in N1, winner B
-  tick    89  fight in N1, winner C
-  tick    96  B joins C in N2
-  tick   106  B defects in N2
-  tick   106  fight in N2, winner C
-  tick   122  B joins C in N2
-  tick   127  fight in N1, winner A
-  tick   136  fight in N3, winner -
-  tick   139  fight in N3, winner C
-  tick   154  D joins C in N3
-  tick   155  fight in N1, winner -
-  tick   162  fight in N5, winner A
-  tick   187  C defects in N5
-  tick   187  fight in N5, winner D
-  tick   191  fight in N1, winner C
-  tick   193  fight in N2, winner A
-  tick   193  fight in N4, winner A
-  tick   198  A defects in N2
-  tick   198  fight in N2, winner -
-  tick   200  B turned back from C's protected HQ
-  tick   200  fight in N4, winner -
-  tick   201  fight in N2, winner D
-  tick   204  fight in N2, winner -
-  tick   205  fight in N1, winner A
-  tick   220  fight in N3, winner -
-  tick   220  fight in N5, winner C
-replay: 4 players, seed a7d9a517cbc66538, 941 records, tick 240/240, fingerprint 905a3297804d49ee
-  B offline from tick 43
-  B back from tick 56
-  A score 409.97 units 7
-  B score 206.00 units 8 (rejoined)
-  C score 322.00 units 7
-  D score 246.53 units 8
+  tick    43  A offline from here (5.7)
+  tick    45  fight in P4, winner -
+  tick    46  fight in P2, winner -
+  tick    56  A back in the match (rejoin)
+  tick    56  A failed a reveal, back to A
+  tick    56  fight in P3, winner -
+  tick    97  fight in P1, winner A
+  tick   114  fight in P4, winner D
+  tick   116  fight in P3, winner C
+  tick   135  fight in P2, winner B
+  tick   232  fight in N1, winner A
+  tick   233  fight in N1, winner B
+  tick   234  fight in N2, winner C
+  tick   237  fight in N3, winner D
+replay: 4 players, seed 164df7c37d973fd0, 941 records, tick 240/240, fingerprint afa63439333bc18f
+  A offline from tick 43
+  A back from tick 56
+  A score 192.00 units 11 (rejoined)
+  B score 190.00 units 14
+  C score 186.00 units 12
+  D score 186.00 units 12

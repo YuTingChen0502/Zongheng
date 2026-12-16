@@ -1,5 +1,5 @@
 # 縱橫 parameters: times in seconds, scores in points
-march_ticks         = 7        # 行軍時間
+march_ticks         = 9        # 行軍時間
 spawn_interval      = 6        # 城池產兵間隔
 city_cap            = 20       # 單城駐軍上限
 start_units         = 6        # 開局兵數

@@ -1,42 +1,22 @@
 highlights:
-  tick    34  fight in N2, winner C
-  tick    35  fight in N1, winner B
-  tick    36  fight in N4, winner D
-  tick    36  fight in N6, winner F
-  tick    37  fight in N5, winner E
-  tick    38  fight in N1, winner A
+  tick    39  fight in P3, winner -
+  tick    40  fight in P2, winner -
+  tick    40  fight in P6, winner -
+  tick    52  fight in P4, winner -
+  tick    57  fight in P1, winner -
+  tick    62  fight in P5, winner -
   tick    63  A offline from here (5.7)
-  tick    63  F offline from here (5.7)
-  tick    73  E joins F in F
-  tick    77  fight in N5, winner -
-  tick    78  A failed a reveal, back to N1
-  tick    78  B joins A in N1
-  tick    80  C joins B in B
-  tick    88  D turned back from E's protected HQ
-  tick    89  fight in N2, winner C
-  tick    90  C defects in B
-  tick    90  fight in B, winner B
-  tick   100  fight in N4, winner D
-  tick   101  B defects in N1
-  tick   101  fight in N1, winner A
-  tick   108  C joins A in N1
-  tick   113  E defects in F
-  tick   113  E joins D in N4
-  tick   113  fight in F, winner F
-  tick   117  C defects in N1
-  tick   117  fight in N1, winner A
-  tick   120  E defects in N4
-  tick   120  fight in N4, winner -
-  tick   133  fight in N1, winner -
-  tick   139  C turned back from B's protected HQ
-  tick   149  D joins F in F
-  tick   152  E joins D in N4
-replay: 6 players, seed de89b5e7eb5a64ba, 756 records, tick 160/160, fingerprint a047ccaba5c44a74
+  tick    63  D offline from here (5.7)
+  tick   110  fight in P3, winner C
+  tick   113  fight in P2, winner B
+  tick   114  fight in P6, winner F
+  tick   159  fight in G3, winner -
+replay: 6 players, seed 38893655296b2ca7, 756 records, tick 160/160, fingerprint 53cbf6e93d869dfb
   A offline from tick 63
-  F offline from tick 63
-  A score 142.00 units 7 (offline)
-  B score 84.00 units 4
-  C score 172.00 units 6
-  D score 188.00 units 13
-  E score 118.00 units 6
-  F score 142.00 units 11 (offline)
+  D offline from tick 63
+  A score 80.00 units 7 (offline)
+  B score 104.00 units 7
+  C score 106.00 units 7
+  D score 80.00 units 7 (offline)
+  E score 104.00 units 4
+  F score 104.00 units 7

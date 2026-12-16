@@ -25,7 +25,7 @@ void params_standard(Params *p, int players)
     p->territory_centi = 1 * CENTI;
     p->spawn_interval = SEC(6);
     p->city_cap = 20;
-    p->march_ticks = SEC(7);
+    p->march_ticks = SEC(9);
     p->merit_coeff = 30;
     p->defect_expose_ticks = SEC(20);
     p->hq_protect_ticks = SEC(60);
@@ -55,7 +55,7 @@ void params_short(Params *p, int players)
     p->territory_centi = 1 * CENTI;
     p->spawn_interval = SEC(6);
     p->city_cap = 20;
-    p->march_ticks = SEC(7);
+    p->march_ticks = SEC(9);
     p->merit_coeff = 30;
     p->defect_expose_ticks = SEC(15);
     p->hq_protect_ticks = SEC(60);
