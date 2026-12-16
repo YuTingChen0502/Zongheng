@@ -168,7 +168,7 @@ static void log_events(const Events *ev, const View *before, const View *after)
                 break;
             tone = e->a == G.me || e->b == G.me ? TONE_GOOD : TONE_PLAIN;
             if (e->value)
-                snprintf(line, sizeof line, "%s 投入 %s 的盟軍（%s）", who, pn(e->b), rn);
+                snprintf(line, sizeof line, "%s 與 %s 結盟", who, pn(e->b));
             else
                 snprintf(line, sizeof line, "%s 不許 %s 結盟（%s）", pn(e->b), who, rn);
             break;

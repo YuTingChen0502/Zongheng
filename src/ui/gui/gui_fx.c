@@ -328,9 +328,9 @@ static void event(const Event *e)
             floater(r, e->value ? "結盟" : "被拒", e->value ? C_GREEN : C_RED, 0.17f);
         if (mine || e->b == me) {
             if (mine)
-                snprintf(b, sizeof b, e->value ? "你投入了 %s 的盟軍（%s）" : "%s 不許你結盟（%s）", pname(e->b), rn);
+                snprintf(b, sizeof b, e->value ? "與 %s 結盟，全圖都是友軍" : "%s 不許你結盟", pname(e->b));
             else
-                snprintf(b, sizeof b, e->value ? "%s 投入了你的盟軍（%s）" : "拒絕了 %s 結盟（%s）", pname(e->a), rn);
+                snprintf(b, sizeof b, e->value ? "與 %s 結盟，全圖都是友軍" : "拒絕了 %s 結盟", pname(e->a));
             fx_toast(b, e->value ? C_GREEN : C_GOLD);
             sfx_play(e->value ? SFX_LINE : SFX_ERROR);
         }

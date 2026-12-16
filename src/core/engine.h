@@ -134,6 +134,8 @@ bool engine_match_over(const World *w, const Params *p);
 int engine_hq_protected(const World *w, const Map *m, const Params *p, int r);
 /* R4.8: is k's request to leader `to` open right now (not yet allowed)? */
 bool engine_asking(const World *w, int k, int to);
+/* R4.1: are a and b allies (everywhere on the map)? allow[] holds the camps, symmetric. */
+bool engine_allied(const World *w, int a, int b);
 uint64_t world_fingerprint(const World *w); /* public state only (5.8) */
 
 /* Long-distance orders (遠征, played by the client as one adjacent march after another; the rules

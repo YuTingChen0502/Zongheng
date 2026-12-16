@@ -6,7 +6,7 @@
  * command, by default tools/llm_call.sh, which talks to the Claude API with curl and jq:
  *
  *   move c3 d3 2      send 2 units from c3 to d3, a neighbour or through own castles leg by leg (0 = all)
- *   allow B / revoke B, call B / hangup, say TEXT (on our secret line), join d4, defect
+ *   allow B (ask B to ally, or grant B's request), call B / hangup, say TEXT (on our secret line), join d4, defect
  *   note TEXT         its reasoning in a sentence, for the log
  *   error TEXT        the call failed: we fall back to the built-in bot until a call works
  *
@@ -27,11 +27,11 @@ static const char *system_prompt =
     "- 地圖由城池與道路組成（每座城有兩個字的名字，例如 雁門、天京）。人馬每次走到相鄰城池，行軍要幾秒；也可以指定更遠的城，會經過自己的城池一段一段走過去（每段各花一次行軍時間），目的地對別人保密。\n"
     "- 佔領城池每秒得分且自動產兵；中立城有守軍，打贏守軍即刻佔領並獲得 1 張情報卡。\n"
     "- 同一城不同方會直接交火，人多的一方勝並得戰功；倒戈直接交火且不拿戰功、全場曝光。\n"
-    "- 聯手：對方用 allow 允許你，你 join 那一格就和他同一方（人數合計）。對方還沒允許時 join 就是向他求盟，30 秒內他 allow 你才算數；沒允許前兩軍相遇照樣交火。別人向你求盟時，allow 他就是准。defect 倒戈：離開所有聯手，別人給你的允許全部作廢。\n"
+    "- 結盟：allow B 向 B 求盟（B 正在向你求盟時就是准他）；30 秒內對方也 allow 你才結成，沒結成前兩軍相遇照樣交火。結盟後全圖都是友軍：視野共用、可以進彼此的城池（不會互搶），同城時合成一方；盟友的盟友也是盟友。join d4 向 d4 最強的一方求盟。defect 倒戈：退出整個同盟，與盟友同城處立刻交火，不拿戰功、全場曝光。得分與勝負仍各算各的。\n"
     "- 密線：一次只能和一人通話（call 打給他、hangup 掛斷），say 送一句話。別人看得到誰在跟誰講，看不到內容，除非被監聽。\n"
     "- 開局 60 秒內別人的主城有保護，派兵過去會被擋回。最後階段（收網）得分加倍。失去所有城池又沒有人馬就淘汰；只剩一人時提前結束。\n"
     "- 迷霧：你只看得到自己人馬附近；城池歸屬和積分全場公開。\n"
-    "策略提示：搶城池、別讓人馬閒著、跟落後的人聯手對付領先者、用密線談判（可以騙人）。\n"
+    "策略提示：搶城池、別讓人馬閒著、跟落後的人結盟對付領先者、用密線談判（可以騙人）。\n"
     "回覆：依照 JSON 格式給出這一輪要做的動作；moves 的 from 必須是你有人馬的格子、to 必須和 from 相鄰，或能經自己的城池一路走到；"
     "count 0 代表全部。沒事做就給空陣列。say 不超過 40 字，用中文。note 用一句話說你的盤算。\n";
 
@@ -126,31 +126,18 @@ static size_t describe(char *out, size_t cap)
             nm++;
         }
     P(nm ? "\n" : "無\n");
-    P("聯手：");
-    int na = 0;
-    for (int i = 0; i < MAX_P; i++) {
-        const Alliance *a = &w->alliance[i];
-        if (!a->used || (a->region != MARCHING && !v.visible[a->region]))
-            continue;
-        P("%c 帶頭", 'A' + a->leader);
-        for (int j = 0; j < a->nmembers; j++)
-            P("+%c", 'A' + a->members[j]);
-        P("  ");
-        na++;
-    }
-    P(na ? "\n" : "無\n");
-    P("你允許加入的人：");
+    P("你的盟友：");
     int nal = 0;
     for (int k = 0; k < G.n; k++)
-        if (w->allow[G.me] >> k & 1) {
+        if (engine_allied(w, G.me, k)) {
             P("%c ", 'A' + k);
             nal++;
         }
     P(nal ? "\n" : "無\n");
-    P("允許你加入的人：");
+    P("正在向你求盟的人：");
     nal = 0;
     for (int k = 0; k < G.n; k++)
-        if (k != G.me && (w->allow[k] >> G.me & 1)) {
+        if (engine_asking(w, k, G.me)) {
             P("%c ", 'A' + k);
             nal++;
         }
@@ -199,13 +186,18 @@ static int act(char *line)
         int k = player_of(arg);
         if (k < 0)
             return 0;
+        if (line[0] == 'r')
+            return 0; /* R4.7: a pact ends only by defecting */
         pthread_mutex_lock(&G.mx);
-        bool on = G.world.allow[G.me] >> k & 1;
+        bool on = engine_allied(&G.world, G.me, k);
+        int at = 0; /* where the news shows: one of our castles, if any */
+        for (int r = 0; r < G.map.n; r++)
+            if (G.world.region[r].owner == G.me) {
+                at = r;
+                break;
+            }
         pthread_mutex_unlock(&G.mx);
-        if (on == (line[0] == 'a'))
-            return 0; /* already so */
-        ui_toggle_allow(k);
-        return 1;
+        return on ? 0 : ui_queue_join(at, k); /* asks k, or grants k's request */
     }
     if (strcmp(line, "call") == 0 || strcmp(line, "hangup") == 0) {
         pthread_mutex_lock(&G.mx);

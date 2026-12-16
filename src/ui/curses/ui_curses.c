@@ -288,41 +288,14 @@ static void draw_side(int src, int count)
         attroff(COLOR_PAIR(PAIR_LINE));
     }
 
-    /* alliances we are in: one per region (R4.3), the leader first */
-    int shown_al = 0;
-    for (int i = 0; i < MAX_P && shown_al < 2; i++) {
-        const Alliance *al = &w->alliance[i];
-        bool in = al->used && al->leader == snap.me;
-        for (int j = 0; al->used && j < al->nmembers; j++)
-            in = in || al->members[j] == snap.me;
-        if (!in)
-            continue;
-        char where[REGION_NAME_LEN], who[24];
-        if (al->region == MARCHING)
-            snprintf(where, sizeof where, "行軍");
-        else
-            region_name(al->region, where, sizeof where);
-        int n = 0;
-        who[n++] = pletter(al->leader); /* leader first, then members in join order */
-        for (int j = 0; j < al->nmembers && n < (int)sizeof who - 3; j++) {
-            who[n++] = '+';
-            who[n++] = pletter(al->members[j]);
-        }
-        who[n] = 0;
-        mvprintw(y++, SIDE_X, "結盟 %s：%s", where, who);
-        shown_al++;
-    }
-    if (!shown_al)
-        mvprintw(y++, SIDE_X, "結盟：無");
-
-    char allow[24];
+    /* our camp (R4.1): allies on the whole map */
+    char allies[24];
     int n = 0;
     for (int k = 0; k < snap.n; k++)
-        if (k != snap.me && (w->allow[snap.me] >> k & 1) && n < (int)sizeof allow - 2) {
-            allow[n++] = pletter(k);
-        }
-    allow[n] = 0;
-    mvprintw(y++, SIDE_X, "已准：%s", n ? allow : "無");
+        if (engine_allied(w, snap.me, k) && n < (int)sizeof allies - 2)
+            allies[n++] = pletter(k);
+    allies[n] = 0;
+    mvprintw(y++, SIDE_X, "盟友：%s", n ? allies : "無");
     char asks[24];
     n = 0;
     for (int k = 0; k < snap.n; k++) /* R4.8: p + their letter grants it */
@@ -350,7 +323,7 @@ static void draw_side(int src, int count)
     y++;
     static const char *help[] = {
         "方向鍵/hjkl 游標",  "Enter 選人馬/出發", "1-9 人數  Esc 取消", "a 結盟",
-        "d 倒戈 p+字母 准盟", "c+字母 遣使/召回",  "m 寫密函  q 離開",    "w 斥候 e+兩字母細作",
+        "d 倒戈 p+字母 結盟", "c+字母 遣使/召回",  "m 寫密函  q 離開",    "w 斥候 e+兩字母細作",
     };
     static const char *replay_help[] = {
         "空白 暫停/播放",    "+ - 速度",          ", . 單步（暫停時）", "[ ] 倒退/快進 10 秒",
@@ -453,7 +426,7 @@ static void draw_prompt(int mode)
     int y = LINES - 2;
     char buf[LINE_TEXT_MAX + 64];
     if (mode == MODE_ALLOW)
-        snprintf(buf, sizeof buf, " 許誰結盟？按對方字母 A-%c（再按一次撤回），Esc 取消 ", pletter(snap.n - 1));
+        snprintf(buf, sizeof buf, " 與誰結盟？按對方字母 A-%c（求你的人按了就准），Esc 取消 ", pletter(snap.n - 1));
     else if (mode == MODE_CALL)
         snprintf(buf, sizeof buf, " 遣密使去見誰？按對方字母 A-%c（正在往來的會召回），Esc 取消 ", pletter(snap.n - 1));
     else if (mode == MODE_TAP1)
@@ -629,7 +602,7 @@ int ui_run(void)
             int k = ch >= 'a' && ch <= 'z' ? ch - 'a' : ch >= 'A' && ch <= 'Z' ? ch - 'A' : -1;
             if (k >= 0 && k < snap.n && k != snap.me) {
                 if (mode == MODE_ALLOW)
-                    ui_toggle_allow(k);
+                    ui_queue_join(cur, k); /* R4.8: asks them, or grants their request */
                 else
                     ui_call(k);
             }
@@ -659,9 +632,9 @@ int ui_run(void)
         case 27: case 'x': src = -1; count = 0; break; /* Esc */
         case 'a':
             if (!ui_queue_join(cur, -1))
-                say_flash("這格沒有可以加入的一方");
-            else if (snap.world.region[cur].units[snap.me] == 0)
-                say_flash("已表明要結盟，人馬到了這座城就會會合");
+                say_flash("這格沒有別人的人馬：按 p 再按字母選人結盟");
+            else
+                say_flash("已向這座城最強的一方求盟，他准了就全圖都是友軍");
             break;
         case 'd': ui_queue_defect(); break;
         case 'p': mode = MODE_ALLOW; break;

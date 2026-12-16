@@ -226,26 +226,17 @@ static float me_block(float x, float y, float w)
                  (g.s.tap[i].until - wd->tick + TICKS_PER_SEC - 1) / TICKS_PER_SEC);
         y = status_line(x, y, w, "細作", C_MAGENTA, b);
     }
-    /* alliances we are in (R4.3), leader first */
-    int shown = 0;
-    for (int i = 0; i < MAX_P && shown < 2; i++) {
-        const Alliance *al = &wd->alliance[i];
-        bool in = al->used && al->leader == me;
-        for (int j = 0; al->used && j < al->nmembers; j++)
-            in = in || al->members[j] == me;
-        if (!in)
-            continue;
-        char where[16], who[48];
-        if (al->region == MARCHING)
-            snprintf(where, sizeof where, "行軍中");
-        else
-            gui_region_name(al->region, where);
-        int n = snprintf(who, sizeof who, "%s", pname(al->leader));
-        for (int j = 0; j < al->nmembers && n < (int)sizeof who - 3; j++)
-            n += snprintf(who + n, sizeof who - (size_t)n, "+%s", pname(al->members[j]));
-        snprintf(b, sizeof b, "%s 在 %s（%s 為盟主）", who, where, pname(al->leader));
+    /* our camp (R4.1): allies hold on the whole map */
+    if (wd->allow[me]) {
+        int n = snprintf(b, sizeof b, "與 ");
+        bool first = true;
+        for (int k = 0; k < g.s.n && n < (int)sizeof b - 24; k++)
+            if (engine_allied(wd, me, k)) {
+                n += snprintf(b + n, sizeof b - (size_t)n, "%s%s", first ? "" : "、", pname(k));
+                first = false;
+            }
+        snprintf(b + n, sizeof b - (size_t)n, " 同盟，全圖友軍");
         y = status_line(x, y, w, "結盟", C_GREEN, b);
-        shown++;
     }
     if (!g.s.replay) {
         int peer = wd->line[me];
@@ -268,9 +259,9 @@ static float actions(float x, float y, float w)
         const char *label, *tip;
         Color tint;
     } b[4] = {
-        {"結盟", "與游標那座城裡的一方結盟：向他求盟，他准了才算盟友；有人向你求盟時這裡會蓋朱印，按開就能准（快捷鍵 A）",
+        {"結盟", "向一位求盟，他准了就全圖都是友軍：視野共用、可進彼此城池；盟友的盟友也是盟友。有人向你求盟時這裡會蓋朱印，按開就能准（快捷鍵 A）",
          C_GREEN},
-        {"倒戈", "脫離所有盟約並立刻開火：不拿戰功，叛跡全場可見，別人給你的准許也全部作廢（快捷鍵 D）", C_RED},
+        {"倒戈", "脫離整個同盟，與盟友同城之處立刻開火：不拿戰功，叛跡全場可見（快捷鍵 D）", C_RED},
         {in_line ? "密函" : "遣使",
          in_line ? "寫一封密函給對方，直接送到、不經過 server；也可以在這裡召回密使（快捷鍵 C）"
                  : "遣密使去見一位玩家，接通後就能互通密函（快捷鍵 C）",
