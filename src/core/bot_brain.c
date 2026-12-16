@@ -127,9 +127,14 @@ static int next_step(const BotView *v, const View *view, int from, int strength)
     while (head < tail) {
         int r = queue[head++];
         if (r != from && goal(v, view, r, strength)) {
-            while (prev[r] != from)
-                r = prev[r];
-            return r;
+            /* R3.2: march straight through our own castles to the first one on the path that is not ours */
+            int path[MAX_R], np = 0;
+            for (int x = r; x != from; x = prev[x])
+                path[np++] = x;
+            int i = np - 1;
+            while (i > 0 && v->w->region[path[i]].owner == v->me)
+                i--;
+            return path[i];
         }
         int na = v->m->nadj[r], order[MAX_ADJ];
         for (int i = 0; i < na; i++) /* random neighbour order: no favourite direction, so no seat is favoured */

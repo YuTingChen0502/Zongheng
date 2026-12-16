@@ -5,7 +5,7 @@
  * Claude what to do. The answer comes back as plain lines (one action each) from a helper
  * command, by default tools/llm_call.sh, which talks to the Claude API with curl and jq:
  *
- *   move c3 d3 2      send 2 units from c3 to the neighbour d3 (0 = all)
+ *   move c3 d3 2      send 2 units from c3 to d3: a neighbour, or next to own castles connected to c3 (0 = all)
  *   allow B / revoke B, call B / hangup, say TEXT (on our secret line), join d4, defect
  *   note TEXT         its reasoning in a sentence, for the log
  *   error TEXT        the call failed: we fall back to the built-in bot until a call works
@@ -24,7 +24,7 @@
 static const char *system_prompt =
     "你在玩「縱橫」：4–8 人即時外交策略遊戲（類似 Diplomacy），一局幾分鐘，時間到積分最高者贏。\n"
     "規則重點：\n"
-    "- 地圖由城池與道路組成（每座城有兩個字的名字，例如 雁門、天京）。人馬只能走到相鄰城池，行軍要幾秒，目的地對別人保密。\n"
+    "- 地圖由城池與道路組成（每座城有兩個字的名字，例如 雁門、天京）。人馬可走到相鄰城池，或經過自己連成一片的城池走到它們旁邊的城池，行軍時間都一樣（幾秒），目的地對別人保密。\n"
     "- 佔領城池每秒得分且自動產兵；中立城有守軍，打贏守軍即刻佔領並獲得 1 張情報卡。\n"
     "- 同一城不同方會直接交火，人多的一方勝並得戰功；倒戈直接交火且不拿戰功、全場曝光。\n"
     "- 聯手：對方用 allow 允許你，你 join 那一格就和他同一方（人數合計）。defect 倒戈：離開所有聯手。\n"
@@ -32,7 +32,7 @@ static const char *system_prompt =
     "- 開局 60 秒內別人的主城有保護，派兵過去會被擋回。最後階段（收網）得分加倍。失去所有城池又沒有人馬就淘汰；只剩一人時提前結束。\n"
     "- 迷霧：你只看得到自己人馬附近；城池歸屬和積分全場公開。\n"
     "策略提示：搶城池、別讓人馬閒著、跟落後的人聯手對付領先者、用密線談判（可以騙人）。\n"
-    "回覆：依照 JSON 格式給出這一輪要做的動作；moves 的 from 必須是你有人馬的格子、to 必須和 from 相鄰；"
+    "回覆：依照 JSON 格式給出這一輪要做的動作；moves 的 from 必須是你有人馬的格子、to 必須和 from 相鄰，或和 from 經自己的城池相連的城池相鄰；"
     "count 0 代表全部。沒事做就給空陣列。say 不超過 40 字，用中文。note 用一句話說你的盤算。\n";
 
 static struct {
@@ -185,12 +185,13 @@ static int act(char *line)
         if (sscanf(arg, "%15s %15s %d", a, b, &count) < 2)
             return 0;
         int from = region_of(a), to = region_of(b);
-        if (from < 0 || to < 0 || !map_adjacent(&G.map, from, to))
+        if (from < 0 || to < 0)
             return 0;
         pthread_mutex_lock(&G.mx);
+        bool reach = engine_can_reach(&G.world, &G.map, G.me, from, to);
         int have = G.world.region[from].units[G.me];
         pthread_mutex_unlock(&G.mx);
-        if (have <= 0)
+        if (have <= 0 || !reach)
             return 0;
         return ui_queue_move(from, count > 0 && count < have ? count : have, to);
     }

@@ -86,6 +86,7 @@ static void walk(Io *io, World *w)
             F(m->commit[b]);
         io_bool(io, &m->defected);
         F(m->follow);
+        F(m->reach);
     }
     for (int k = 0; k < MAX_P; k++) {
         F(w->score[k]);

@@ -683,7 +683,7 @@ int ui_run(void)
             } else if (cur == src) {
                 src = -1;
                 count = 0;
-            } else if (map_adjacent(&snap.map, src, cur)) {
+            } else if (engine_can_reach(&snap.world, &snap.map, snap.me, src, cur)) {
                 int have = snap.world.region[src].units[snap.me];
                 int n = count > 0 && count < have ? count : have;
                 if (n > 0)

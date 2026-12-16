@@ -10,7 +10,7 @@ highlights:
   tick   230  fight in N4, winner A
   tick   236  fight in N2, winner C
   tick   239  fight in N3, winner D
-replay: 4 players, seed d8cb641f6706fb22, 952 records, tick 240/240, fingerprint b0db2bd8237993cd
+replay: 4 players, seed d8cb641f6706fb22, 952 records, tick 240/240, fingerprint 0bf688492ffbf140
   A score 192.00 units 12
   B score 180.00 units 14
   C score 188.00 units 12

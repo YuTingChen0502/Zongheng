@@ -572,18 +572,36 @@ Rectangle cell_rect(int r)
     return (Rectangle){c.x - rad, c.y - rad, rad * 2, rad * 2};
 }
 
+/* The castle under the mouse. Castles are small on the big maps, so each one answers in a wide circle:
+ * at least its own size, and out to just under half the way to its nearest neighbour on screen, so the
+ * whole area around a castle picks it and the nearest castle wins. */
 int cell_at(Vector2 p)
 {
     if (!CheckCollisionPointRec(p, g.map) || g.s.map.n <= 0)
         return -1;
+    int n = g.s.map.n;
+    Vector2 c[MAX_R];
+    bool on[MAX_R];
+    for (int r = 0; r < n; r++)
+        on[r] = project_3d_vis(castle_pos_3d(r, 0.35f), &c[r], NULL);
     int best = -1;
     float best_d2 = 1e9f;
-    for (int r = 0; r < g.s.map.n; r++) {
-        Vector2 c;
-        if (!project_3d_vis(castle_pos_3d(r, 0.35f), &c, NULL))
+    for (int r = 0; r < n; r++) {
+        if (!on[r])
             continue;
+        float nn2 = 1e12f; /* squared screen distance to the nearest other castle */
+        for (int o = 0; o < n; o++) {
+            if (o == r || !on[o])
+                continue;
+            float ox = c[o].x - c[r].x, oy = c[o].y - c[r].y;
+            if (ox * ox + oy * oy < nn2)
+                nn2 = ox * ox + oy * oy;
+        }
         float hit = projected_rad(r) * 1.25f;
-        float dx = p.x - c.x, dy = p.y - c.y;
+        float wide = fminf(sqrtf(nn2) * 0.48f, FS(140));
+        if (wide > hit)
+            hit = wide;
+        float dx = p.x - c[r].x, dy = p.y - c[r].y;
         float d2 = dx * dx + dy * dy;
         if (d2 <= hit * hit && d2 < best_d2) {
             best_d2 = d2;
@@ -591,6 +609,13 @@ int cell_at(Vector2 p)
         }
     }
     return best;
+}
+
+bool can_send_to(int src, int r)
+{
+    if (src < 0 || r < 0 || src == r || g.s.me < 0)
+        return false;
+    return engine_can_reach(&g.s.world, &g.s.map, g.s.me, src, r);
 }
 
 bool region_visible(int r) { return r >= 0 && r < g.s.map.n && g.v.visible[r]; }
@@ -4139,8 +4164,9 @@ static void draw_board_rings(int active_src, Color me_c)
         Vector3 sc = castle_pos_3d(active_src, 0.036f);
         float sr = castle_rad_3d(active_src) * (m->type[active_src] == REGION_HQ ? 1.18f : 1.0f);
         draw_ring_3d(sc, sr * 1.18f, sr * 1.36f, 0.0f, 360.0f, 24, me_c);
-        for (int j = 0; j < m->nadj[active_src]; j++) {
-            int o = m->adj[active_src][j];
+        for (int o = 0; o < m->n; o++) {
+            if (!can_send_to(active_src, o))
+                continue;
             Vector3 oc = castle_pos_3d(o, 0.036f);
             float orad = castle_rad_3d(o) * (m->type[o] == REGION_HQ ? 1.18f : 1.0f);
             bool hot = o == g.hover;
@@ -4768,9 +4794,8 @@ void map_draw(void)
     Color me_c = player_color(g.s.me);
     if (active_src >= 0 && !g.s.replay && !g.dragging && cell_in_front(active_src)) {
         Vector2 sc = cell_center(active_src);
-        for (int j = 0; j < m->nadj[active_src]; j++) {
-            int o = m->adj[active_src][j];
-            if (o != g.hover || !cell_in_front(o))
+        for (int o = 0; o < m->n; o++) {
+            if (o != g.hover || !can_send_to(active_src, o) || !cell_in_front(o))
                 continue;
             Vector2 oc = cell_center(o);
             int n = send_amount(active_src);
@@ -4786,7 +4811,7 @@ void map_draw(void)
     if (g.dragging && g.drag_src >= 0 && !g.s.replay && cell_in_front(g.drag_src)) {
         Vector2 sc = cell_center(g.drag_src);
         Vector2 target = GetMousePosition();
-        bool valid_target = g.hover >= 0 && map_adjacent(m, g.drag_src, g.hover) && cell_in_front(g.hover);
+        bool valid_target = g.hover >= 0 && can_send_to(g.drag_src, g.hover) && cell_in_front(g.hover);
         if (valid_target)
             target = cell_center(g.hover);
         arrow_2d(sc, target, FS(4.5f), valid_target ? me_c : Fade(me_c, 0.55f));
