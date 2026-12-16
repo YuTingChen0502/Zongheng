@@ -37,7 +37,7 @@ static void say_server(const char *line)
     }
 }
 
-bool host_launch(int seats, bool standard, int listen_port, char *err, size_t errlen)
+bool host_launch(int seats, bool standard, const char *map, int listen_port, char *err, size_t errlen)
 {
     if (host_alive())
         return true;
@@ -63,7 +63,24 @@ bool host_launch(int seats, bool standard, int listen_port, char *err, size_t er
     char n_arg[8], p_arg[8];
     snprintf(n_arg, sizeof n_arg, "%d", seats);
     snprintf(p_arg, sizeof p_arg, "%d", listen_port);
-    char *argv[] = {server, "-n", n_arg, "-p", p_arg, "--client", client, standard ? "--standard" : NULL, NULL};
+    char m_arg[128];
+    snprintf(m_arg, sizeof m_arg, "%s", map ? map : "");
+    char *argv[10];
+    int na = 0;
+    argv[na++] = server;
+    argv[na++] = "-n";
+    argv[na++] = n_arg;
+    argv[na++] = "-p";
+    argv[na++] = p_arg;
+    argv[na++] = "--client";
+    argv[na++] = client;
+    if (standard)
+        argv[na++] = "--standard";
+    if (map && map[0]) {
+        argv[na++] = "-m";
+        argv[na++] = m_arg;
+    }
+    argv[na] = NULL;
 
     pid_t child = fork();
     if (child < 0) {

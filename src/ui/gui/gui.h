@@ -138,6 +138,7 @@ float text_fit(const char *s, float x, float y, float size, float maxw, Color c)
 /* Wrap into lines no wider than maxw; returns the height used. Draws only if draw is true. */
 float text_wrap(const char *s, float x, float y, float size, float maxw, Color c, bool draw);
 void font_note(const char *s); /* include these glyphs in atlases made from now on */
+Image font_text_image(const char *s, int px); /* text baked into a CPU image (white + alpha), serif face */
 
 /* ---------- gui_map.c ---------- */
 
@@ -217,6 +218,8 @@ typedef struct {
     int quality;              /* QUALITY_* (畫質) */
     int host_seats;           /* 建立房間 */
     bool host_standard;
+    int host_map; /* 0 逐鹿 (maps/short<n>, std<n>), 1 戰國七雄, 2 舊版 (maps/classic/), 3 三國鼎立, 4 春秋爭霸,
+                   * 5 楚漢相爭 (maps/qixiong7, sanguo7, chunqiu8, chuhan8) */
     int host_port;
 } GuiConfig;
 extern GuiConfig cfg;
@@ -237,7 +240,7 @@ void settings_draw(Rectangle area);
 
 /* ---------- gui_host.c ---------- */
 
-bool host_launch(int seats, bool standard, int port, char *err, size_t errlen);
+bool host_launch(int seats, bool standard, const char *map, int port, char *err, size_t errlen); /* map: NULL = server picks */
 bool host_alive(void);
 bool host_running(void);
 bool host_started(void);      /* 開始 was pressed */

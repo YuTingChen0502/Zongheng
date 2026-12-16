@@ -30,6 +30,10 @@ typedef struct {
     int defect_expose_ticks; /* R4.7: spotlight duration after defecting */
     int hq_protect_ticks;    /* R2.10: no one else may enter a player's HQ before this tick */
     int hq_defense_pct;      /* R5.6: effective strength % for the original owner defending their HQ (100 = none) */
+    int pass_defense_pct;    /* R2.11: effective strength % for whoever holds a pass (關隘) */
+    int city_garrison;       /* R2.12: neutral garrison of a great city (大城) */
+    int city_score_mult;     /* R2.12: a great city's points per second, x territory */
+    int city_spawn_mult;     /* R2.12: a great city's spawn speed multiplier */
     int last_castle_mult;    /* R2.9: spawn speed multiplier when a player holds only 1 castle after opening protection */
     int idle_ticks;          /* R6.4 */
     int hand_max;            /* R6.6 */

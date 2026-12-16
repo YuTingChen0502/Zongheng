@@ -1,0 +1,38 @@
+# 7 players castle graph: 7 HQs + 6 neutral castles = 13 castles
+node 0 1 500 120 A
+node 1 2 797 263 B
+node 2 3 870 585 C
+node 3 4 665 842 D
+node 4 5 335 842 E
+node 5 6 130 585 F
+node 6 7 203 263 G
+node 7 T 500 315 N1
+node 8 T 676 443 N2
+node 9 T 609 650 N3
+node 10 T 391 650 N4
+node 11 T 324 443 N5
+node 12 T 500 500 N6
+edge 0 7
+edge 0 11
+edge 1 7
+edge 1 8
+edge 2 8
+edge 2 9
+edge 3 9
+edge 3 10
+edge 4 10
+edge 4 11
+edge 5 11
+edge 5 10
+edge 6 11
+edge 6 7
+edge 7 8
+edge 8 9
+edge 9 10
+edge 10 11
+edge 11 7
+edge 7 12
+edge 8 12
+edge 9 12
+edge 10 12
+edge 11 12

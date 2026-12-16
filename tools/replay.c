@@ -389,6 +389,7 @@ bool ui_send_line(const char *text) { (void)text; return false; }
 bool ui_use_watch(int region) { (void)region; return false; }
 bool ui_use_tap(int a, int b) { (void)a; (void)b; return false; }
 bool ui_voice(void) { return false; }
+void ui_pick_nation(int digit) { (void)digit; }
 bool ui_connect(const char *name, const char *server) { (void)name; (void)server; return false; }
 void ui_reset(void) {}
 bool ui_replay_start(void) { return false; }

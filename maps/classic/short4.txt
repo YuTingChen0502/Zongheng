@@ -1,0 +1,26 @@
+# 4 players castle graph: 4 HQs + 5 neutral castles = 9 castles
+node 0 1 150 150 A
+node 1 2 850 150 B
+node 2 3 850 850 C
+node 3 4 150 850 D
+node 4 T 500 260 N1
+node 5 T 740 500 N2
+node 6 T 500 740 N3
+node 7 T 260 500 N4
+node 8 T 500 500 N5
+edge 0 4
+edge 0 7
+edge 1 4
+edge 1 5
+edge 2 5
+edge 2 6
+edge 3 6
+edge 3 7
+edge 4 5
+edge 5 6
+edge 6 7
+edge 7 4
+edge 4 8
+edge 5 8
+edge 6 8
+edge 7 8

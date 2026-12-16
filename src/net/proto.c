@@ -157,8 +157,17 @@ int proto_encode_lobby(uint8_t *out, size_t cap, const LobbyMsg *m)
     w_u8(&w, m->preset);
     w_u32(&w, m->match_ticks);
     w_u8(&w, m->n);
-    for (int k = 0; k < m->n; k++)
+    for (int k = 0; k < m->n; k++) {
         w_str(&w, m->name[k], NAME_LEN);
+        w_u8(&w, m->pick[k]);
+    }
+    if (m->nnations > MAX_P)
+        return -1;
+    w_u8(&w, m->nnations);
+    for (int k = 0; k < m->nnations; k++) {
+        w_u8(&w, m->nation_digit[k]);
+        w_str(&w, m->nation[k], NATION_LEN);
+    }
     return w.err ? -1 : (int)w.len;
 }
 
@@ -172,8 +181,17 @@ int proto_decode_lobby(const uint8_t *in, size_t len, LobbyMsg *m)
     m->n = r_u8(&r);
     if (m->n > MAX_P || m->seats > MAX_P)
         return -1;
-    for (int k = 0; k < m->n; k++)
+    for (int k = 0; k < m->n; k++) {
         r_str(&r, m->name[k], NAME_LEN);
+        m->pick[k] = r_u8(&r);
+    }
+    m->nnations = r_u8(&r);
+    if (m->nnations > MAX_P)
+        return -1;
+    for (int k = 0; k < m->nnations; k++) {
+        m->nation_digit[k] = r_u8(&r);
+        r_str(&r, m->nation[k], NATION_LEN);
+    }
     return r_done(&r) ? 0 : -1;
 }
 
