@@ -171,12 +171,11 @@ int main(void)
     CHECK(w.region[3].units[0] == 9 && w.region[4].units[0] == 0 && w.region[4].owner == 1);
     CHECK(w.region[4].units[1] == p.start_units);
 
-    /* ... the owner may come home, and someone the owner lets in may join (R4.2) */
+    /* ... the owner may come home, and the owner's allies may come in (R4.1, R4.2) */
     reset();
     w.region[3].units[0] = 2;
     w.allow[1] = 1u << 0;
-    w.intent[0].region = 4;
-    w.intent[0].leader = 1;
+    w.allow[0] = 1u << 1;
     march(0, 3, 2, 31, 4, 4, 31, true);
     CHECK(!saw(EV_HQ_BLOCKED) && !saw(EV_FIGHT) && w.region[4].units[0] == 2);
     CHECK(engine_alliance_at(&w, 4, 0) >= 0);

@@ -1,12 +1,12 @@
 highlights:
-  tick    87  fight in 劍門關, winner B
-  tick    87  fight in 玉門關, winner C
+  tick    87  fight in 雁門關, winner A
+  tick    88  fight in 劍門關, winner B
   tick    88  fight in 龍門關, winner D
-  tick   103  C offline from here (5.7)
-  tick   104  fight in 雁門關, winner A
-replay: 4 players, seed f05800eb645878d8, 576 records, tick 160/160, fingerprint 7de01386090cfb67
-  C offline from tick 103
-  A score 108.00 units 8
-  B score 118.00 units 9
-  C score 118.00 units 9 (offline)
+  tick    89  fight in 玉門關, winner C
+  tick   103  B offline from here (5.7)
+replay: 4 players, seed 5731cbbf9e10587b, 576 records, tick 160/160, fingerprint 0ac22a1f45d23453
+  B offline from tick 103
+  A score 118.00 units 9
+  B score 116.00 units 9 (offline)
+  C score 116.00 units 9
   D score 116.00 units 9
