@@ -1,69 +1,43 @@
 highlights:
-  tick    24  fight in N2, winner B
-  tick    30  fight in N4, winner D
-  tick    40  fight in N4, winner A
-  tick    43  D offline from here (5.7)
-  tick    44  A joins B in B
-  tick    46  fight in N3, winner C
-  tick    47  B joins C in C
-  tick    47  D failed a reveal, back to D
-  tick    56  D back in the match (rejoin)
-  tick    60  B turned back from C's protected HQ
-  tick    61  B defects in B
-  tick    61  fight in B, winner B
-  tick    69  A joins D in D
-  tick    69  fight in N5, winner A
-  tick    70  C joins D in D
-  tick    72  B defects in N3
-  tick    72  fight in N3, winner B
-  tick    76  fight in N3, winner -
-  tick    82  C turned back from D's protected HQ
-  tick    82  fight in N3, winner -
-  tick    90  fight in N3, winner D
-  tick    94  fight in N1, winner -
-  tick   105  fight in N3, winner D
-  tick   107  C joins B in B
-  tick   109  B joins D in N3
-  tick   109  fight in N1, winner -
-  tick   112  fight in N1, winner -
-  tick   128  fight in N1, winner -
-  tick   128  fight in N3, winner A
-  tick   131  fight in N2, winner -
-  tick   133  fight in N1, winner D
-  tick   133  fight in N4, winner A
-  tick   137  fight in N2, winner D
-  tick   150  B turned back from A's protected HQ
-  tick   150  fight in N2, winner -
-  tick   153  D defects in N1
-  tick   153  fight in N1, winner A
-  tick   161  fight in N1, winner A
-  tick   168  B turned back from A's protected HQ
-  tick   178  B joins A in A
-  tick   178  B turned back from C's protected HQ
-  tick   185  B turned back from A's protected HQ
-  tick   185  fight in N2, winner -
-  tick   187  fight in N3, winner D
-  tick   192  fight in N4, winner D
-  tick   197  C joins B in B
-  tick   204  fight in N1, winner B
-  tick   206  A defects in N4
-  tick   206  fight in N4, winner -
-  tick   207  fight in N2, winner D
-  tick   209  A defects in N3
-  tick   209  C defects in N3
-  tick   209  fight in N1, winner -
-  tick   209  fight in N3, winner A
-  tick   215  C defects in N1
-  tick   215  fight in N1, winner B
-  tick   215  fight in N3, winner A
-  tick   225  fight in N4, winner D
-  tick   226  A turned back from D's protected HQ
-  tick   226  fight in N4, winner D
-  tick   233  B turned back from A's protected HQ
-replay: 4 players, seed c7f44f6cf55209bb, 941 records, tick 240/240, fingerprint d87f90cc4a5a59f1
-  D offline from tick 43
-  D back from tick 56
-  A score 501.88 units 24
-  B score 253.00 units 6
-  C score 163.07 units 4
-  D score 390.55 units 11 (rejoined)
+  tick    32  fight in N4, winner D
+  tick    36  fight in N1, winner B
+  tick    41  fight in N1, winner A
+  tick    43  B offline from here (5.7)
+  tick    56  B back in the match (rejoin)
+  tick    57  fight in N2, winner C
+  tick    73  fight in N4, winner A
+  tick    83  D joins A in A
+  tick    83  fight in N4, winner A
+  tick    86  fight in N1, winner B
+  tick    89  fight in N1, winner C
+  tick    96  B joins C in N2
+  tick   106  B defects in N2
+  tick   106  fight in N2, winner C
+  tick   122  B joins C in N2
+  tick   127  fight in N1, winner A
+  tick   136  fight in N3, winner -
+  tick   139  fight in N3, winner C
+  tick   154  D joins C in N3
+  tick   155  fight in N1, winner -
+  tick   162  fight in N5, winner A
+  tick   187  C defects in N5
+  tick   187  fight in N5, winner D
+  tick   191  fight in N1, winner C
+  tick   193  fight in N2, winner A
+  tick   193  fight in N4, winner A
+  tick   198  A defects in N2
+  tick   198  fight in N2, winner -
+  tick   200  B turned back from C's protected HQ
+  tick   200  fight in N4, winner -
+  tick   201  fight in N2, winner D
+  tick   204  fight in N2, winner -
+  tick   205  fight in N1, winner A
+  tick   220  fight in N3, winner -
+  tick   220  fight in N5, winner C
+replay: 4 players, seed a7d9a517cbc66538, 941 records, tick 240/240, fingerprint 905a3297804d49ee
+  B offline from tick 43
+  B back from tick 56
+  A score 409.97 units 7
+  B score 206.00 units 8 (rejoined)
+  C score 322.00 units 7
+  D score 246.53 units 8

@@ -1,68 +1,42 @@
 highlights:
-  tick    19  fight in N3, winner D
-  tick    19  fight in N5, winner E
-  tick    23  fight in N2, winner C
-  tick    23  fight in N5, winner F
-  tick    24  fight in N1, winner A
-  tick    48  fight in N2, winner F
-  tick    48  fight in N5, winner C
-  tick    50  C joins B in B
-  tick    50  fight in N2, winner C
-  tick    52  D turned back from C's protected HQ
-  tick    54  F joins E in E
-  tick    54  fight in N6, winner -
-  tick    59  D joins E in E
-  tick    61  fight in N6, winner B
-  tick    63  B offline from here (5.7)
-  tick    63  C offline from here (5.7)
-  tick    68  A joins B in B
-  tick    68  fight in N2, winner A
-  tick    69  C failed a reveal, back to N5
-  tick    69  fight in N5, winner -
-  tick    71  C failed a reveal, back to C
-  tick    71  C failed a reveal, back to N2
-  tick    71  fight in N2, winner -
-  tick    72  D turned back from E's protected HQ
-  tick    77  B failed a reveal, back to B
-  tick    77  B defects in B
-  tick    77  B defects in B
-  tick    77  fight in B, winner B
-  tick    81  F defects in N5
-  tick    81  E joins B in N6
-  tick    81  fight in N5, winner E
-  tick    81  fight in N5, winner -
-  tick    85  F joins B in N6
-  tick    86  A joins B in B
-  tick    91  fight in N4, winner -
-  tick    94  fight in N4, winner -
-  tick    97  fight in N2, winner -
-  tick    99  D turned back from C's protected HQ
-  tick   101  E defects in N6
-  tick   101  fight in N6, winner B
-  tick   110  fight in N6, winner -
-  tick   125  D turned back from C's protected HQ
-  tick   125  D joins B in B
-  tick   126  fight in N6, winner -
-  tick   128  D turned back from C's protected HQ
-  tick   129  F joins E in E
-  tick   129  fight in N3, winner C
-  tick   130  A joins F in F
-  tick   134  F defects in E
-  tick   134  F defects in F
-  tick   134  fight in E, winner -
-  tick   134  fight in F, winner F
-  tick   134  fight in N2, winner -
-  tick   134  fight in N4, winner -
-  tick   135  A defects in B
-  tick   135  fight in B, winner B
-  tick   147  A turned back from F's protected HQ
-  tick   159  E joins D in D
-replay: 6 players, seed e9fab417615c525b, 756 records, tick 160/160, fingerprint b95b0026b5e24811
-  B offline from tick 63
-  C offline from tick 63
-  A score 192.00 units 3
-  B score 124.00 units 3 (offline)
-  C score 228.00 units 15 (offline)
-  D score 174.00 units 11
-  E score 104.00 units 4
-  F score 297.00 units 10
+  tick    34  fight in N2, winner C
+  tick    35  fight in N1, winner B
+  tick    36  fight in N4, winner D
+  tick    36  fight in N6, winner F
+  tick    37  fight in N5, winner E
+  tick    38  fight in N1, winner A
+  tick    63  A offline from here (5.7)
+  tick    63  F offline from here (5.7)
+  tick    73  E joins F in F
+  tick    77  fight in N5, winner -
+  tick    78  A failed a reveal, back to N1
+  tick    78  B joins A in N1
+  tick    80  C joins B in B
+  tick    88  D turned back from E's protected HQ
+  tick    89  fight in N2, winner C
+  tick    90  C defects in B
+  tick    90  fight in B, winner B
+  tick   100  fight in N4, winner D
+  tick   101  B defects in N1
+  tick   101  fight in N1, winner A
+  tick   108  C joins A in N1
+  tick   113  E defects in F
+  tick   113  E joins D in N4
+  tick   113  fight in F, winner F
+  tick   117  C defects in N1
+  tick   117  fight in N1, winner A
+  tick   120  E defects in N4
+  tick   120  fight in N4, winner -
+  tick   133  fight in N1, winner -
+  tick   139  C turned back from B's protected HQ
+  tick   149  D joins F in F
+  tick   152  E joins D in N4
+replay: 6 players, seed de89b5e7eb5a64ba, 756 records, tick 160/160, fingerprint a047ccaba5c44a74
+  A offline from tick 63
+  F offline from tick 63
+  A score 142.00 units 7 (offline)
+  B score 84.00 units 4
+  C score 172.00 units 6
+  D score 188.00 units 13
+  E score 118.00 units 6
+  F score 142.00 units 11 (offline)

@@ -161,44 +161,38 @@ static Rectangle centered(float w, float h)
 
 bool text_field(Rectangle r, const char *label, char *buf, size_t cap, int *foc, int id, bool ascii_only)
 {
+    /* one field has the keyboard at a time: it keeps the caret; a field gaining focus starts at its end */
+    static const char *editing;
+    static int cur;
+    static double blink;
     if (label && label[0])
         text(label, r.x, r.y - FS(M_LABEL + 10), FS(M_LABEL), C_DIM);
     bool hot = mouse_in(r) && reach();
-    if (hot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+    bool clicked = hot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    if (clicked)
         *foc = id;
     if (hot)
         g.mouse_taken = true;
     box_fill(r, C_FIELD_BG);
     box_line(r, *foc == id ? FS(2) : FS(1.2f), *foc == id ? primary() : Fade(C_TEXT, 0.32f));
-    char shown[128];
-    bool caret = *foc == id && fmod(g.now, 1.0) < 0.55;
-    snprintf(shown, sizeof shown, "%s%s", buf, caret ? "|" : "");
-    text_fit(shown, r.x + FS(14), r.y + (r.height - FS(M_FIELD)) / 2, FS(M_FIELD), r.width - FS(28), C_TEXT);
-    if (*foc != id)
-        return false;
+    bool active = *foc == id;
+    if (active && editing != buf) {
+        editing = buf;
+        cur = (int)strlen(buf);
+        blink = g.now;
+    }
     bool changed = false;
-    int cp;
-    while ((cp = GetCharPressed()) > 0) {
-        if (cp < 0x20 || (ascii_only && cp > 126))
-            continue;
-        int len = 0;
-        const char *u = CodepointToUTF8(cp, &len);
-        size_t n = strlen(buf);
-        if (n + (size_t)len < cap) {
-            memcpy(buf + n, u, (size_t)len);
-            buf[n + (size_t)len] = '\0';
-            changed = true;
-        }
+    if (active) {
+        char before[256];
+        snprintf(before, sizeof before, "%s", buf);
+        text_edit_keys(buf, cap, &cur, ascii_only, &blink);
+        changed = strcmp(before, buf) != 0;
     }
-    if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) {
-        size_t n = strlen(buf);
-        while (n > 0 && ((unsigned char)buf[n - 1] & 0xC0) == 0x80)
-            n--;
-        if (n > 0)
-            n--;
-        buf[n] = '\0';
-        changed = true;
-    }
+    Rectangle tr = {r.x + FS(4), r.y, r.width - FS(8), r.height};
+    int end = (int)strlen(buf);
+    text_edit_draw(tr, buf, active ? &cur : &end, FS(M_FIELD), active, &blink, C_TEXT, primary());
+    if (!active && editing == buf)
+        editing = NULL;
     return changed;
 }
 
