@@ -33,6 +33,7 @@ void input_reset(void)
     g.mode = MODE_MAP;
     g.modal = MODAL_NONE;
     g.draft_len = 0;
+    g.draft_cur = 0;
     g.draft[0] = '\0';
 }
 
@@ -89,6 +90,7 @@ void act_compose(void)
         return;
     if (g.s.world.line[g.s.me] >= 0) {
         g.mode = MODE_COMPOSE;
+        g.draft_blink = g.now;
     } else {
         flash("先按 C（或「密線」）打密線給對方");
         sfx_play(SFX_ERROR);
@@ -185,58 +187,213 @@ static void select_or_send(int r)
 
 /* ---------- keyboard ---------- */
 
-static void compose_append(const char *s)
+/* ---------- UTF-8 text editing (shared by compose box and login form) ---------- */
+
+static int utf8_prev(const char *s, int pos)
+{
+    if (pos <= 0)
+        return 0;
+    pos--;
+    while (pos > 0 && ((unsigned char)s[pos] & 0xC0) == 0x80)
+        pos--;
+    return pos;
+}
+
+static int utf8_next(const char *s, int len, int pos)
+{
+    if (pos >= len)
+        return len;
+    pos++;
+    while (pos < len && ((unsigned char)s[pos] & 0xC0) == 0x80)
+        pos++;
+    return pos;
+}
+
+static int utf8_clamp(const char *s, int len, int pos)
+{
+    if (pos < 0)
+        return 0;
+    if (pos > len)
+        return len;
+    while (pos > 0 && ((unsigned char)s[pos] & 0xC0) == 0x80)
+        pos--;
+    return pos;
+}
+
+static void text_edit_insert(char *buf, size_t cap, int *len, int *cur, const char *s, bool ascii_only)
 {
     for (const char *p = s; *p;) {
-        int len = 0;
-        int cp = GetCodepointNext(p, &len);
-        if (len <= 0)
+        int clen = 0;
+        int cp = GetCodepointNext(p, &clen);
+        if (clen <= 0)
             break;
-        if (cp >= 0x20 && cp != 0x7F && g.draft_len + len < LINE_TEXT_MAX) {
-            memcpy(g.draft + g.draft_len, p, (size_t)len);
-            g.draft_len += len;
-            g.draft[g.draft_len] = '\0';
+        char space = ' ';
+        const char *src = p;
+        int slen = clen;
+        if (cp == '\n' || cp == '\r' || cp == '\t') {
+            cp = ' ';
+            src = &space;
+            slen = 1;
         }
-        p += len;
+        if (cp >= 0x20 && cp != 0x7F && (!ascii_only || cp <= 126) && *len + slen < (int)cap) {
+            memmove(buf + *cur + slen, buf + *cur, (size_t)(*len - *cur + 1));
+            memcpy(buf + *cur, src, (size_t)slen);
+            *len += slen;
+            *cur += slen;
+        }
+        p += clen;
     }
+}
+
+int text_edit_keys(char *buf, size_t cap, int *cursor, bool ascii_only, double *blink_reset)
+{
+    int len = (int)strlen(buf);
+    int cur = utf8_clamp(buf, len, *cursor);
+    bool moved = false;
+
+    int cp;
+    while ((cp = GetCharPressed()) > 0) {
+        if (cp < 0x20 || cp == 0x7F || (ascii_only && cp > 126))
+            continue;
+        int clen = 0;
+        const char *u = CodepointToUTF8(cp, &clen);
+        if (clen > 0 && len + clen < (int)cap) {
+            memmove(buf + cur + clen, buf + cur, (size_t)(len - cur + 1));
+            memcpy(buf + cur, u, (size_t)clen);
+            len += clen;
+            cur += clen;
+            moved = true;
+        }
+    }
+
+    bool super = IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_RIGHT_SUPER);
+    bool mod = super || IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+    if (mod && IsKeyPressed(KEY_V)) {
+        const char *clip = GetClipboardText();
+        if (clip) {
+            int before = len;
+            text_edit_insert(buf, cap, &len, &cur, clip, ascii_only);
+            if (len != before)
+                moved = true;
+        }
+    }
+    if (IsKeyPressed(KEY_LEFT) || IsKeyPressedRepeat(KEY_LEFT)) {
+        cur = super ? 0 : utf8_prev(buf, cur);
+        moved = true;
+    }
+    if (IsKeyPressed(KEY_RIGHT) || IsKeyPressedRepeat(KEY_RIGHT)) {
+        cur = super ? len : utf8_next(buf, len, cur);
+        moved = true;
+    }
+    if (IsKeyPressed(KEY_HOME)) {
+        cur = 0;
+        moved = true;
+    }
+    if (IsKeyPressed(KEY_END)) {
+        cur = len;
+        moved = true;
+    }
+    if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) {
+        if (cur > 0) {
+            int prev = utf8_prev(buf, cur);
+            memmove(buf + prev, buf + cur, (size_t)(len - cur + 1));
+            len -= cur - prev;
+            cur = prev;
+            moved = true;
+        }
+    }
+    if (IsKeyPressed(KEY_DELETE) || IsKeyPressedRepeat(KEY_DELETE)) {
+        if (cur < len) {
+            int next = utf8_next(buf, len, cur);
+            memmove(buf + cur, buf + next, (size_t)(len - next + 1));
+            len -= next - cur;
+            moved = true;
+        }
+    }
+
+    *cursor = cur;
+    if (moved && blink_reset)
+        *blink_reset = g.now;
+    return len;
+}
+
+static float prefix_width(const char *buf, int n, float font_size)
+{
+    if (n <= 0)
+        return 0;
+    char tmp[LINE_TEXT_MAX + 64];
+    if (n >= (int)sizeof tmp)
+        n = (int)sizeof tmp - 1;
+    memcpy(tmp, buf, (size_t)n);
+    tmp[n] = '\0';
+    return text_size(tmp, font_size).x;
+}
+
+void text_edit_draw(Rectangle r, const char *buf, int *cursor, float font_size, bool active, double *blink_reset,
+                    Color text_col, Color caret_col)
+{
+    int len = (int)strlen(buf);
+    int cur = utf8_clamp(buf, len, *cursor);
+    float pad = FS(10);
+    float tx = r.x + pad;
+    float maxw = r.width - pad * 2;
+    if (maxw < FS(8))
+        maxw = FS(8);
+    float ty = r.y + (r.height - font_size) / 2;
+
+    float caret_x = prefix_width(buf, cur, font_size);
+    float total_w = len > 0 ? text_size(buf, font_size).x : 0;
+    float scroll = 0;
+    if (total_w > maxw && caret_x > maxw - FS(2))
+        scroll = caret_x - (maxw - FS(2));
+
+    if (active && ui_live() && mouse_in(r) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        float rel = GetMousePosition().x - (tx - scroll);
+        int best = 0;
+        float best_d = fabsf(rel);
+        int pos = 0;
+        while (pos < len) {
+            pos = utf8_next(buf, len, pos);
+            float w = prefix_width(buf, pos, font_size);
+            float d = fabsf(w - rel);
+            if (d < best_d) {
+                best_d = d;
+                best = pos;
+            }
+        }
+        cur = best;
+        caret_x = prefix_width(buf, cur, font_size);
+        if (blink_reset)
+            *blink_reset = g.now;
+    }
+    *cursor = cur;
+
+    BeginScissorMode((int)ceilf(tx - FS(2)), (int)ceilf(r.y), (int)floorf(maxw + FS(4)), (int)floorf(r.height));
+    if (buf[0])
+        text(buf, tx - scroll, ty, font_size, text_col);
+    if (active) {
+        double dt = blink_reset ? g.now - *blink_reset : g.now;
+        if (dt < 0)
+            dt = 0;
+        if (fmod(dt, 1.0) < 0.55) {
+            float cw = fmaxf(1.5f, FS(1.8f));
+            DrawRectangleRec((Rectangle){tx + caret_x - scroll, ty, cw, font_size}, caret_col);
+        }
+    }
+    EndScissorMode();
 }
 
 static void compose_keys(void)
 {
-    int cp;
-    while ((cp = GetCharPressed()) > 0) {
-        int len = 0;
-        const char *u = CodepointToUTF8(cp, &len);
-        char tmp[8] = {0};
-        memcpy(tmp, u, (size_t)len < sizeof tmp ? (size_t)len : sizeof tmp - 1);
-        compose_append(tmp);
-    }
-    bool mod = IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_RIGHT_SUPER) || IsKeyDown(KEY_LEFT_CONTROL) ||
-               IsKeyDown(KEY_RIGHT_CONTROL);
-    if (mod && IsKeyPressed(KEY_V)) {
-        const char *clip = GetClipboardText();
-        if (clip) {
-            char one[LINE_TEXT_MAX + 1];
-            size_t n = 0;
-            for (const char *p = clip; *p && n < sizeof one - 1; p++)
-                one[n++] = *p == '\n' || *p == '\r' || *p == '\t' ? ' ' : *p;
-            one[n] = '\0';
-            compose_append(one);
-        }
-    }
-    if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) {
-        while (g.draft_len > 0 && ((unsigned char)g.draft[g.draft_len - 1] & 0xC0) == 0x80)
-            g.draft_len--; /* continuation bytes of the last character */
-        if (g.draft_len > 0)
-            g.draft_len--;
-        g.draft[g.draft_len] = '\0';
-    }
+    g.draft_len = text_edit_keys(g.draft, sizeof g.draft, &g.draft_cur, false, &g.draft_blink);
     if (IsKeyPressed(KEY_TAB)) {
         char where[8];
         gui_region_name(g.cur, where);
         snprintf(g.draft, sizeof g.draft, quick[g.quick_next], where);
         g.quick_next = (g.quick_next + 1) % NQUICK;
         g.draft_len = (int)strlen(g.draft);
+        g.draft_cur = g.draft_len;
+        g.draft_blink = g.now;
     }
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
         if (g.draft_len > 0 && !ui_send_line(g.draft)) {
@@ -244,6 +401,7 @@ static void compose_keys(void)
             sfx_play(SFX_ERROR);
         }
         g.draft_len = 0;
+        g.draft_cur = 0;
         g.draft[0] = '\0';
         g.mode = MODE_MAP;
     }
@@ -545,10 +703,7 @@ static void compose_box(void)
     DrawRectangleRounded(field, theme_is_gufeng() ? 0.10f : 0.3f, 6, C_FIELD_BG);
     if (theme_is_gufeng())
         DrawRectangleRoundedLinesEx(field, 0.10f, 6, 1.0f, Fade(C_EDGE, 0.65f));
-    char shown[LINE_TEXT_MAX + 8];
-    bool blink = fmod(g.now, 1.0) < 0.55;
-    snprintf(shown, sizeof shown, "%s%s", g.draft, blink ? "|" : " ");
-    text_fit(shown, field.x + FS(8), field.y + FS(6), FS(16), field.width - FS(16), C_TEXT);
+    text_edit_draw(field, g.draft, &g.draft_cur, FS(16), true, &g.draft_blink, C_TEXT, C_MAGENTA);
     Rectangle send = {field.x + field.width + FS(8), field.y, FS(60), field.height};
     Rectangle cancel = {send.x + FS(66), field.y, FS(54), field.height};
     if (button_colored(send, "送出", C_MAGENTA, g.draft_len > 0)) {
@@ -557,6 +712,7 @@ static void compose_box(void)
             sfx_play(SFX_ERROR);
         }
         g.draft_len = 0;
+        g.draft_cur = 0;
         g.draft[0] = '\0';
         g.mode = MODE_MAP;
         return;
@@ -577,6 +733,8 @@ static void compose_box(void)
         if (button_colored(chip, q, C_MAGENTA, true)) {
             snprintf(g.draft, sizeof g.draft, "%s", q);
             g.draft_len = (int)strlen(g.draft);
+            g.draft_cur = g.draft_len;
+            g.draft_blink = g.now;
         }
         x += w + FS(6);
     }

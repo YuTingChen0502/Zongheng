@@ -57,7 +57,8 @@ typedef struct {
     int send_pct;            /* 50 or 100 (% of stack sent by default) */
     int mode, tap_first;
     char draft[LINE_TEXT_MAX + 1];
-    int draft_len, quick_next;
+    int draft_len, draft_cur, quick_next;
+    double draft_blink;
     int modal, menu_region;
     bool in_modal;           /* drawing the modal: its widgets take the mouse */
     bool blocked;            /* the results cover the screen: widgets under them stay inert */
@@ -168,6 +169,9 @@ void act_defect(void);
 void act_mode(int mode);
 void act_compose(void);
 void ask_quit(void);
+int text_edit_keys(char *buf, size_t cap, int *cursor, bool ascii_only, double *blink_reset);
+void text_edit_draw(Rectangle r, const char *buf, int *cursor, float font_size, bool active, double *blink_reset,
+                    Color text_col, Color caret_col);
 
 /* ---------- gui_fx.c ---------- */
 

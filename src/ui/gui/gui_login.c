@@ -7,45 +7,26 @@
 
 static char name[NAME_LEN + 1], server[80];
 static int focus; /* 0 name, 1 server */
+static int cursor[2];
+static double blink_at;
 static bool filled;
 
 static void field(Rectangle r, const char *label, char *buf, size_t cap, int id, bool ascii_only)
 {
     text(label, r.x, r.y - FS(22), FS(14), C_DIM);
     bool hot = mouse_in(r);
-    if (hot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+    if (hot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         focus = id;
+        blink_at = g.now;
+    }
     if (hot)
         g.mouse_taken = true;
     float fround = theme_is_gufeng() ? 0.10f : 0.25f;
     DrawRectangleRounded(r, fround, 8, C_FIELD_BG);
     DrawRectangleRoundedLinesEx(r, fround, 8, focus == id ? FS(2) : 1, focus == id ? C_GOLD : C_EDGE);
-    char shown[128];
-    bool caret = focus == id && fmod(g.now, 1.0) < 0.55;
-    snprintf(shown, sizeof shown, "%s%s", buf, caret ? "|" : "");
-    text_fit(shown, r.x + FS(12), r.y + (r.height - FS(18)) / 2, FS(18), r.width - FS(24), C_TEXT);
-    if (focus != id)
-        return;
-    int cp;
-    while ((cp = GetCharPressed()) > 0) {
-        if (cp < 0x20 || (ascii_only && cp > 126))
-            continue;
-        int len = 0;
-        const char *u = CodepointToUTF8(cp, &len);
-        size_t n = strlen(buf);
-        if (n + (size_t)len < cap) {
-            memcpy(buf + n, u, (size_t)len);
-            buf[n + (size_t)len] = '\0';
-        }
-    }
-    if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) {
-        size_t n = strlen(buf);
-        while (n > 0 && ((unsigned char)buf[n - 1] & 0xC0) == 0x80)
-            n--;
-        if (n > 0)
-            n--;
-        buf[n] = '\0';
-    }
+    if (focus == id)
+        text_edit_keys(buf, cap, &cursor[id], ascii_only, &blink_at);
+    text_edit_draw(r, buf, &cursor[id], FS(18), focus == id, &blink_at, C_TEXT, C_GOLD);
 }
 
 void login_draw(void)
@@ -53,6 +34,9 @@ void login_draw(void)
     if (!filled) {
         snprintf(name, sizeof name, "%s", strcmp(g.s.def_name, "player") == 0 ? "" : g.s.def_name);
         snprintf(server, sizeof server, "%s", g.s.def_server);
+        cursor[0] = (int)strlen(name);
+        cursor[1] = (int)strlen(server);
+        blink_at = g.now;
         filled = true;
     }
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
@@ -71,8 +55,10 @@ void login_draw(void)
 
     Rectangle f1 = {box.x + FS(40), box.y + FS(170), box.width - FS(80), FS(44)};
     Rectangle f2 = {box.x + FS(40), box.y + FS(250), box.width - FS(80), FS(44)};
-    if (IsKeyPressed(KEY_TAB))
+    if (IsKeyPressed(KEY_TAB)) {
         focus = 1 - focus;
+        blink_at = g.now;
+    }
     field(f1, "你的名字（最多 16 個位元組）", name, sizeof name, 0, false);
     field(f2, "Server 位址（host:port）", server, sizeof server, 1, true);
 

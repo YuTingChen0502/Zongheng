@@ -428,7 +428,7 @@ static void draw_netbar(void)
 /* ---------- main loop ---------- */
 
 static char draft[LINE_TEXT_MAX + 1];
-static int draft_len, quick_next;
+static int draft_len, draft_cur, quick_next;
 static char flash_msg[96];
 static int tap_first;
 static int flash_frames;
@@ -453,8 +453,9 @@ static void draw_prompt(int mode)
     else if (mode == MODE_TAP2)
         snprintf(buf, sizeof buf, " 監聽 %c 和誰？按第二個人的字母，Esc 取消 ", pletter(tap_first));
     else if (mode == MODE_COMPOSE)
-        snprintf(buf, sizeof buf, " 密線→%c> %s_   (Tab 快捷短句 Enter 送出 Esc 取消)",
-                 snap.world.line[snap.me] >= 0 ? pletter(snap.world.line[snap.me]) : '?', draft);
+        snprintf(buf, sizeof buf, " 密線→%c> %.*s|%s   (Tab 快捷短句 Enter 送出 Esc 取消)",
+                 snap.world.line[snap.me] >= 0 ? pletter(snap.world.line[snap.me]) : '?', draft_cur, draft,
+                 draft + draft_cur);
     else if (flash_frames > 0)
         snprintf(buf, sizeof buf, " %s ", flash_msg);
     else
@@ -474,15 +475,53 @@ static int compose_key(int ch, int cur)
         if (draft_len > 0 && !ui_send_line(draft))
             say_flash("密線已斷，訊息沒送出");
         draft_len = 0;
+        draft_cur = 0;
         draft[0] = 0;
         return MODE_MAP;
     }
+    if (ch == KEY_LEFT) {
+        if (draft_cur > 0) {
+            draft_cur--;
+            while (draft_cur > 0 && ((unsigned char)draft[draft_cur] & 0xC0) == 0x80)
+                draft_cur--;
+        }
+        return MODE_COMPOSE;
+    }
+    if (ch == KEY_RIGHT) {
+        if (draft_cur < draft_len) {
+            draft_cur++;
+            while (draft_cur < draft_len && ((unsigned char)draft[draft_cur] & 0xC0) == 0x80)
+                draft_cur++;
+        }
+        return MODE_COMPOSE;
+    }
+    if (ch == KEY_HOME) {
+        draft_cur = 0;
+        return MODE_COMPOSE;
+    }
+    if (ch == KEY_END) {
+        draft_cur = draft_len;
+        return MODE_COMPOSE;
+    }
     if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
-        while (draft_len > 0 && ((unsigned char)draft[draft_len - 1] & 0xC0) == 0x80)
-            draft_len--; /* continuation bytes of the last character */
-        if (draft_len > 0)
-            draft_len--;
-        draft[draft_len] = 0;
+        if (draft_cur > 0) {
+            int prev = draft_cur - 1;
+            while (prev > 0 && ((unsigned char)draft[prev] & 0xC0) == 0x80)
+                prev--;
+            memmove(draft + prev, draft + draft_cur, (size_t)(draft_len - draft_cur + 1));
+            draft_len -= draft_cur - prev;
+            draft_cur = prev;
+        }
+        return MODE_COMPOSE;
+    }
+    if (ch == KEY_DC) {
+        if (draft_cur < draft_len) {
+            int next = draft_cur + 1;
+            while (next < draft_len && ((unsigned char)draft[next] & 0xC0) == 0x80)
+                next++;
+            memmove(draft + draft_cur, draft + next, (size_t)(draft_len - next + 1));
+            draft_len -= next - draft_cur;
+        }
         return MODE_COMPOSE;
     }
     if (ch == '\t') {
@@ -491,11 +530,13 @@ static int compose_key(int ch, int cur)
         snprintf(draft, sizeof draft, quick[quick_next], where);
         quick_next = (quick_next + 1) % NQUICK;
         draft_len = (int)strlen(draft);
+        draft_cur = draft_len;
         return MODE_COMPOSE;
     }
     if (ch >= 0x20 && ch <= 0xFF && ch != 0x7F && draft_len < LINE_TEXT_MAX - 1) {
-        draft[draft_len++] = (char)ch;
-        draft[draft_len] = 0;
+        memmove(draft + draft_cur + 1, draft + draft_cur, (size_t)(draft_len - draft_cur + 1));
+        draft[draft_cur++] = (char)ch;
+        draft_len++;
     }
     return MODE_COMPOSE;
 }
