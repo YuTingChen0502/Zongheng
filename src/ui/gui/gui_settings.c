@@ -162,7 +162,7 @@ const char *gfx_renderer(void) { return renderer; }
 
 bool gfx_software(void)
 {
-    static const char *const soft[] = {"llvmpipe", "softpipe", "SwiftShader", "Software Rasterizer", "GDI Generic"};
+    static const char *const soft[] = {"llvmpipe", "softpipe", "swrast", "lavapipe", "SwiftShader", "Software Rasterizer", "GDI Generic"};
     for (size_t i = 0; i < sizeof soft / sizeof soft[0]; i++)
         if (strstr(renderer, soft[i]))
             return true;

@@ -77,6 +77,7 @@ typedef struct {
     /* sound & theme */
     bool muted;
     int theme;               /* THEME_CLASSIC or THEME_GUFENG */
+    bool sw_renderer;        /* 畫質：低 this frame (gfx_low): the board takes its cheaper paths */
 
     /* a tool's own panel over the match screen (zh-lab); widgets under it ignore the mouse */
     Rectangle extra;         /* where it was drawn last frame, width 0 if none */
