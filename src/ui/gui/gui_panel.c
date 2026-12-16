@@ -271,7 +271,7 @@ static float actions(float x, float y, float w)
         const char *label, *tip;
         Color tint;
     } b[6] = {
-        {"聯手 A", "加入游標城裡最強的另一方；人不在那裡就先派過去，抵達時聯手（R4.2）", C_GREEN},
+        {"聯手 A", "選游標那座城裡的一方加入；人不在那裡就先派過去，抵達時聯手（R4.2）", C_GREEN},
         {"倒戈 D", "離開所有聯手並立刻開火：不拿戰功且全場曝光（R4.7）", C_RED},
         {"允許 P", "選一位玩家，允許/取消他加入你（R4.1）", C_GREEN},
         {in_line ? "掛斷 C" : "密線 C", "打密線給一位玩家，或掛斷目前的密線（R6.4）；通話中按 V 開語音（需要 sox）",

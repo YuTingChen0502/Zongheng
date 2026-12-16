@@ -108,10 +108,14 @@ bool ui_queue_move(int from, int count, int dest)
     return ok;
 }
 
-bool ui_queue_join(int region)
+bool ui_queue_join(int region, int leader)
 {
     pthread_mutex_lock(&G.mx);
-    int size, leader = (G.state == C_RUNNING && !G.world.eliminated[G.me]) ? strongest_other(region, G.me, &size) : NO_PLAYER;
+    int size;
+    if (G.state != C_RUNNING || G.world.eliminated[G.me] || leader == G.me || leader >= G.n)
+        leader = NO_PLAYER;
+    else if (leader < 0)
+        leader = strongest_other(region, G.me, &size);
     if (leader >= 0)
         queue_join(leader, region);
     pthread_mutex_unlock(&G.mx);
