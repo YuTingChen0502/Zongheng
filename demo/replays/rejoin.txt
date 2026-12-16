@@ -13,7 +13,7 @@ highlights:
   tick   233  fight in N1, winner B
   tick   234  fight in N2, winner C
   tick   237  fight in N3, winner D
-replay: 4 players, seed 164df7c37d973fd0, 941 records, tick 240/240, fingerprint 9b3b428a704c4f97
+replay: 4 players, seed 164df7c37d973fd0, 941 records, tick 240/240, fingerprint afa63439333bc18f
   A offline from tick 43
   A back from tick 56
   A score 192.00 units 11 (rejoined)

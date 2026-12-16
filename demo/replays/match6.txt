@@ -314,7 +314,7 @@ highlights:
   tick  1192  fight in N3, winner C
   tick  1196  fight in P6, winner C
   tick  1196  fight in G3, winner C
-replay: 6 players, seed 4de4aa4373d48324, 7188 records, tick 1200/1200, fingerprint fcd496f070c4eefa
+replay: 6 players, seed 4de4aa4373d48324, 7188 records, tick 1200/1200, fingerprint 33103ca6d134725b
   A score 1585.58 units 2
   B score 416.47 units 0
   C score 7027.54 units 223

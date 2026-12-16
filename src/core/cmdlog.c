@@ -146,7 +146,6 @@ int cmdlog_reveal_dest(const CmdLog *c, const World *w, const Map *m, const Marc
 {
     if (!c || !w || !m || !mv || !mv->used || mv->follow >= 0)
         return -1;
-    (void)m; /* the legal destinations were fixed in mv->reach when it left (R3.2) */
     int32_t t = mv->arrive_tick;
     int player = mv->player;
     if (t < c->cmd_delay || !in_range(c, t, player))
@@ -169,7 +168,7 @@ int cmdlog_reveal_dest(const CmdLog *c, const World *w, const Map *m, const Marc
     for (int i = 0; i < tc->n; i++) {
         const Cmd *cmd = &tc->cmd[i];
         if (cmd->op == CMD_REVEAL && cmd->u.reveal.depart_id == mv->depart_id) {
-            if (cmd->u.reveal.dest >= MAX_R || !(mv->reach >> cmd->u.reveal.dest & 1u))
+            if (!map_adjacent(m, mv->from, cmd->u.reveal.dest))
                 return -1;
             uint8_t h[COMMIT_LEN];
             engine_commit(cmd->u.reveal.dest, cmd->u.reveal.nonce, mv->depart_id, h);

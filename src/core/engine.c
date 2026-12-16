@@ -409,7 +409,7 @@ static int free_march(const World *w)
 }
 
 /* R3.2 departure; a leader takes the alliance's members along (R4.4). */
-static void depart(World *w, const Map *m, const Params *p, int k, const Cmd *c, Events *out)
+static void depart(World *w, const Params *p, int k, const Cmd *c, Events *out)
 {
     int from = c->u.depart.from;
     Region *g = &w->region[from];
@@ -432,7 +432,6 @@ static void depart(World *w, const Map *m, const Params *p, int k, const Cmd *c,
     mv->arrive_tick = w->tick + p->march_ticks;
     mv->dest = -1;
     mv->follow = -1;
-    mv->reach = engine_reach(w, m, k, from); /* fixed now, so a cut road later never strands the march */
     memcpy(mv->commit, c->u.depart.commit, COMMIT_LEN);
     g->units[k] = (uint16_t)(g->units[k] - c->u.depart.count);
     emit(out, EV_DEPART, from, k, NO_PLAYER, mv->count);
@@ -466,6 +465,7 @@ static void depart(World *w, const Map *m, const Params *p, int k, const Cmd *c,
  * Each kind is applied for every player (lowest id first, R7.3) before the next kind. */
 static void step_commands(World *w, const Map *m, const Params *p, Scratch *sc, Events *out)
 {
+    (void)m;
     const TickInput *in = sc->in;
     static const uint8_t order[] = {CMD_ALLOW, CMD_DEFECT, CMD_JOIN, CMD_LINE, CMD_CARD, CMD_DEPART};
     for (size_t o = 0; o < sizeof order; o++) {
@@ -504,7 +504,7 @@ static void step_commands(World *w, const Map *m, const Params *p, Scratch *sc, 
                     }
                     break;
                 case CMD_DEPART:
-                    depart(w, m, p, k, c, out);
+                    depart(w, p, k, c, out);
                     break;
                 }
             }
@@ -526,8 +526,7 @@ static const Cmd *find_reveal(const TickInput *in, int player, uint16_t depart_i
 static int reveal_dest(const World *w, const Map *m, const Scratch *sc, const March *mv, Events *out)
 {
     const Cmd *rv = find_reveal(sc->in, mv->player, mv->depart_id);
-    (void)m;
-    if (rv && rv->u.reveal.dest < MAX_R && (mv->reach >> rv->u.reveal.dest & 1u)) {
+    if (rv && map_adjacent(m, mv->from, rv->u.reveal.dest)) {
         uint8_t h[COMMIT_LEN];
         engine_commit(rv->u.reveal.dest, rv->u.reveal.nonce, mv->depart_id, h);
         if (memcmp(h, mv->commit, COMMIT_LEN) == 0)
@@ -993,7 +992,6 @@ uint64_t world_fingerprint(const World *w)
         fnv(&h, &mv->arrive_tick, sizeof mv->arrive_tick);
         fnv(&h, &mv->defected, sizeof mv->defected);
         fnv(&h, &mv->follow, sizeof mv->follow);
-        fnv(&h, &mv->reach, sizeof mv->reach);
     }
     /* Alliances are public (R6.2) and drive every later fight; hashing them catches a
      * split the tick it happens instead of when unit counts finally differ. */
@@ -1023,6 +1021,38 @@ uint64_t world_fingerprint(const World *w)
      * (OpenTTD uses its RNG state as the whole desync checksum). */
     fnv(&h, &w->rng.s, sizeof w->rng.s);
     return h;
+}
+
+int engine_route(const World *w, const Map *m, int player, int from, int dest, uint8_t *path, int max)
+{
+    if (!w || !m || from < 0 || from >= m->n || dest < 0 || dest >= m->n || from == dest)
+        return 0;
+    int prev[MAX_R], queue[MAX_R], head = 0, tail = 0;
+    for (int r = 0; r < m->n; r++)
+        prev[r] = -2;
+    prev[from] = -1;
+    queue[tail++] = from;
+    while (head < tail && prev[dest] == -2) {
+        int r = queue[head++];
+        for (int i = 0; i < m->nadj[r]; i++) {
+            int o = m->adj[r][i];
+            if (prev[o] != -2 || (o != dest && w->region[o].owner != player))
+                continue;
+            prev[o] = r;
+            queue[tail++] = o;
+        }
+    }
+    if (prev[dest] == -2)
+        return 0;
+    int n = 0;
+    for (int r = dest; r != from; r = prev[r])
+        n++;
+    if (n > max)
+        return 0;
+    int i = n;
+    for (int r = dest; r != from; r = prev[r])
+        path[--i] = (uint8_t)r;
+    return n;
 }
 
 uint64_t engine_reach(const World *w, const Map *m, int player, int from)

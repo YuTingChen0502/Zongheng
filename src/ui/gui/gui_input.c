@@ -216,7 +216,7 @@ static void select_or_send(int r)
         g.src = r; /* another of our stacks: pick that one instead */
         g.count = 0;
     } else {
-        flash("到不了：只能經自己的城池派過去");
+        flash("到不了：路上要都是自己的城池");
         sfx_play(SFX_ERROR);
     }
 }

@@ -156,7 +156,7 @@ Vector2 cell_hud_top(int r);
 float cell_proj_rad(int r);
 bool cell_in_front(int r);
 int cell_at(Vector2 p);
-/* R3.2: can our stack at src march to r (next to src, or next to a castle of ours connected to src)? */
+/* Can our stack at src be sent to r: a neighbour, or a 遠征 through our own castles (engine_route)? */
 bool can_send_to(int src, int r);
 void map_prepare_3d(void);
 void map_free(void);

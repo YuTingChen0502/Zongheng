@@ -58,7 +58,6 @@ typedef struct {
     uint8_t commit[COMMIT_LEN];
     bool defected;           /* defected while marching (R4.7) */
     int16_t follow;          /* slot of the leader march this one moves with (R4.4), -1 if own */
-    uint64_t reach;          /* R3.2: bit r set = r was a legal destination when it left (engine_reach) */
 } March;
 
 typedef struct {
@@ -132,13 +131,13 @@ bool engine_match_over(const World *w, const Params *p);
  * held by that owner), else NO_PLAYER. */
 int engine_hq_protected(const World *w, const Map *m, const Params *p, int r);
 uint64_t world_fingerprint(const World *w); /* public state only (5.8) */
-/* R3.2: where `player` may march from region `from` now: every castle next to `from` or next to a castle
- * of theirs connected to `from` through their own castles. Bit r set = r is a legal destination. */
+
+/* Long-distance orders (遠征, played by the client as one adjacent march after another; the rules
+ * still only move to a neighbour, R3.2). A route may pass only through `player`'s own castles.
+ * engine_route: the castles after `from` on a shortest such route to `dest`, written to path (up to max),
+ * returns how many (dest last), or 0 if there is none. engine_reach: bit r set = a route to r exists. */
+int engine_route(const World *w, const Map *m, int player, int from, int dest, uint8_t *path, int max);
 uint64_t engine_reach(const World *w, const Map *m, int player, int from);
-static inline bool engine_can_reach(const World *w, const Map *m, int player, int from, int to)
-{
-    return to >= 0 && to < MAX_R && (engine_reach(w, m, player, from) >> to & 1u);
-}
 
 /* Can this command apply to this world? engine_step calls it on every command first
  * and drops the ones that fail (logged as EV_INVALID_CMD), identically on every client.

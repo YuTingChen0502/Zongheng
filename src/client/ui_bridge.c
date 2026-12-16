@@ -76,6 +76,14 @@ void ui_snapshot(UiSnapshot *s)
                 break;
             }
     }
+    s->nroute = 0;
+    for (int i = 0; i < UI_ROUTES; i++)
+        if (G.route[i].used) {
+            s->route[s->nroute].at = (int8_t)G.route[i].at;
+            s->route[s->nroute].dest = (int8_t)G.route[i].dest;
+            s->route[s->nroute].count = (int16_t)G.route[i].count;
+            s->nroute++;
+        }
     s->lobby_seats = G.lobby.seats;
     s->lobby_n = G.lobby.n;
     s->lobby_preset = G.lobby.preset;
@@ -116,7 +124,7 @@ void ui_snapshot(UiSnapshot *s)
 bool ui_queue_move(int from, int count, int dest)
 {
     pthread_mutex_lock(&G.mx);
-    bool ok = G.state == C_RUNNING && !G.world.eliminated[G.me] && queue_move(from, count, dest);
+    bool ok = G.state == C_RUNNING && !G.world.eliminated[G.me] && queue_route(from, count, dest);
     pthread_mutex_unlock(&G.mx);
     return ok;
 }

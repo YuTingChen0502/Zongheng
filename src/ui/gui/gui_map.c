@@ -615,7 +615,7 @@ bool can_send_to(int src, int r)
 {
     if (src < 0 || r < 0 || src == r || g.s.me < 0)
         return false;
-    return engine_can_reach(&g.s.world, &g.s.map, g.s.me, src, r);
+    return r < MAX_R && (engine_reach(&g.s.world, &g.s.map, g.s.me, src) >> r & 1u);
 }
 
 bool region_visible(int r) { return r >= 0 && r < g.s.map.n && g.v.visible[r]; }
@@ -4498,6 +4498,53 @@ static void arrow_2d(Vector2 a, Vector2 b, float thick, Color c)
     DrawTriangle(tip, l, rgt, c);
 }
 
+/* The way our men would march from src to dst (遠征: through our own castles, one leg per road), dashed,
+ * arrow on the last leg. Returns the number of legs, 0 if there is no way. */
+static int route_arrow(int src, int dst, float thick, Color c)
+{
+    uint8_t path[MAX_R];
+    int n = engine_route(&g.s.world, &g.s.map, g.s.me, src, dst, path, MAX_R);
+    if (n < 1 && map_adjacent(&g.s.map, src, dst)) {
+        path[0] = (uint8_t)dst;
+        n = 1;
+    }
+    int prev = src;
+    for (int i = 0; i < n; i++) {
+        if (cell_in_front(prev) && cell_in_front(path[i])) {
+            Vector2 a = cell_center(prev), b = cell_center(path[i]);
+            if (i == n - 1) {
+                arrow_2d(a, b, thick, c);
+            } else { /* a leg through our own castle: dashes, no head */
+                Vector2 d = {b.x - a.x, b.y - a.y};
+                float len = sqrtf(d.x * d.x + d.y * d.y);
+                if (len >= 1) {
+                    d.x /= len;
+                    d.y /= len;
+                    float dash = FS(10), off = fmodf((float)g.now * FS(34), dash * 2);
+                    for (float t = -dash * 2 + off; t < len; t += dash * 2) {
+                        float t0 = fmaxf(0, t), t1 = fminf(len, t + dash);
+                        if (t1 > t0)
+                            DrawLineEx((Vector2){a.x + d.x * t0, a.y + d.y * t0},
+                                       (Vector2){a.x + d.x * t1, a.y + d.y * t1}, thick, c);
+                    }
+                    DrawCircleV(b, thick * 1.6f, c);
+                }
+            }
+        }
+        prev = path[i];
+    }
+    return n;
+}
+
+/* "派 5" for a neighbour, "派 5 · 3 段 27 秒" for a 遠征 */
+static void send_label(char *out, size_t cap, int n, int legs)
+{
+    if (legs > 1)
+        snprintf(out, cap, "派 %d · %d 段 %d 秒", n, legs, legs * g.s.params.march_ticks / TICKS_PER_SEC);
+    else
+        snprintf(out, cap, "派 %d", n);
+}
+
 static Color mul_alpha(Color c, float a)
 {
     if (a >= 0.999f)
@@ -4799,10 +4846,11 @@ void map_draw(void)
                 continue;
             Vector2 oc = cell_center(o);
             int n = send_amount(active_src);
-            arrow_2d(sc, oc, FS(4), me_c);
-            char lab[24];
-            snprintf(lab, sizeof lab, "派 %d", n);
-            Rectangle t = {oc.x - FS(30), oc.y - FS(12), FS(60), FS(24)};
+            int legs = route_arrow(active_src, o, FS(4), me_c);
+            char lab[48];
+            send_label(lab, sizeof lab, n, legs);
+            float tw = legs > 1 ? FS(150) : FS(60);
+            Rectangle t = {oc.x - tw / 2, oc.y - FS(12), tw, FS(24)};
             DrawRectangleRounded(t, 0.5f, 6, C_INK);
             DrawRectangleRoundedLinesEx(t, 0.5f, 6, 1.0f, C_GOLD);
             text_center(lab, t, FS(15), C_TEXT);
@@ -4812,22 +4860,29 @@ void map_draw(void)
         Vector2 sc = cell_center(g.drag_src);
         Vector2 target = GetMousePosition();
         bool valid_target = g.hover >= 0 && can_send_to(g.drag_src, g.hover) && cell_in_front(g.hover);
-        if (valid_target)
+        int legs = 1;
+        if (valid_target) {
             target = cell_center(g.hover);
-        arrow_2d(sc, target, FS(4.5f), valid_target ? me_c : Fade(me_c, 0.55f));
+            legs = route_arrow(g.drag_src, g.hover, FS(4.5f), me_c);
+        } else {
+            arrow_2d(sc, target, FS(4.5f), Fade(me_c, 0.55f));
+        }
         int n = send_amount(g.drag_src);
         if (n > 0) {
             Vector2 mid = {(sc.x + target.x) * 0.5f, (sc.y + target.y) * 0.5f};
-            char lab[24];
-            snprintf(lab, sizeof lab, "派 %d", n);
-            Rectangle t = {mid.x - FS(30), mid.y - FS(12), FS(60), FS(24)};
+            char lab[48];
+            send_label(lab, sizeof lab, n, legs);
+            float tw = legs > 1 ? FS(150) : FS(60);
+            Rectangle t = {mid.x - tw / 2, mid.y - FS(12), tw, FS(24)};
             DrawRectangleRounded(t, 0.5f, 6, C_INK);
             DrawRectangleRoundedLinesEx(t, 0.5f, 6, 1.0f, C_GOLD);
             text_center(lab, t, FS(15), C_TEXT);
         }
     }
 
-    /* 4. 2D march counters */
+    /* 4. 2D march counters, and the rest of the way of our 遠征 orders */
+    for (int i = 0; i < g.s.nroute && !g.s.replay; i++)
+        route_arrow(g.s.route[i].at, g.s.route[i].dest, FS(2.5f), Fade(me_c, 0.6f));
     draw_marches_hud(clip);
 
     /* 5. subtle camera control hint in bottom-right corner */

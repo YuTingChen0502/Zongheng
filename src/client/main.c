@@ -335,6 +335,7 @@ void ui_reset(void)
     memset(G.ncmd, 0, sizeof G.ncmd);
     memset(G.queue, 0, sizeof G.queue);
     memset(G.reveal, 0, sizeof G.reveal);
+    memset(G.route, 0, sizeof G.route);
     memset(G.snap, 0, sizeof G.snap);
     memset(G.in_hist, 0, sizeof G.in_hist);
     memset(G.hand, 0, sizeof G.hand);

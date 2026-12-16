@@ -94,28 +94,19 @@ int main(void)
     march(0, 0, 2, 3, 2, 2, 3, true); /* honest commitment, but region 2 is not adjacent to 0 */
     CHECK(w.region[0].units[0] == p.start_units && w.region[2].units[0] == 0);
 
-    /* R3.2: through a chain of own castles a march reaches any castle next to that chain */
+    /* 遠征 helpers: a route may pass only through own castles, and ends at the target */
     reset();
-    CHECK(engine_reach(&w, &m, 0, 0) == (1u << 1));
-    w.region[1].owner = 0;
-    CHECK(engine_reach(&w, &m, 0, 0) == ((1u << 1) | (1u << 2)));
-    CHECK(engine_can_reach(&w, &m, 0, 0, 2) && !engine_can_reach(&w, &m, 0, 0, 3));
-    CHECK(engine_reach(&w, &m, 1, 0) == (1u << 1)); /* someone else's castles are no road */
-    w.region[2].neutral_units = 0;
-    march(0, 0, 2, 3, 2, 2, 3, true);
-    CHECK(w.region[2].units[0] == 2 && w.region[0].units[0] == p.start_units - 2);
-    /* the reach is fixed when it leaves: losing the castle on the way does not turn it back */
-    reset();
-    w.region[1].owner = 0;
-    w.region[2].neutral_units = 0;
-    add_depart(0, 0, 2, 5, 2);
-    step();
-    w.region[1].owner = NO_PLAYER;
-    while (w.tick < p.march_ticks)
-        step();
-    add_reveal(0, 5, 2, 5);
-    step();
-    CHECK(w.region[2].units[0] == 2 && !saw(EV_REVEAL_FAIL));
+    {
+        uint8_t path[MAX_R];
+        CHECK(engine_route(&w, &m, 0, 0, 1, path, MAX_R) == 1 && path[0] == 1);
+        CHECK(engine_route(&w, &m, 0, 0, 2, path, MAX_R) == 0); /* castle 1 is not ours */
+        CHECK(engine_reach(&w, &m, 0, 0) == (1u << 1));
+        w.region[1].owner = 0;
+        CHECK(engine_route(&w, &m, 0, 0, 2, path, MAX_R) == 2 && path[0] == 1 && path[1] == 2);
+        CHECK(engine_route(&w, &m, 0, 0, 3, path, MAX_R) == 0);
+        CHECK(engine_reach(&w, &m, 0, 0) == ((1u << 1) | (1u << 2)));
+        CHECK(engine_route(&w, &m, 1, 0, 2, path, MAX_R) == 0); /* someone else's castles are no road */
+    }
 
     /* Two departures in one tick cannot spend the same units */
     reset();
