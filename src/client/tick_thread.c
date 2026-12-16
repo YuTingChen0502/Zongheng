@@ -85,11 +85,11 @@ static void log_events(const Events *ev, const View *before, const View *after)
             break;
         case EV_ELIMINATED:
             tone = TONE_BAD;
-            snprintf(line, sizeof line, "%s 全軍覆沒，已淘汰轉為觀戰", who);
+            snprintf(line, sizeof line, "%s 全軍覆沒，就此覆滅（轉為觀戰）", who);
             break;
         case EV_REFILL:
             if (e->a == G.me)
-                snprintf(line, sizeof line, "城池產兵 +1（%s）", rn);
+                snprintf(line, sizeof line, "城池徵兵 +1（%s）", rn);
             break;
         case EV_ENDGAME:
             tone = TONE_BAD;
@@ -108,23 +108,23 @@ static void log_events(const Events *ev, const View *before, const View *after)
                 break;
             tone = e->a == G.me || e->b == G.me ? TONE_GOOD : TONE_PLAIN;
             if (e->value)
-                snprintf(line, sizeof line, "%s 加入 %s 的聯手（%s）", who, pn(e->b), rn);
+                snprintf(line, sizeof line, "%s 投入 %s 的盟軍（%s）", who, pn(e->b), rn);
             else
-                snprintf(line, sizeof line, "%s 不讓 %s 加入聯手（%s）", pn(e->b), who, rn);
+                snprintf(line, sizeof line, "%s 不許 %s 結盟（%s）", pn(e->b), who, rn);
             break;
         case EV_DEFECT:
             if (!seen && e->a != G.me && e->b != G.me)
                 break;
             tone = TONE_BAD;
-            snprintf(line, sizeof line, "%s 倒戈！在 %s 離開聯手", who, rn);
+            snprintf(line, sizeof line, "%s 倒戈！在 %s 背盟", who, rn);
             break;
         case EV_LEADER:
             if (seen)
-                snprintf(line, sizeof line, "%s 的聯手改由 %s 帶頭", rn, who);
+                snprintf(line, sizeof line, "%s 的盟軍改由 %s 為盟主", rn, who);
             break;
         case EV_LINE_OPEN: /* who talks to whom is public (R6.2) */
             tone = e->a == G.me || e->b == G.me ? TONE_LINE : TONE_PLAIN;
-            snprintf(line, sizeof line, "%s 與 %s 開始通密線", who, pn(e->b));
+            snprintf(line, sizeof line, "%s 遣密使與 %s 往來", who, pn(e->b));
             break;
         case EV_LINE_BUSY:
             if (e->a == G.me)
@@ -132,7 +132,7 @@ static void log_events(const Events *ev, const View *before, const View *after)
             break;
         case EV_LINE_CLOSE:
             tone = e->a == G.me || e->b == G.me ? TONE_LINE : TONE_PLAIN;
-            snprintf(line, sizeof line, "%s 掛斷與 %s 的密線", who, pn(e->b));
+            snprintf(line, sizeof line, "%s 召回與 %s 往來的密使", who, pn(e->b));
             break;
         case EV_CARD_USED: /* R6.2: public, kind hidden */
             snprintf(line, sizeof line, "%s 用了一張情報卡", who);

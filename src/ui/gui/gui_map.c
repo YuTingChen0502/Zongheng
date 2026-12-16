@@ -4706,7 +4706,7 @@ static void draw_marches_hud(Rectangle clip)
                          mv->count, fr, de, secs);
             else
                 snprintf(tipbuf, sizeof tipbuf,
-                         "%s 的 %d 人離開 %s，約 %.1f 秒後抵達某個鄰城（目的地保密，監視卡可揭曉）",
+                         "%s 的 %d 人離開 %s，約 %.1f 秒後抵達某個鄰城（目的地保密，斥候可揭曉）",
                          pname(mv->player), grp_count[i], fr, secs);
             tooltip_in(tipbuf, g.map);
             g.mouse_taken = true;
@@ -4841,7 +4841,7 @@ void map_draw_hover_card(void)
             any = true;
         }
     if (!vis)
-        n += snprintf(buf + n, sizeof buf - (size_t)n, "\n（迷霧中：派兵靠近或用監視卡查看）");
+        n += snprintf(buf + n, sizeof buf - (size_t)n, "\n（迷霧中：派兵靠近或派斥候查看）");
     (void)n;
     tooltip_in(buf, g.map);
 }

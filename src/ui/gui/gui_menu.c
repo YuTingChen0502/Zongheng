@@ -617,10 +617,10 @@ void lobby_card(void)
 
 /* ---------- in-match menu (Esc) ---------- */
 
-/* Returns 1 to close it, 2 for 設定, 3 for 離開這一局, 0 otherwise. */
+/* Returns 1 to close it, 2 for 設定, 3 for 返回封面, 4 for 離開遊戲, 0 otherwise. */
 int pause_card(void)
 {
-    Rectangle card = centered(440, 424);
+    Rectangle card = centered(440, 502);
     mcard(card);
     float W = card.width;
     font_face(FACE_THEME);
@@ -629,14 +629,17 @@ int pause_card(void)
     text_center("對局仍在進行，不會暫停", (Rectangle){card.x, card.y + FS(78), W, FS(22)}, FS(M_HINT), mhint());
     Rectangle b = {card.x + FS(40), card.y + FS(124), W - FS(80), FS(60)};
     int out = 0;
-    if (mbutton(b, "繼續", MB_PRIMARY, true))
+    if (mbutton(b, "返回", MB_PRIMARY, true))
         out = 1;
     b.y += FS(78);
     if (mbutton(b, "設定", MB_SECONDARY, true))
         out = 2;
     b.y += FS(78);
-    if (mbutton(b, "離開這一局", MB_DANGER, true))
+    if (mbutton(b, "返回封面", MB_SECONDARY, true))
         out = 3;
+    b.y += FS(78);
+    if (mbutton(b, "離開遊戲", MB_DANGER, true))
+        out = 4;
     return out;
 }
 

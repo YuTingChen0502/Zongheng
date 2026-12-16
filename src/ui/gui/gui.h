@@ -183,6 +183,7 @@ void act_watch(int r);
 void act_defect(void);
 void act_mode(int mode);
 void act_compose(void);
+void act_line(void);
 void ask_quit(void);
 void open_pause(void);         /* Esc / 選單: continue, settings, leave */
 void pause_back(void);

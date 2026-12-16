@@ -64,11 +64,11 @@ static void join_side(int r, int leader)
         sfx_play(SFX_ERROR);
         return;
     }
-    char m[96];
+    char m[160];
     if (g.s.world.region[r].units[g.s.me] == 0)
-        snprintf(m, sizeof m, "已表明要加入 %s，派人馬到這座城就會聯手（要他允許你）", pname(leader));
+        snprintf(m, sizeof m, "已表明要與 %s 結盟，人馬到了這座城就會會合（要他許盟）", pname(leader));
     else
-        snprintf(m, sizeof m, "已送出：加入 %s 帶頭的聯手", pname(leader));
+        snprintf(m, sizeof m, "已送出：投入 %s 的盟軍", pname(leader));
     flash(m);
 }
 
@@ -93,7 +93,7 @@ void act_watch(int r)
     if (!playing() || r < 0)
         return;
     if (!ui_use_watch(r)) {
-        flash("手上沒有監視卡（卡種還沒送到時請稍等）");
+        flash("手上沒有斥候卡（卡種還沒送到時請稍等）");
         sfx_play(SFX_ERROR);
     } else {
         sfx_play(SFX_CARD);
@@ -105,7 +105,7 @@ void act_defect(void)
     if (!playing())
         return;
     ui_queue_defect();
-    flash("已倒戈：離開所有聯手");
+    flash("已倒戈：脫離所有盟約");
 }
 
 void act_mode(int mode)
@@ -125,9 +125,32 @@ void act_compose(void)
         g.mode = MODE_COMPOSE;
         g.draft_blink = g.now;
     } else {
-        flash("先按 C（或「密線」）打密線給對方");
+        flash("先遣密使（C）去見對方");
         sfx_play(SFX_ERROR);
     }
+}
+
+/* C / the 遣使‧密函 button: no envoy out yet → pick whom to send one to (the letter box opens once the
+ * line is up); an envoy already there → write a letter (the box also recalls the envoy). */
+void act_line(void)
+{
+    if (!playing())
+        return;
+    if (g.s.world.line[g.s.me] >= 0)
+        act_compose();
+    else
+        act_mode(MODE_CALL);
+}
+
+static bool quit_to_menu; /* the confirm box is for 返回封面 rather than 離開遊戲 */
+
+static void confirm_quit(void)
+{
+    g.modal = MODAL_NONE;
+    if (quit_to_menu)
+        gui_to_menu();
+    else
+        ui_quit();
 }
 
 void ask_quit(void)
@@ -137,12 +160,16 @@ void ask_quit(void)
         return;
     }
     if (g.s.phase == 4 && !g.s.replay) {
+        quit_to_menu = false;
         g.modal = MODAL_QUIT;
         g.modal_frame = g.frame;
     } else {
         ui_quit();
     }
 }
+
+static int call_pending = -1; /* whom we just sent an envoy to */
+static double call_pending_until;
 
 static void pick_player(int k)
 {
@@ -159,7 +186,7 @@ static void pick_player(int k)
     if (g.mode == MODE_TAP2) {
         if (k != g.tap_first) {
             if (!ui_use_tap(g.tap_first, k)) {
-                flash("手上沒有監聽卡");
+                flash("手上沒有細作卡");
                 sfx_play(SFX_ERROR);
             } else {
                 sfx_play(SFX_CARD);
@@ -173,8 +200,13 @@ static void pick_player(int k)
             join_side(g.join_region, k);
         else if (g.mode == MODE_ALLOW)
             ui_toggle_allow(k);
-        else if (g.mode == MODE_CALL)
+        else if (g.mode == MODE_CALL) {
+            if (g.s.world.line[g.s.me] != k) { /* open the letter box once the envoy gets there */
+                call_pending = k;
+                call_pending_until = g.now + 5;
+            }
             ui_call(k);
+        }
     }
     g.mode = MODE_MAP;
     g.modal = MODAL_NONE;
@@ -433,7 +465,7 @@ static void compose_keys(void)
     }
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
         if (g.draft_len > 0 && !ui_send_line(g.draft)) {
-            flash("密線已斷，訊息沒送出");
+            flash("密使已斷，密函沒送出");
             sfx_play(SFX_ERROR);
         }
         g.draft_len = 0;
@@ -497,18 +529,14 @@ static void map_key(int ch)
     case 'a': act_join(g.cur); break;
     case 'd': act_defect(); break;
     case 'p': act_mode(MODE_ALLOW); break;
-    case 'c': act_mode(MODE_CALL); break;
+    case 'c': act_line(); break;
     case 'e': act_mode(MODE_TAP1); break;
     case 'w': act_watch(g.cur); break;
-    case 'm': act_compose(); break;
+    case 'm': act_line(); break;
     case '/':
     case '%':
         g.send_pct = g.send_pct == 50 ? 100 : 50;
-        flash(g.send_pct == 50 ? "預設派兵：50%" : "預設派兵：100%");
-        break;
-    case 'v':
-        if (!ui_voice())
-            flash("語音要先開密線（C），而且電腦要裝 sox");
+        flash(g.send_pct == 50 ? "預設出兵：半數" : "預設出兵：全軍");
         break;
     case ' ': select_or_send(g.cur); break;
     default:
@@ -519,6 +547,15 @@ static void map_key(int ch)
 
 void input_keys(void)
 {
+    if (call_pending >= 0) {
+        if (playing() && g.s.world.line[g.s.me] == call_pending && g.mode == MODE_MAP && g.modal == MODAL_NONE) {
+            g.mode = MODE_COMPOSE;
+            g.draft_blink = g.now;
+            call_pending = -1;
+        } else if (g.now > call_pending_until || !playing()) {
+            call_pending = -1;
+        }
+    }
     if (g.modal == MODAL_PAUSE) {
         if (IsKeyPressed(KEY_ESCAPE) && g.modal_frame != g.frame && !settings_typing())
             pause_back();
@@ -526,7 +563,7 @@ void input_keys(void)
     }
     if (g.modal == MODAL_QUIT) {
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_Y))
-            ui_quit();
+            confirm_quit();
         if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_N))
             g.modal = MODAL_NONE;
         while (GetCharPressed() > 0) {
@@ -536,7 +573,7 @@ void input_keys(void)
     if (g.mode == MODE_COMPOSE && playing()) {
         if (g.s.world.line[g.s.me] < 0) {
             g.mode = MODE_MAP; /* the other end hung up while we were typing */
-            flash("對方已掛斷密線");
+            flash("對方召回了密使");
         } else {
             compose_keys();
             return;
@@ -740,18 +777,25 @@ static void compose_box(void)
     if (mouse_in(r) && ui_live())
         g.mouse_taken = true;
     char head[64];
-    snprintf(head, sizeof head, "密線 → %s", peer >= 0 ? pname(peer) : "?");
+    snprintf(head, sizeof head, "密函 → %s", peer >= 0 ? pname(peer) : "?");
     text(head, r.x + FS(12), r.y + FS(8), FS(16), C_MAGENTA);
-    Rectangle field = {r.x + FS(12), r.y + FS(32), r.width - FS(170), FS(36)};
+    Rectangle field = {r.x + FS(12), r.y + FS(32), r.width - FS(246), FS(36)};
     DrawRectangleRounded(field, theme_is_gufeng() ? 0.10f : 0.3f, 6, C_FIELD_BG);
     if (theme_is_gufeng())
         DrawRectangleRoundedLinesEx(field, 0.10f, 6, 1.0f, Fade(C_EDGE, 0.65f));
     text_edit_draw(field, g.draft, &g.draft_cur, FS(18), true, &g.draft_blink, C_TEXT, C_MAGENTA);
     Rectangle send = {field.x + field.width + FS(8), field.y, FS(70), field.height};
-    Rectangle cancel = {send.x + FS(76), field.y, FS(66), field.height};
+    Rectangle recall = {send.x + FS(76), field.y, FS(70), field.height};
+    Rectangle cancel = {recall.x + FS(76), field.y, FS(66), field.height};
+    if (button(recall, "召回", true, false)) {
+        if (peer >= 0)
+            ui_call(peer); /* calling the one we are on with hangs up (R6.4) */
+        g.mode = MODE_MAP;
+        return;
+    }
     if (button_colored(send, "送出", C_MAGENTA, g.draft_len > 0)) {
         if (!ui_send_line(g.draft)) {
-            flash("密線已斷，訊息沒送出");
+            flash("密使已斷，密函沒送出");
             sfx_play(SFX_ERROR);
         }
         g.draft_len = 0;
@@ -834,8 +878,8 @@ static void context_menu(void)
         bool on;
     } items[] = {
         {can_send ? "派兵到這座城" : own ? "選取這座城的人馬" : "（這座城沒有你的人馬）", can_send || own},
-        {"聯手：選這座城裡的一方…", true},
-        {"用監視卡看這一帶", have_watch},
+        {"結盟：選這座城裡的一方…", true},
+        {"派斥候看這一帶", have_watch},
         {"取消", true},
     };
     int n = (int)(sizeof items / sizeof items[0]);
@@ -886,19 +930,19 @@ static void picker(void)
         char rn[REGION_NAME_LEN];
         gui_region_name(g.join_region, rn);
         join_sides(g.join_region, jcount);
-        snprintf(title, sizeof title, "在 %s 跟誰聯手？", rn);
-        hint = "選帶頭的人；他要先允許你（他按 P）才加得進去";
+        snprintf(title, sizeof title, "在 %s 與誰結盟？", rn);
+        hint = "選盟主；他要先許盟（他按 P）你才加得進去";
     } else if (g.mode == MODE_ALLOW) {
-        snprintf(title, sizeof title, "允許誰加入你？");
-        hint = "再選一次可以取消允許";
+        snprintf(title, sizeof title, "許誰與你結盟？");
+        hint = "再選一次可以撤回";
     } else if (g.mode == MODE_CALL) {
-        snprintf(title, sizeof title, "打密線給誰？");
-        hint = "正在通話的那位：選他就掛斷";
+        snprintf(title, sizeof title, "遣密使去見誰？");
+        hint = "接通後就能寫密函；正在往來的那位：選他就召回密使";
     } else if (g.mode == MODE_TAP1) {
-        snprintf(title, sizeof title, "監聽誰的密線？選第一個人");
-        hint = "他們之間的訊息會複製給你";
+        snprintf(title, sizeof title, "派細作盯誰？選第一個人");
+        hint = "他們之間的密函會抄送給你";
     } else {
-        snprintf(title, sizeof title, "監聽 %s 和誰？", pname(g.tap_first));
+        snprintf(title, sizeof title, "盯 %s 和誰之間的密函？", pname(g.tap_first));
         hint = "選第二個人";
     }
     float bw = FS(170), bh = FS(48), gap = FS(10);
@@ -926,11 +970,11 @@ static void picker(void)
             state = jst;
         }
         if (g.mode == MODE_ALLOW && k != me && (w->allow[me] >> k & 1))
-            state = "  允許中";
+            state = "  已許盟";
         if (g.mode == MODE_CALL && w->line[me] == k)
-            state = "  掛斷";
+            state = "  召回";
         else if (g.mode == MODE_CALL && w->line[k] >= 0 && k != me)
-            state = "  忙線";
+            state = "  密談中";
         snprintf(lab, sizeof lab, "%s%s", pname(k), k == me ? "（你）" : state);
         if (button_colored(b, lab, player_color(k), en)) {
             pick_player(k);
@@ -956,15 +1000,15 @@ static void quit_confirm(void)
         DrawRectangleRounded(box, 0.1f, 8, C_PANEL);
         DrawRectangleRoundedLinesEx(box, 0.1f, 8, 1, C_RED);
     }
-    text("離開這一局？", box.x + FS(24), box.y + FS(20), FS(22), C_TEXT);
+    text(quit_to_menu ? "返回封面？" : "離開遊戲？", box.x + FS(24), box.y + FS(20), FS(22), C_TEXT);
     text_wrap("離開後你算離線：人馬原地不動、行軍退回出發地，其他人照常繼續。", box.x + FS(24),
               box.y + FS(58), FS(16), box.width - FS(48), C_DIM, true);
     Rectangle stay = {box.x + box.width - FS(236), box.y + box.height - FS(58), FS(104), FS(40)};
     Rectangle leave = {box.x + box.width - FS(124), box.y + box.height - FS(58), FS(104), FS(40)};
-    if (button(stay, "繼續", true, false))
+    if (button(stay, "返回", true, false))
         g.modal = MODAL_NONE;
-    if (button_colored(leave, "離開", C_RED, true))
-        ui_quit();
+    if (button_colored(leave, quit_to_menu ? "返回封面" : "離開", C_RED, true))
+        confirm_quit();
 }
 
 /* ---------- pause menu (Esc): the match goes on, this only covers the screen ---------- */
@@ -1001,10 +1045,13 @@ static void pause_menu(void)
         if (settings_card(false))
             pause_back();
     } else {
-        switch (pause_card()) {
+        int out = pause_card();
+        switch (out) {
         case 1: g.modal = MODAL_NONE; break;
         case 2: pause_settings = true; break;
         case 3:
+        case 4:
+            quit_to_menu = out == 3;
             g.modal = MODAL_QUIT;
             g.modal_frame = g.frame;
             break;
