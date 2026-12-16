@@ -391,8 +391,10 @@ static float base_rad_3d(void)
     }
     float min_d = sqrtf(min_d2);
     float rad = min_d * (m->n > 14 ? 0.21f : 0.32f); /* big terrain maps: a little smaller, so walls and plaques fit */
-    if (rad < 0.18f)
-        rad = 0.18f;
+    if (m->n > 14 && rad > 0.20f)
+        rad = 0.20f; /* keep big maps airy even when their castles are spread far apart */
+    if (rad < 0.17f)
+        rad = 0.17f;
     if (rad > 0.56f)
         rad = 0.56f;
     return rad;
@@ -1457,12 +1459,13 @@ static void draw_castle_banner_3d(Vector3 base, float h, Color faction, float ph
     DrawTriangle3D(tip, m1, m0, ColorLerp(faction, C_GOLD, 0.18f));
 }
 
-static void draw_ink_hill_3d(Vector3 pos, float r, float h)
+/* pale 0..1: 0 = near ink, 1 = far hill fading into the paper (aerial perspective) */
+static void draw_ink_hill_tone_3d(Vector3 pos, float r, float h, float pale)
 {
     /* faceted blue-green ink-wash mountain peak with crisp ridge strokes */
-    Color mist = (Color){174, 182, 166, 68};
-    Color slope = (Color){132, 150, 134, 210};
-    Color edge = Fade((Color){68, 76, 68, 255}, 0.45f);
+    Color mist = Fade((Color){174, 182, 166, 68}, 1.0f - pale * 0.5f);
+    Color slope = ColorLerp((Color){132, 150, 134, 210}, (Color){196, 198, 186, 170}, pale);
+    Color edge = Fade((Color){68, 76, 68, 255}, 0.45f * (1.0f - pale * 0.6f));
     DrawCylinderEx((Vector3){pos.x, 0.006f, pos.z}, (Vector3){pos.x, 0.008f, pos.z}, r * 1.32f, r * 1.32f, 14, mist);
     Vector3 peak = {pos.x + r * 0.08f, h, pos.z - r * 0.06f};
     const int n = 6;
@@ -1475,6 +1478,32 @@ static void draw_ink_hill_3d(Vector3 pos, float r, float h)
         Vector3 v1 = {pos.x + cosf(a1) * r1, 0.008f, pos.z + sinf(a1) * r1};
         draw_tri_lit(v0, v1, peak, slope, edge);
     }
+}
+
+static void draw_ink_hill_3d(Vector3 pos, float r, float h) { draw_ink_hill_tone_3d(pos, r, h, 0.0f); }
+
+/* A natural clump: one main peak and one or two lower shoulders of different sizes, offset at random
+ * (from seed) - never a row of identical cones. size is the main peak's footprint radius. */
+static float hrnd(uint32_t *x)
+{
+    *x = *x * 1664525u + 1013904223u;
+    return (float)((*x >> 8) & 0xFFFF) / 65535.0f;
+}
+
+static void draw_hill_cluster_3d(Vector3 c, float size, float h, uint32_t seed, float pale)
+{
+    uint32_t x = seed * 2654435761u + 0x9E3779B9u;
+    int n = 2 + (int)(hrnd(&x) * 2.0f); /* 2 or 3 peaks */
+    float a0 = hrnd(&x) * 6.2831853f;
+    /* shoulders first (they sit behind or beside), the main peak last */
+    for (int i = 1; i < n; i++) {
+        float a = a0 + (float)i * (2.2f + hrnd(&x) * 0.8f);
+        float d = size * (0.75f + hrnd(&x) * 0.45f);
+        Vector3 p = {c.x + cosf(a) * d, 0.0f, c.z + sinf(a) * d};
+        draw_ink_hill_tone_3d(p, size * (0.55f + hrnd(&x) * 0.25f), h * (0.50f + hrnd(&x) * 0.25f),
+                              fminf(1.0f, pale + 0.15f));
+    }
+    draw_ink_hill_tone_3d(c, size, h * (0.9f + hrnd(&x) * 0.2f), pale);
 }
 
 /* ---------- procedural antique cartography ground & contiguous territory aura ---------- */
@@ -1551,32 +1580,122 @@ static float dist_to_seg2d(float px, float py, float ax, float ay, float bx, flo
     return sqrtf(qx * qx + qy * qy);
 }
 
+/* Smoothed map rivers, rebuilt when the map's river lines change. */
+#define RC_SUB 10
+#define RC_MAXP (MAX_TLINE_PTS * RC_SUB + 1)
+static struct {
+    uint32_t sig;
+    int nriv;
+    int n[MAX_TLINES];
+    float x[MAX_TLINES][RC_MAXP], z[MAX_TLINES][RC_MAXP], hw[MAX_TLINES][RC_MAXP];
+} rc;
+
+static int river_cache_build(const Map *m)
+{
+    uint32_t sig = 2166136261u;
+    int nriv = 0;
+    for (int k = 0; k < m->ntlines; k++) {
+        if (m->tline_kind[k] != TLINE_RIVER)
+            continue;
+        nriv++;
+        for (int i = 0; i < m->tline_n[k]; i++) {
+            sig = (sig ^ (uint32_t)(m->tline_x[k][i] * 10000.0f)) * 16777619u;
+            sig = (sig ^ (uint32_t)(m->tline_y[k][i] * 10000.0f)) * 16777619u;
+        }
+    }
+    if (nriv == 0)
+        return 0;
+    if (sig == rc.sig && rc.nriv == nriv)
+        return 1;
+    rc.sig = sig;
+    rc.nriv = 0;
+    for (int k = 0; k < m->ntlines; k++) {
+        if (m->tline_kind[k] != TLINE_RIVER)
+            continue;
+        int seen = rc.nriv;
+        float base = seen == 0 ? 0.12f : seen == 2 ? 0.13f : 0.060f;
+        int np = m->tline_n[k];
+        float px[MAX_TLINE_PTS], pz[MAX_TLINE_PTS];
+        for (int i = 0; i < np; i++) {
+            px[i] = (m->tline_x[k][i] - 0.5f) * 8.0f;
+            pz[i] = (m->tline_y[k][i] - 0.5f) * 8.0f;
+        }
+        int out = 0;
+        float total = 0.0f, len[RC_MAXP];
+        for (int i = 0; i + 1 < np; i++) {
+            float x0 = px[i > 0 ? i - 1 : 0], z0 = pz[i > 0 ? i - 1 : 0];
+            float x1 = px[i], z1 = pz[i], x2 = px[i + 1], z2 = pz[i + 1];
+            float x3 = px[i + 2 < np ? i + 2 : np - 1], z3 = pz[i + 2 < np ? i + 2 : np - 1];
+            for (int j = 0; j < RC_SUB; j++) {
+                float t = (float)j / RC_SUB, t2 = t * t, t3 = t2 * t;
+                float x = 0.5f * (2 * x1 + (-x0 + x2) * t + (2 * x0 - 5 * x1 + 4 * x2 - x3) * t2 +
+                                  (-x0 + 3 * x1 - 3 * x2 + x3) * t3);
+                float z = 0.5f * (2 * z1 + (-z0 + z2) * t + (2 * z0 - 5 * z1 + 4 * z2 - z3) * t2 +
+                                  (-z0 + 3 * z1 - 3 * z2 + z3) * t3);
+                if (out > 0)
+                    total += sqrtf((x - rc.x[seen][out - 1]) * (x - rc.x[seen][out - 1]) +
+                                   (z - rc.z[seen][out - 1]) * (z - rc.z[seen][out - 1]));
+                len[out] = total;
+                rc.x[seen][out] = x;
+                rc.z[seen][out] = z;
+                out++;
+            }
+        }
+        rc.x[seen][out] = px[np - 1];
+        rc.z[seen][out] = pz[np - 1];
+        total += sqrtf((px[np - 1] - rc.x[seen][out - 1]) * (px[np - 1] - rc.x[seen][out - 1]) +
+                       (pz[np - 1] - rc.z[seen][out - 1]) * (pz[np - 1] - rc.z[seen][out - 1]));
+        len[out] = total;
+        out++;
+        /* gentle meander perpendicular to the course (ends stay put so confluences still meet) and a channel
+         * that widens from source to mouth */
+        float ox[RC_MAXP], oz[RC_MAXP];
+        for (int i = 0; i < out; i++) {
+            int a = i > 0 ? i - 1 : 0, b = i + 1 < out ? i + 1 : out - 1;
+            float dx = rc.x[seen][b] - rc.x[seen][a], dz = rc.z[seen][b] - rc.z[seen][a];
+            float dl = sqrtf(dx * dx + dz * dz);
+            float u = total > 0.0f ? len[i] / total : 0.0f;
+            float amp = 0.07f * sinf(u * 3.14159f) * sinf(len[i] * 3.1f + (float)seen * 1.7f);
+            ox[i] = rc.x[seen][i] + (dl > 1e-6f ? -dz / dl * amp : 0.0f);
+            oz[i] = rc.z[seen][i] + (dl > 1e-6f ? dx / dl * amp : 0.0f);
+            rc.hw[seen][i] = base * (0.45f + 0.55f * sqrtf(u));
+        }
+        for (int i = 0; i < out; i++) {
+            rc.x[seen][i] = ox[i];
+            rc.z[seen][i] = oz[i];
+        }
+        rc.n[seen] = out;
+        rc.nriv++;
+    }
+    return 1;
+}
+
 /* Winding river distance + channel half-width in world coordinates [-5, 5]^2 */
 static float sample_river_dist(float wx, float wz, float *out_hw)
 {
     /* Maps that draw their own rivers ("river" lines, e.g. 黃河 and 長江 on 戰國七雄) replace the default pair:
-     * the first river is the widest, later ones are tributaries. */
+     * the first river is the widest, the third (長江) wide too, the rest are tributaries. Each line is a few
+     * control points; it is drawn as a smooth Catmull-Rom curve with a gentle meander, thin at its source
+     * (first point) and widening downstream. */
     {
         const Map *m = &g.s.map;
-        float best = 1e9f, best_ratio = 1e9f, best_hw = 0.1f;
-        int seen = 0;
-        for (int k = 0; k < m->ntlines; k++) {
-            if (m->tline_kind[k] != TLINE_RIVER)
-                continue;
-            float hw = seen == 0 ? 0.11f : seen == 2 ? 0.13f : 0.065f;
-            seen++;
-            for (int i = 0; i + 1 < m->tline_n[k]; i++) {
-                float ax = (m->tline_x[k][i] - 0.5f) * 8.0f, az = (m->tline_y[k][i] - 0.5f) * 8.0f;
-                float bx = (m->tline_x[k][i + 1] - 0.5f) * 8.0f, bz = (m->tline_y[k][i + 1] - 0.5f) * 8.0f;
-                float d = dist_to_seg2d(wx, wz, ax, az, bx, bz);
-                if (d / hw < best_ratio) {
-                    best_ratio = d / hw;
-                    best = d;
-                    best_hw = hw;
+        if (river_cache_build(m)) {
+            float best = 1e9f, best_ratio = 1e9f, best_hw = 0.1f;
+            for (int k = 0; k < rc.nriv; k++) {
+                for (int i = 0; i + 1 < rc.n[k]; i++) {
+                    float ax = rc.x[k][i], az = rc.z[k][i], bx = rc.x[k][i + 1], bz = rc.z[k][i + 1];
+                    /* cheap reject: farther than any channel could matter */
+                    if (fabsf(wx - ax) > 1.2f && fabsf(wx - bx) > 1.2f && (wx - ax) * (wx - bx) > 0.0f)
+                        continue;
+                    float d = dist_to_seg2d(wx, wz, ax, az, bx, bz);
+                    float hw = rc.hw[k][i];
+                    if (d / hw < best_ratio) {
+                        best_ratio = d / hw;
+                        best = d;
+                        best_hw = hw;
+                    }
                 }
             }
-        }
-        if (seen > 0) {
             *out_hw = best_hw;
             return best;
         }
@@ -2378,6 +2497,10 @@ static void draw_terrain_extras_3d(int r, Vector3 c, float rad, bool vis, Color 
                          c.z + pz * rad * 2.30f * (float)sgn + dz * rad * 0.18f};
             draw_wall_run_3d(a, b, thick, h, wall_c, top_c, cap_c, ink_edge);
             draw_watch_tower_3d(b, rad * 0.17f, h + 0.10f, stone, top_c, tile_c, ridge_c, ink_edge);
+            /* the wall runs into a clump of mountains, lower than the castle so the castle stays the subject */
+            Vector3 hc = {b.x + px * rad * 0.80f * (float)sgn - dx * rad * 0.15f, 0.0f,
+                          b.z + pz * rad * 0.80f * (float)sgn - dz * rad * 0.15f};
+            draw_hill_cluster_3d(hc, rad * 0.85f, 0.34f, (uint32_t)(r * 2 + (sgn > 0)), 0.0f);
         }
     } else {
         float R = rad * 1.45f, h = 0.20f, thick = rad * 0.13f, gap = rad * 0.30f;
@@ -3494,18 +3617,19 @@ static bool draw_map_ranges_3d(void)
             float ax = (m->tline_x[k][i] - 0.5f) * 8.0f, az = (m->tline_y[k][i] - 0.5f) * 8.0f;
             float bx = (m->tline_x[k][i + 1] - 0.5f) * 8.0f, bz = (m->tline_y[k][i + 1] - 0.5f) * 8.0f;
             float len = sqrtf((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
-            int steps = (int)(len / (rad * 0.75f));
+            /* clumps every ~2.6 castle radii with jitter along and across the line, alternately near and far */
+            int steps = (int)(len / (rad * 2.6f));
             if (steps < 1)
                 steps = 1;
             for (int s2 = 0; s2 < steps; s2++) {
-                float t = (float)s2 / (float)steps;
                 uint32_t hsh = (uint32_t)(k * 977 + i * 131 + s2 * 31 + 7) * 2654435761u;
                 float jr = (float)((hsh >> 8) & 255) / 255.0f, jh = (float)((hsh >> 16) & 255) / 255.0f;
-                float jo = ((float)((hsh >> 24) & 255) / 255.0f - 0.5f) * rad * 0.6f;
+                float jo = ((float)((hsh >> 24) & 255) / 255.0f - 0.5f) * rad * 0.9f;
+                float t = ((float)s2 + 0.3f + 0.4f * jr) / (float)steps;
                 float nx = -(bz - az) / len, nz = (bx - ax) / len;
                 Vector3 pt = {ax + (bx - ax) * t + nx * jo, 0.0f, az + (bz - az) * t + nz * jo};
                 if (hill_spot_clear(pt, rad))
-                    draw_ink_hill_3d(pt, rad * (0.70f + 0.35f * jr), 0.30f + 0.24f * jh);
+                    draw_hill_cluster_3d(pt, rad * (0.70f + 0.30f * jh), 0.26f + 0.10f * jh, hsh, (s2 % 2) ? 0.40f : 0.05f);
             }
         }
     }
@@ -3550,40 +3674,16 @@ static void draw_pass_ranges_3d(void)
         float db0 = (eb0.x - ca.x) * (eb0.x - ca.x) + (eb0.z - ca.z) * (eb0.z - ca.z);
         float db1 = (eb1.x - ca.x) * (eb1.x - ca.x) + (eb1.z - ca.z) * (eb1.z - ca.z);
         Vector3 s0 = da0 < da1 ? ea0 : ea1, s1 = db0 < db1 ? eb0 : eb1;
-        /* walk round the centre (polar interpolation, counter-clockwise from a to b) */
+        /* halfway round the centre between the two walls: one far, pale clump. The gap between the clumps is
+         * left empty on purpose (留白): the eye joins them into a range without a fence of identical cones. */
         float a0 = atan2f(s0.z, s0.x), a1 = atan2f(s1.z, s1.x);
         while (a1 <= a0)
             a1 += 6.283185f;
         float r0 = sqrtf(s0.x * s0.x + s0.z * s0.z), r1 = sqrtf(s1.x * s1.x + s1.z * s1.z);
-        float arc = (a1 - a0) * (r0 + r1) * 0.5f;
-        int steps = (int)(arc / (rad * 0.85f));
-        if (steps < 1)
-            steps = 1;
-        for (int k = 0; k <= steps; k++) {
-            float t = (float)k / (float)steps;
-            float an = a0 + (a1 - a0) * t, rr = r0 + (r1 - r0) * t;
-            uint32_t hsh = (uint32_t)(a * 131 + k * 31 + i * 7) * 2654435761u;
-            float jr = (float)((hsh >> 8) & 255) / 255.0f, jh = (float)((hsh >> 16) & 255) / 255.0f;
-            rr += (jr - 0.5f) * rad * 0.35f;
-            Vector3 pt = {cosf(an) * rr, 0.0f, sinf(an) * rr};
-            bool clear = true;
-            for (int q = 0; q < m->n && clear; q++) {
-                Vector3 cq = castle_pos_3d(q, 0.0f);
-                float dxq = pt.x - cq.x, dzq = pt.z - cq.z;
-                if (dxq * dxq + dzq * dzq < (castle_rad_3d(q) * 1.5f) * (castle_rad_3d(q) * 1.5f))
-                    clear = false;
-                for (int e = 0; e < m->nadj[q] && clear; e++) {
-                    int o = m->adj[q][e];
-                    if (o <= q)
-                        continue;
-                    Vector3 co = castle_pos_3d(o, 0.0f);
-                    if (dist_to_seg2d(pt.x, pt.z, cq.x, cq.z, co.x, co.z) < rad * 0.62f)
-                        clear = false;
-                }
-            }
-            if (clear)
-                draw_ink_hill_3d(pt, rad * (0.62f + 0.30f * jr), 0.26f + 0.20f * jh);
-        }
+        float an = (a0 + a1) * 0.5f, rr = (r0 + r1) * 0.5f;
+        Vector3 pt = {cosf(an) * rr, 0.0f, sinf(an) * rr};
+        if (hill_spot_clear(pt, rad))
+            draw_hill_cluster_3d(pt, rad * 0.75f, 0.24f, (uint32_t)(a * 31 + b * 7 + 3), 0.45f);
     }
 }
 

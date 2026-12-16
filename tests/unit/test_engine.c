@@ -36,7 +36,7 @@ int main(void)
         CHECK(map_load_grid(&m, "maps/std8.txt", 8, err, sizeof err) == 0 && m.graph && m.n == 28);
         CHECK(map_load_grid(&m, "maps/classic/std6.txt", 6, err, sizeof err) == 0 && m.graph && m.n == 12);
         /* 戰國七雄: 7 capitals, scenery lines, title; with 4 players the other capitals stay neutral */
-        CHECK(map_load_grid(&m, "maps/qixiong7.txt", 7, err, sizeof err) == 0 && m.n == 23 && m.ntlines == 9);
+        CHECK(map_load_grid(&m, "maps/qixiong7.txt", 7, err, sizeof err) == 0 && m.n == 20 && m.ntlines == 9);
         CHECK(strcmp(m.title, "戰國七雄") == 0 && m.tline_kind[0] == TLINE_RIVER && m.tline_kind[8] == TLINE_RANGE);
         CHECK(map_load_grid(&m, "maps/qixiong7.txt", 4, err, sizeof err) == 0 && m.type[4] == REGION_NEUTRAL);
         CHECK(map_load_grid(&m, "maps/qixiong7.txt", 8, err, sizeof err) == -1); /* only seven capitals */
