@@ -214,6 +214,8 @@ float fx_spawn_fx(int region, Color *c, bool *mine)
 
 static void shake(float mag, float t)
 {
+    if (!cfg.shake) /* 設定 → 畫面 → 畫面晃動 */
+        return;
     if (mag > shake_mag || shake_t <= 0)
         shake_mag = mag;
     if (t > shake_t)
