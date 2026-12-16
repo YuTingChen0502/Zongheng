@@ -66,9 +66,9 @@ static void join_side(int r, int leader)
     }
     char m[96];
     if (g.s.world.region[r].units[g.s.me] == 0)
-        snprintf(m, sizeof m, "已表明要加入 %c，派人馬到這座城就會聯手（要他允許你）", pletter(leader));
+        snprintf(m, sizeof m, "已表明要加入 %s，派人馬到這座城就會聯手（要他允許你）", pname(leader));
     else
-        snprintf(m, sizeof m, "已送出：加入 %c 帶頭的聯手", pletter(leader));
+        snprintf(m, sizeof m, "已送出：加入 %s 帶頭的聯手", pname(leader));
     flash(m);
 }
 
@@ -740,7 +740,7 @@ static void compose_box(void)
     if (mouse_in(r) && ui_live())
         g.mouse_taken = true;
     char head[64];
-    snprintf(head, sizeof head, "密線 → %c %s", peer >= 0 ? pletter(peer) : '?', peer >= 0 ? g.s.name[peer] : "");
+    snprintf(head, sizeof head, "密線 → %s", peer >= 0 ? pname(peer) : "?");
     text(head, r.x + FS(12), r.y + FS(8), FS(16), C_MAGENTA);
     Rectangle field = {r.x + FS(12), r.y + FS(32), r.width - FS(170), FS(36)};
     DrawRectangleRounded(field, theme_is_gufeng() ? 0.10f : 0.3f, 6, C_FIELD_BG);
@@ -887,18 +887,18 @@ static void picker(void)
         gui_region_name(g.join_region, rn);
         join_sides(g.join_region, jcount);
         snprintf(title, sizeof title, "在 %s 跟誰聯手？", rn);
-        hint = "選帶頭的人；他要先允許你（他按 P）才加得進去（R4.2）";
+        hint = "選帶頭的人；他要先允許你（他按 P）才加得進去";
     } else if (g.mode == MODE_ALLOW) {
         snprintf(title, sizeof title, "允許誰加入你？");
-        hint = "再選一次可以取消允許（R4.1）";
+        hint = "再選一次可以取消允許";
     } else if (g.mode == MODE_CALL) {
         snprintf(title, sizeof title, "打密線給誰？");
-        hint = "正在通話的那位：選他就掛斷（R6.4）";
+        hint = "正在通話的那位：選他就掛斷";
     } else if (g.mode == MODE_TAP1) {
         snprintf(title, sizeof title, "監聽誰的密線？選第一個人");
         hint = "他們之間的訊息會複製給你";
     } else {
-        snprintf(title, sizeof title, "監聽 %c 和誰？", pletter(g.tap_first));
+        snprintf(title, sizeof title, "監聽 %s 和誰？", pname(g.tap_first));
         hint = "選第二個人";
     }
     float bw = FS(170), bh = FS(48), gap = FS(10);
@@ -931,7 +931,7 @@ static void picker(void)
             state = "  掛斷";
         else if (g.mode == MODE_CALL && w->line[k] >= 0 && k != me)
             state = "  忙線";
-        snprintf(lab, sizeof lab, "%c %s%s", pletter(k), g.s.name[k], k == me ? "（你）" : state);
+        snprintf(lab, sizeof lab, "%s%s", pname(k), k == me ? "（你）" : state);
         if (button_colored(b, lab, player_color(k), en)) {
             pick_player(k);
             return;
@@ -957,13 +957,13 @@ static void quit_confirm(void)
         DrawRectangleRoundedLinesEx(box, 0.1f, 8, 1, C_RED);
     }
     text("離開這一局？", box.x + FS(24), box.y + FS(20), FS(22), C_TEXT);
-    text_wrap("離開後你算離線：人馬原地不動、行軍退回出發地（R7.4），其他人照常繼續。", box.x + FS(24),
+    text_wrap("離開後你算離線：人馬原地不動、行軍退回出發地，其他人照常繼續。", box.x + FS(24),
               box.y + FS(58), FS(16), box.width - FS(48), C_DIM, true);
     Rectangle stay = {box.x + box.width - FS(236), box.y + box.height - FS(58), FS(104), FS(40)};
     Rectangle leave = {box.x + box.width - FS(124), box.y + box.height - FS(58), FS(104), FS(40)};
-    if (button(stay, "繼續 N", true, false))
+    if (button(stay, "繼續", true, false))
         g.modal = MODAL_NONE;
-    if (button_colored(leave, "離開 Y", C_RED, true))
+    if (button_colored(leave, "離開", C_RED, true))
         ui_quit();
 }
 

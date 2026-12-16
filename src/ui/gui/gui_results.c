@@ -46,7 +46,7 @@ static void podium(Rectangle r, const int *order, float grow)
         fmt_score(ui_final_score(&g.s, k), sc, sizeof sc);
         float ty = col.y - FS(46);
         char who[40];
-        snprintf(who, sizeof who, "%c %s", pletter(k), g.s.name[k]);
+        snprintf(who, sizeof who, "%s", pname(k));
         Vector2 m = text_size(who, FS(17));
         text(who, col.x + col.width / 2 - m.x / 2, ty, FS(17), k == g.s.me ? C_GOLD : C_TEXT);
         m = text_size(sc, FS(15));
@@ -73,7 +73,7 @@ static void table(Rectangle r, const int *order)
             DrawRectangleRounded((Rectangle){r.x, y - FS(3), r.width, row}, 0.4f, 6, Fade(player_color(k), 0.15f));
         char cell[12][48];
         snprintf(cell[0], 48, "%d", i + 1);
-        snprintf(cell[1], 48, "%c %s%s", pletter(k), g.s.name[k],
+        snprintf(cell[1], 48, "%s%s", pname(k),
                  g.s.world.eliminated[k] ? "（淘汰）" : g.s.world.offline[k] ? "（離線）" : "");
         fmt_score(ui_final_score(&g.s, k), cell[2], 48);
         snprintf(cell[3], 48, "%d", st->peak_units[k]);
@@ -163,7 +163,7 @@ static void chart(Rectangle r)
         for (int k = 0; k < g.s.n && n < (int)sizeof tip - 40; k++) {
             char sc[24];
             fmt_score(st->hist[i][k], sc, sizeof sc);
-            n += snprintf(tip + n, sizeof tip - (size_t)n, "\n%c %s  %s", pletter(k), g.s.name[k], sc);
+            n += snprintf(tip + n, sizeof tip - (size_t)n, "\n%s  %s", pname(k), sc);
             DrawCircleV((Vector2){x, plot.y + plot.height * (1 - (float)st->hist[i][k] / ymax)}, FS(4), player_color(k));
         }
         tooltip(tip);
@@ -172,7 +172,7 @@ static void chart(Rectangle r)
     float lx = r.x + FS(110);
     for (int k = 0; k < g.s.n; k++) {
         DrawRectangleRounded((Rectangle){lx, r.y + FS(14), FS(14), FS(6)}, 1, 4, player_color(k));
-        char lab[4] = {pletter(k), 0};
+        const char *lab = pinitial(k);
         text(lab, lx + FS(18), r.y + FS(7), FS(15), C_DIM);
         lx += FS(40);
     }
@@ -208,7 +208,7 @@ void results_draw(void)
     text(title, box.x + FS(28), box.y + FS(20), FS(30), theme_is_gufeng() ? C_TEXT : C_GOLD);
     if (g.s.n > 0) {
         char champ[64];
-        snprintf(champ, sizeof champ, "冠軍  %c %s", pletter(order[0]), g.s.name[order[0]]);
+        snprintf(champ, sizeof champ, "冠軍  %s", pname(order[0]));
         float cx = box.x + FS(28) + text_size(title, FS(30)).x + FS(20);
         if (theme_is_gufeng()) {
             draw_seal_stamp((Rectangle){cx, box.y + FS(25), FS(24), FS(24)}, "魁", C_SEAL);

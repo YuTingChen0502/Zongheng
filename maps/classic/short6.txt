@@ -1,16 +1,16 @@
 # 6 players castle graph: 6 HQs + 6 neutral castles = 12 castles (6-fold symmetric)
-node 0 1 500 120 A
-node 1 2 830 310 B
-node 2 3 830 690 C
-node 3 4 500 880 D
-node 4 5 170 690 E
-node 5 6 170 310 F
-node 6 T 595 335 N1
-node 7 T 690 500 N2
-node 8 T 595 665 N3
-node 9 T 405 665 N4
-node 10 T 310 500 N5
-node 11 T 405 335 N6
+node 0 1 500 120 長樂
+node 1 2 830 310 未央
+node 2 3 830 690 建章
+node 3 4 500 880 甘泉
+node 4 5 170 690 上林
+node 5 6 170 310 昭陽
+node 6 T 595 335 松岡
+node 7 T 690 500 桃渡
+node 8 T 595 665 柳營
+node 9 T 405 665 梅嶺
+node 10 T 310 500 竹溪
+node 11 T 405 335 楓林
 edge 0 11
 edge 0 6
 edge 1 6

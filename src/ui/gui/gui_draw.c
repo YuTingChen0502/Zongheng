@@ -128,6 +128,35 @@ Color tone_color(int tone)
 
 char pletter(int k) { return (char)('A' + k); }
 
+/* What the interface calls player k: the name, or the seat letter when there is none. */
+const char *pname(int k)
+{
+    static char letter[MAX_P][2];
+    if (k < 0 || k >= MAX_P)
+        return "?";
+    if (g.s.name[k][0])
+        return g.s.name[k];
+    letter[k][0] = pletter(k);
+    return letter[k];
+}
+
+/* The first character of a name (a whole UTF-8 sequence), upper-cased if Latin: the round badges. */
+const char *name_initial(const char *name)
+{
+    static char ini[8][5];
+    static int i;
+    i = (i + 1) % 8;
+    const unsigned char *u = (const unsigned char *)(name && name[0] ? name : "?");
+    int len = u[0] >= 0xF0 ? 4 : u[0] >= 0xE0 ? 3 : u[0] >= 0xC0 ? 2 : 1;
+    memcpy(ini[i], u, (size_t)len);
+    ini[i][len] = '\0';
+    if (len == 1 && ini[i][0] >= 'a' && ini[i][0] <= 'z')
+        ini[i][0] = (char)(ini[i][0] - 'a' + 'A');
+    return ini[i];
+}
+
+const char *pinitial(int k) { return name_initial(pname(k)); }
+
 /* text on a player-coloured chip: the paper theme's pigments are dark, the bronze theme's bright */
 Color on_player(void) { return theme_is_gufeng() ? (Color){250, 246, 236, 255} : C_DARK_TEXT; }
 
@@ -490,7 +519,7 @@ bool button(Rectangle r, const char *label, bool enabled, bool on)
 void draw_theme_button(Rectangle r)
 {
     bool gf = theme_is_gufeng();
-    if (button_colored(r, gf ? "水墨 T" : "玄銅 T", gf ? C_SEAL : C_GOLD, true)) {
+    if (button_colored(r, gf ? "水墨" : "玄銅", gf ? C_SEAL : C_GOLD, true)) {
         theme_toggle();
         flash(theme_is_gufeng() ? "已切換：宣紙水墨古風" : "已切換：暗黑青銅沙盤");
     }

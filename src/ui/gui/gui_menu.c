@@ -516,7 +516,7 @@ void lobby_card(void)
             box_line(c, FS(1.2f), me ? primary() : Fade(C_TEXT, 0.3f));
             Rectangle chip = {c.x + FS(12), c.y + FS(12), FS(32), FS(32)};
             box_fill(chip, player_color(k));
-            char lt[2] = {pletter(k), 0};
+            const char *lt = name_initial(g.s.lobby_name[k]);
             text_center(lt, chip, FS(M_LABEL), on_player());
             char nm[48];
             snprintf(nm, sizeof nm, "%s%s", g.s.lobby_name[k], me ? "（你）" : "");

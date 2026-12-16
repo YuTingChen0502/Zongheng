@@ -4534,7 +4534,7 @@ static void draw_castle_hud(int r, Rectangle clip)
     char hq_lab[40];
     if (is_hq && m->hq_of[r] >= 0 && m->hq_of[r] < g.s.n && g.s.name[m->hq_of[r]][0]) {
         label = g.s.name[m->hq_of[r]];
-        if ((unsigned char)m->label[r][0] >= 0x80) { /* a named capital (戰國七雄): show the state too */
+        if (m->title[0] && (unsigned char)m->label[r][0] >= 0x80) { /* a historical capital: show the state too */
             snprintf(hq_lab, sizeof hq_lab, "%s %s", m->label[r], g.s.name[m->hq_of[r]]);
             label = hq_lab;
         }
@@ -4576,7 +4576,7 @@ static void draw_castle_hud(int r, Rectangle clip)
         float badge_r = fsz * 0.68f;
 
         int total_vis = 0, allied_count = 0;
-        char ally_tag[32] = "";
+        char ally_tag[48] = "";
         if (vis) {
             if (gr->neutral_units > 0)
                 total_vis = gr->neutral_units;
@@ -4584,9 +4584,9 @@ static void draw_castle_hud(int r, Rectangle clip)
                 if (gr->units[k] > 0) {
                     total_vis += gr->units[k];
                     allied_count++;
-                    if (strlen(ally_tag) + 6 < sizeof ally_tag)
-                        snprintf(ally_tag + strlen(ally_tag), sizeof ally_tag - strlen(ally_tag), "%s%c%d",
-                                 allied_count > 1 ? "+" : "", pletter(k), gr->units[k]);
+                    if (strlen(ally_tag) + 10 < sizeof ally_tag)
+                        snprintf(ally_tag + strlen(ally_tag), sizeof ally_tag - strlen(ally_tag), "%s%s%d",
+                                 allied_count > 1 ? "+" : "", pinitial(k), gr->units[k]);
                 }
             }
             char num[16];
@@ -4614,34 +4614,24 @@ static void draw_castle_hud(int r, Rectangle clip)
                 }
             }
         } else {
+            /* fogged: show a count only for units we can see anyway (spotlit); no "?" box */
             int spot = 0;
             for (int k = 0; k < g.s.n; k++)
                 if (gr->units[k] > 0 && g.v.spotlit[k])
                     spot += gr->units[k];
-            char num[16];
-            snprintf(num, sizeof num, spot > 0 ? "%d" : "?", spot);
-            float bw = badge_r * 2.0f;
-            Rectangle cap = {plaque.x + plaque.width - FS(1), plaque.y, bw, plaque.height};
-            if (CheckCollisionRecs(cap, clip)) {
-                float cround = theme_is_gufeng() ? 0.20f : 0.5f;
-                DrawRectangleRounded(cap, cround, 8, mul_alpha(Fade(C_INK, 0.90f), ta));
-                DrawRectangleRoundedLinesEx(cap, cround, 8, 1.0f,
-                                            mul_alpha(spot > 0 ? C_GOLD : Fade(C_EDGE, 0.7f), ta));
-                text_center(num, cap, fsz * 0.92f, mul_alpha(spot > 0 ? C_GOLD : Fade(C_DIM, 0.80f), ta));
+            if (spot > 0) {
+                char num[16];
+                snprintf(num, sizeof num, "%d", spot);
+                float bw = badge_r * 2.0f;
+                Rectangle cap = {plaque.x + plaque.width - FS(1), plaque.y, bw, plaque.height};
+                if (CheckCollisionRecs(cap, clip)) {
+                    float cround = theme_is_gufeng() ? 0.20f : 0.5f;
+                    DrawRectangleRounded(cap, cround, 8, mul_alpha(Fade(C_INK, 0.90f), ta));
+                    DrawRectangleRoundedLinesEx(cap, cround, 8, 1.0f, mul_alpha(C_GOLD, ta));
+                    text_center(num, cap, fsz * 0.92f, mul_alpha(C_GOLD, ta));
+                }
             }
         }
-    }
-
-    /* 2b. terrain seal (R2.11 關 / R2.12 城) stamped on the left end of the plaque */
-    if (!is_hq && (m->kind[r] == KIND_PASS || m->kind[r] == KIND_CITY)) {
-        const char *sg = m->kind[r] == KIND_PASS ? "關" : "城";
-        float ss = ph;
-        Rectangle seal = {plaque.x - ss + FS(2), plaque.y, ss, ss};
-        Color sc = m->kind[r] == KIND_PASS ? (theme_is_gufeng() ? C_SEAL : (Color){150, 52, 40, 255})
-                                           : (theme_is_gufeng() ? (Color){176, 122, 40, 255} : C_GOLD);
-        DrawRectangleRounded(seal, 0.12f, 4, mul_alpha(sc, fa));
-        DrawRectangleRoundedLinesEx(rect_inset(seal, FS(2)), 0.12f, 4, 1.0f, mul_alpha(Fade(WHITE, 0.7f), fa));
-        text_center(sg, seal, nfsz, mul_alpha((Color){252, 246, 236, 255}, fa));
     }
 
     /* 3. opening protection (R2.10): seconds left under the name plaque */
@@ -4700,12 +4690,12 @@ static void draw_marches_hud(Rectangle clip)
             gui_region_name(dest, de);
             float secs = fmaxf(0.0f, left / (float)TICKS_PER_SEC);
             if (known)
-                snprintf(tipbuf, sizeof tipbuf, "%c %s 行軍 %d 人：%s → %s，%.1f 秒後抵達", pletter(mv->player),
-                         g.s.name[mv->player], mv->count, fr, de, secs);
+                snprintf(tipbuf, sizeof tipbuf, "%s 行軍 %d 人：%s → %s，%.1f 秒後抵達", pname(mv->player),
+                         mv->count, fr, de, secs);
             else
                 snprintf(tipbuf, sizeof tipbuf,
-                         "%c %s 的 %d 人離開 %s，約 %.1f 秒後抵達某個鄰城（目的地保密，監視卡可揭曉）",
-                         pletter(mv->player), g.s.name[mv->player], grp_count[i], fr, secs);
+                         "%s 的 %d 人離開 %s，約 %.1f 秒後抵達某個鄰城（目的地保密，監視卡可揭曉）",
+                         pname(mv->player), grp_count[i], fr, secs);
             tooltip_in(tipbuf, g.map);
             g.mouse_taken = true;
         }
@@ -4824,9 +4814,9 @@ void map_draw_hover_card(void)
     const char *type = m->type[r] == REGION_HQ ? "主城" : "中立城";
     int n = snprintf(buf, sizeof buf, "%s  %s", rn, type);
     if (m->type[r] == REGION_HQ && m->hq_of[r] >= 0)
-        n += snprintf(buf + n, sizeof buf - (size_t)n, "（%c 的主城）", pletter(m->hq_of[r]));
+        n += snprintf(buf + n, sizeof buf - (size_t)n, "（%s 的主城）", pname(m->hq_of[r]));
     if (gr->owner >= 0)
-        n += snprintf(buf + n, sizeof buf - (size_t)n, "\n城主：%c %s", pletter(gr->owner), g.s.name[gr->owner]);
+        n += snprintf(buf + n, sizeof buf - (size_t)n, "\n城主：%s", pname(gr->owner));
     else
         n += snprintf(buf + n, sizeof buf - (size_t)n, "\n城主：無（中立）");
     if (vis && gr->neutral_units > 0)
@@ -4834,7 +4824,7 @@ void map_draw_hover_card(void)
     bool any = false;
     for (int k = 0; k < g.s.n && n < (int)sizeof buf - 40; k++)
         if (gr->units[k] && (vis || g.v.spotlit[k])) {
-            n += snprintf(buf + n, sizeof buf - (size_t)n, "%s%c %s ×%d", any ? "  " : "\n", pletter(k), g.s.name[k],
+            n += snprintf(buf + n, sizeof buf - (size_t)n, "%s%s ×%d", any ? "  " : "\n", pname(k),
                           gr->units[k]);
             any = true;
         }

@@ -128,7 +128,7 @@ static float scoreboard(float x, float y, float w)
         text(rank, x + FS(6), y + ty + FS(1), FS(15), C_FAINT);
         Vector2 dot = {x + FS(32), y + (row - FS(2)) / 2};
         DrawCircleV(dot, FS(10), player_color(k));
-        char lt[4] = {pletter(k), 0};
+        const char *lt = pinitial(k);
         text_center(lt, (Rectangle){dot.x - FS(10), dot.y - FS(10), FS(20), FS(20)}, FS(14), on_player());
         text_fit(g.s.name[k], x + FS(50), y + ty, FS(18), w * 0.40f,
                  (wd->offline[k] || wd->eliminated[k]) ? C_FAINT : C_TEXT);
@@ -149,7 +149,7 @@ static float scoreboard(float x, float y, float w)
         text_right(sc, x + w - FS(8), y + ty, FS(17), C_TEXT);
         if (mouse_in(r) && ui_live()) {
             char tip[160];
-            snprintf(tip, sizeof tip, "%c %s：%s 分%s%s%s", pletter(k), g.s.name[k], sc,
+            snprintf(tip, sizeof tip, "%s：%s 分%s%s%s", pname(k), sc,
                      g.v.spotlit[k] && wd->score[k] > 0 ? "\n領先者：這位玩家的人馬所有人都看得到" : "",
                      wd->tick < wd->exposed_until[k] ? "\n剛倒戈：一段時間內全場都看得到這位玩家" : "",
                      wd->line[k] >= 0 ? "\n正在講密線" : "");
@@ -176,7 +176,7 @@ static float me_block(float x, float y, float w)
     Color pc = player_color(me);
     Rectangle chip = {x, y, FS(36), FS(36)};
     DrawRectangleRounded(chip, 0.3f, 6, pc);
-    char lt[4] = {pletter(me), 0};
+    const char *lt = pinitial(me);
     text_center(lt, chip, FS(20), on_player());
     text_fit(g.s.name[me], x + FS(46), y - FS(2), FS(20), w * 0.45f, C_TEXT);
     int castles = 0;
@@ -196,7 +196,7 @@ static float me_block(float x, float y, float w)
         cx -= FS(82);
         Color cc = !known ? C_FAINT : watch ? C_GOLD : C_MAGENTA;
         bool can = known && !g.s.replay && g.s.phase == 4;
-        const char *lab = !known ? "?" : watch ? "監視 W" : "監聽 E";
+        const char *lab = !known ? "…" : watch ? "監視" : "監聽";
         if (can ? button_colored(card, lab, cc, true) : (button_colored(card, lab, cc, false), false)) {
             if (watch)
                 act_watch(g.cur);
@@ -224,7 +224,7 @@ static float me_block(float x, float y, float w)
                 dup = true;
         if (dup)
             continue;
-        snprintf(b, sizeof b, "%c↔%c 的密線，剩 %d 秒", pletter(g.s.tap[i].a), pletter(g.s.tap[i].b),
+        snprintf(b, sizeof b, "%s↔%s 的密線，剩 %d 秒", pname(g.s.tap[i].a), pname(g.s.tap[i].b),
                  (g.s.tap[i].until - wd->tick + TICKS_PER_SEC - 1) / TICKS_PER_SEC);
         y = status_line(x, y, w, "監聽", C_MAGENTA, b);
     }
@@ -242,18 +242,18 @@ static float me_block(float x, float y, float w)
             snprintf(where, sizeof where, "行軍中");
         else
             gui_region_name(al->region, where);
-        int n = snprintf(who, sizeof who, "%c", pletter(al->leader));
+        int n = snprintf(who, sizeof who, "%s", pname(al->leader));
         for (int j = 0; j < al->nmembers && n < (int)sizeof who - 3; j++)
-            n += snprintf(who + n, sizeof who - (size_t)n, "+%c", pletter(al->members[j]));
-        snprintf(b, sizeof b, "%s 在 %s（%c 帶頭）", who, where, pletter(al->leader));
+            n += snprintf(who + n, sizeof who - (size_t)n, "+%s", pname(al->members[j]));
+        snprintf(b, sizeof b, "%s 在 %s（%s 帶頭）", who, where, pname(al->leader));
         y = status_line(x, y, w, "聯手", C_GREEN, b);
         shown++;
     }
     if (!g.s.replay) {
         int peer = wd->line[me];
         if (peer >= 0) {
-            snprintf(b, sizeof b, "與 %c %s %s", pletter(peer), g.s.name[peer],
-                     g.s.voice_on ? "語音中（V 關麥克風）" : "（V 開語音，M 傳話）");
+            snprintf(b, sizeof b, "與 %s %s", pname(peer),
+                     g.s.voice_on ? "語音中" : "");
             y = status_line(x, y, w, "密線", C_MAGENTA, b);
         }
     }
@@ -271,12 +271,12 @@ static float actions(float x, float y, float w)
         const char *label, *tip;
         Color tint;
     } b[6] = {
-        {"聯手 A", "選游標那座城裡的一方加入；人不在那裡就先派過去，抵達時聯手（R4.2）", C_GREEN},
-        {"倒戈 D", "離開所有聯手並立刻開火：不拿戰功且全場曝光（R4.7）", C_RED},
-        {"允許 P", "選一位玩家，允許/取消他加入你（R4.1）", C_GREEN},
-        {in_line ? "掛斷 C" : "密線 C", "打密線給一位玩家，或掛斷目前的密線（R6.4）；通話中按 V 開語音（需要 sox）",
+        {"聯手", "選游標那座城裡的一方加入；人不在那裡就先派過去，抵達時聯手（快捷鍵 A）", C_GREEN},
+        {"倒戈", "離開所有聯手並立刻開火：不拿戰功且全場曝光（快捷鍵 D）", C_RED},
+        {"允許", "選一位玩家，允許/取消他加入你（快捷鍵 P）", C_GREEN},
+        {in_line ? "掛斷" : "密線", "打密線給一位玩家，或掛斷目前的密線（快捷鍵 C）；通話中按 V 開語音（需要 sox）",
          C_MAGENTA},
-        {"傳話 M", "在密線上傳一句話（直接送到對方，不經過 server）", C_MAGENTA},
+        {"傳話", "在密線上傳一句話，直接送到對方、不經過 server（快捷鍵 M）", C_MAGENTA},
         {pct_label, "拖曳派兵時預設帶走一半或全部（快捷鍵 /；數字鍵可指定人數）", C_BLUE},
     };
     float bw = (w - FS(8) * 2) / 3, bh = FS(40);
@@ -309,15 +309,15 @@ static float actions(float x, float y, float w)
                 continue;
             others++;
             if (g.s.world.allow[g.s.me] >> k & 1) {
-                n += snprintf(allow + n, sizeof allow - (size_t)n, "%c ", pletter(k));
+                n += snprintf(allow + n, sizeof allow - (size_t)n, "%s ", pname(k));
                 ok++;
             }
         }
         char line[64];
         if (ok == 0)
-            snprintf(line, sizeof line, "目前不讓任何人加入你（P 修改）");
+            snprintf(line, sizeof line, "目前不讓任何人加入你");
         else if (ok < others)
-            snprintf(line, sizeof line, "只讓 %s加入你（P 修改）", allow);
+            snprintf(line, sizeof line, "只讓 %s加入你", allow);
         else
             line[0] = '\0';
         if (line[0])
@@ -334,8 +334,7 @@ static float replay_controls(float x, float y, float w)
     for (int k = 0; k < g.s.n; k++) {
         Rectangle r = {x + (float)(k % 4) * (bw + FS(6)), y + (float)(k / 4) * (bh + FS(6)), bw, bh};
         char lab[32];
-        bool letter_only = g.s.name[k][0] == pletter(k) && g.s.name[k][1] == '\0'; /* .zhlog names */
-        snprintf(lab, sizeof lab, letter_only ? "%c" : "%c %s", pletter(k), g.s.name[k]);
+        snprintf(lab, sizeof lab, "%s", pname(k));
         if (button_colored(r, lab, player_color(k), k != g.s.me) && ui_extra_key)
             for (int i = 0; i < (k - g.s.me + g.s.n) % g.s.n; i++)
                 ui_extra_key('\t');
@@ -431,7 +430,7 @@ void bar_draw(void)
     float x = FS(14);
     char t[96];
     if (g.s.waiting_on >= 0)
-        snprintf(t, sizeof t, "● 等待 %c %s", pletter(g.s.waiting_on), g.s.name[g.s.waiting_on]);
+        snprintf(t, sizeof t, "● 等待 %s", pname(g.s.waiting_on));
     else
         snprintf(t, sizeof t, "● 連線正常");
     text(t, x, y, FS(15), g.s.waiting_on >= 0 ? C_GOLD : C_GREEN);
@@ -459,11 +458,11 @@ void bar_draw(void)
             continue;
         bool relayed = (g.s.relayed >> k) & 1;
         if (g.s.rtt[k] >= 0)
-            snprintf(t, sizeof t, "%c %dms", pletter(k), g.s.rtt[k]);
+            snprintf(t, sizeof t, "%s %dms", pname(k), g.s.rtt[k]);
         else if (relayed) /* no direct link: the server relays (5.7) */
-            snprintf(t, sizeof t, "%c 經 server 轉送", pletter(k));
+            snprintf(t, sizeof t, "%s 經 server 轉送", pname(k));
         else
-            snprintf(t, sizeof t, "%c 未連上", pletter(k));
+            snprintf(t, sizeof t, "%s 未連上", pname(k));
         if (na < (int)sizeof all - 24)
             na += snprintf(all + na, sizeof all - (size_t)na, "%s%s", k == (g.s.me == 0 ? 1 : 0) ? "" : "、", t);
         if (g.s.rtt[k] < 0 || g.s.rtt[k] > 150) {

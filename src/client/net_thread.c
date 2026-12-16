@@ -436,7 +436,7 @@ static void on_peer_message(int from, uint8_t type, const uint8_t *p, uint16_t l
         char text[LINE_TEXT_MAX + 1], shown[UI_LOG_LEN];
         if (G.state != C_RUNNING || G.world.line[G.me] != from || proto_decode_line(p, len, text, sizeof text) < 0)
             return;
-        snprintf(shown, sizeof shown, "[密線] %c %s：%s", 'A' + from, G.setup.name[from], text);
+        snprintf(shown, sizeof shown, "[密線] %s：%s", pn(from), text);
         log_line(TONE_LINE, shown);
         llm_heard(from, text);
         G.line_last = now_ms();

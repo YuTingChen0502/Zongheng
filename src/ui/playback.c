@@ -72,10 +72,20 @@ void pb_free(Playback *pb)
     free(pb);
 }
 
+void ui_display_name(char *dst, size_t n, const char *raw)
+{
+    static const char *const strategist[] = {"蘇秦", "張儀", "孫臏", "龐涓", "樂毅", "白起", "廉頗", "田單"};
+    int id = 0, len = 0;
+    if (strncmp(raw, "bot", 3) == 0 && sscanf(raw + 3, "%d%n", &id, &len) == 1 && raw[3 + len] == '\0' && id > 0)
+        snprintf(dst, n, "%s", strategist[(id - 1) % 8]);
+    else
+        snprintf(dst, n, "%s", raw);
+}
+
 void pb_set_name(Playback *pb, int k, const char *name)
 {
     if (k >= 0 && k < MAX_P)
-        snprintf(pb->name[k], sizeof pb->name[k], "%s", name);
+        ui_display_name(pb->name[k], sizeof pb->name[k], name);
 }
 
 int pb_set_cmds(Playback *pb, int32_t t, int player, const Cmd *cmds, int n)
