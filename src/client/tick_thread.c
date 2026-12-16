@@ -108,6 +108,8 @@ const char *pn(int k)
     i ^= 1;
     if (k < 0 || k >= G.n)
         return "?";
+    if (G.map.hq[k] < G.map.n && G.map.nation[G.map.hq[k]][0]) /* historical maps: the 勢力 (秦, 益州) names the player */
+        return G.map.nation[G.map.hq[k]];
     ui_display_name(buf[i], sizeof buf[i], G.setup.name[k], &G.map, k);
     return buf[i];
 }

@@ -105,6 +105,7 @@ Color player_color(int k);
 Color on_player(void);
 Color tone_color(int tone);
 char pletter(int k);
+const char *pfaction(int k);
 const char *pname(int k);
 const char *pinitial(int k);
 const char *name_initial(const char *name);

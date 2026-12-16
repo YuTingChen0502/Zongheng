@@ -130,8 +130,15 @@ static float scoreboard(float x, float y, float w)
         DrawCircleV(dot, FS(10), player_color(k));
         const char *lt = pinitial(k);
         text_center(lt, (Rectangle){dot.x - FS(10), dot.y - FS(10), FS(20), FS(20)}, FS(14), on_player());
-        text_fit(g.s.name[k], x + FS(50), y + ty, FS(18), w * 0.40f,
-                 (wd->offline[k] || wd->eliminated[k]) ? C_FAINT : C_TEXT);
+        { /* the 勢力 first, the person after it in small type: 「秦 Austin」 */
+            bool gone = wd->offline[k] || wd->eliminated[k];
+            const char *f = pfaction(k);
+            float fw = 0;
+            if (f[0] && strcmp(f, g.s.name[k]) != 0)
+                fw = text_fit(f, x + FS(50), y + ty, FS(18), w * 0.20f, gone ? C_FAINT : C_TEXT) + FS(8);
+            text_fit(g.s.name[k], x + FS(50) + fw, y + ty + (fw > 0 ? FS(3) : 0), fw > 0 ? FS(15) : FS(18),
+                     w * 0.40f - fw, gone ? C_FAINT : fw > 0 ? C_DIM : C_TEXT);
+        }
         /* one tag at most, and only for something out of the ordinary */
         float tx = x + FS(50) + w * 0.42f;
         if (wd->eliminated[k])
@@ -176,7 +183,14 @@ static float me_block(float x, float y, float w)
     DrawRectangleRounded(chip, 0.3f, 6, pc);
     const char *lt = pinitial(me);
     text_center(lt, chip, FS(20), on_player());
-    text_fit(g.s.name[me], x + FS(46), y - FS(2), FS(20), w * 0.45f, C_TEXT);
+    {
+        const char *f = pfaction(me);
+        float fw = 0;
+        if (f[0] && strcmp(f, g.s.name[me]) != 0)
+            fw = text_fit(f, x + FS(46), y - FS(2), FS(20), w * 0.22f, C_TEXT) + FS(10);
+        text_fit(g.s.name[me], x + FS(46) + fw, y + (fw > 0 ? FS(1) : -FS(2)), fw > 0 ? FS(16) : FS(20), w * 0.45f - fw,
+                 fw > 0 ? C_DIM : C_TEXT);
+    }
     int castles = 0;
     for (int r = 0; r < g.s.map.n; r++)
         castles += wd->region[r].owner == me;
