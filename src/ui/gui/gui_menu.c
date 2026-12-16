@@ -271,7 +271,7 @@ static bool name_ok(void)
 
 /* The map file for the room's 地圖 choice, relative to the repository (the server runs there), or NULL to let
  * the server pick maps/short<n> / std<n> (逐鹿). 舊版 exists only for some player counts. */
-static const char *host_map_path(void)
+const char *host_map_path(void)
 {
     static char path[64];
     if (cfg.host_map == 1)

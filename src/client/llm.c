@@ -228,7 +228,7 @@ static int act(char *line)
         int r = region_of(arg);
         if (r < 0)
             return 0;
-        return ui_queue_join(r);
+        return ui_queue_join(r, -1);
     }
     if (strcmp(line, "defect") == 0) {
         ui_queue_defect();

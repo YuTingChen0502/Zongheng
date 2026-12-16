@@ -54,7 +54,7 @@ void gui_rematch(void)
     if (was_host) {
         host_stop();
         char err[160];
-        if (host_launch(cfg.host_seats, cfg.host_standard, cfg.host_port, err, sizeof err)) {
+        if (host_launch(cfg.host_seats, cfg.host_standard, host_map_path(), cfg.host_port, err, sizeof err)) {
             rematch_connect_at = g.now + 0.5;
         } else {
             in_rematch = false;

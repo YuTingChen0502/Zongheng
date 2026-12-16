@@ -317,9 +317,11 @@ bool ui_queue_move(int from, int count, int dest)
     return true;
 }
 
-bool ui_queue_join(int region)
+bool ui_queue_join(int region, int leader)
 {
-    int size, leader = bot_strongest_other(&L.w, L.n, region, 0, &size);
+    int size;
+    if (leader < 0)
+        leader = bot_strongest_other(&L.w, L.n, region, 0, &size);
     if (leader < 0 || !can_queue())
         return false;
     Cmd c;

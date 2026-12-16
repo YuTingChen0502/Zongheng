@@ -381,7 +381,7 @@ void ui_snapshot(UiSnapshot *s)
 
 /* The replay sends nothing: every command already happened. */
 bool ui_queue_move(int from, int count, int dest) { (void)from; (void)count; (void)dest; return false; }
-bool ui_queue_join(int region) { (void)region; return false; }
+bool ui_queue_join(int region, int leader) { (void)region; (void)leader; return false; }
 void ui_queue_defect(void) {}
 void ui_toggle_allow(int player) { (void)player; }
 void ui_call(int player) { (void)player; }

@@ -107,8 +107,9 @@ static inline int64_t ui_final_score(const UiSnapshot *s, int k)
 /* Provided by the client. */
 void ui_snapshot(UiSnapshot *s);
 bool ui_queue_move(int from, int count, int dest);
-/* R4.2: join the strongest other side in `region` (now if we stand there, else when we arrive). */
-bool ui_queue_join(int region);
+/* R4.2: join `leader`'s side in `region` (now if we stand there, else when we arrive); leader < 0: the
+ * strongest other side there. */
+bool ui_queue_join(int region, int leader);
 void ui_queue_defect(void);              /* R4.7 */
 void ui_toggle_allow(int player);        /* R4.1 */
 void ui_call(int player);                /* R6.4: open a line, or hang up if already on one with them */

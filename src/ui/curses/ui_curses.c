@@ -650,7 +650,7 @@ int ui_run(void)
         switch (ch) {
         case 27: case 'x': src = -1; count = 0; break; /* Esc */
         case 'a':
-            if (!ui_queue_join(cur))
+            if (!ui_queue_join(cur, -1))
                 say_flash("這格沒有可以加入的一方");
             else if (snap.world.region[cur].units[snap.me] == 0)
                 say_flash("已表明要加入，派人馬到這格就會聯手");

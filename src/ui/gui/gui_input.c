@@ -41,18 +41,51 @@ static bool playing(void) { return g.s.phase == 4 && !g.s.replay; }
 
 /* ---------- actions (shared by keys, buttons and the context menu) ---------- */
 
+/* The sides in castle r we could join (R4.2): count[s] = units of the side led by s, 0 if none or ours. */
+static int join_sides(int r, int count[MAX_P])
+{
+    const World *w = &g.s.world;
+    int mine = engine_side_of(w, r, g.s.me), n = 0;
+    memset(count, 0, sizeof(int) * MAX_P);
+    for (int k = 0; k < g.s.n; k++) {
+        int u = w->region[r].units[k], s = engine_side_of(w, r, k);
+        if (u > 0 && s >= 0 && s < MAX_P && s != mine && s != g.s.me) {
+            n += count[s] == 0;
+            count[s] += u;
+        }
+    }
+    return n;
+}
+
+static void join_side(int r, int leader)
+{
+    if (!ui_queue_join(r, leader)) {
+        flash("這座城沒有可以加入的一方");
+        sfx_play(SFX_ERROR);
+        return;
+    }
+    char m[96];
+    if (g.s.world.region[r].units[g.s.me] == 0)
+        snprintf(m, sizeof m, "已表明要加入 %c，派人馬到這座城就會聯手（要他允許你）", pletter(leader));
+    else
+        snprintf(m, sizeof m, "已送出：加入 %c 帶頭的聯手", pletter(leader));
+    flash(m);
+}
+
+/* 聯手 at castle r: the picker lists every player, the ones leading a side there to choose from, so it is
+ * always clear whom we join and who is elsewhere. */
 void act_join(int r)
 {
     if (!playing() || r < 0)
         return;
-    if (!ui_queue_join(r)) {
-        flash("這格沒有可以加入的一方");
+    int count[MAX_P];
+    if (join_sides(r, count) == 0) {
+        flash("這座城沒有可以加入的一方：把游標移到對方人馬所在的城");
         sfx_play(SFX_ERROR);
-    } else if (g.s.world.region[r].units[g.s.me] == 0) {
-        flash("已表明要加入，派人馬到這格就會聯手");
-    } else {
-        flash("已送出聯手");
+        return;
     }
+    g.join_region = r;
+    act_mode(MODE_JOIN);
 }
 
 void act_watch(int r)
@@ -133,7 +166,12 @@ static void pick_player(int k)
             }
         }
     } else if (k != g.s.me) {
-        if (g.mode == MODE_ALLOW)
+        int jc[MAX_P];
+        if (g.mode == MODE_JOIN && join_sides(g.join_region, jc) > 0 && jc[k] == 0)
+            return; /* not a side there: keep asking */
+        if (g.mode == MODE_JOIN)
+            join_side(g.join_region, k);
+        else if (g.mode == MODE_ALLOW)
             ui_toggle_allow(k);
         else if (g.mode == MODE_CALL)
             ui_call(k);
@@ -798,7 +836,7 @@ static void context_menu(void)
         bool on;
     } items[] = {
         {can_send ? "派兵到這座城" : own ? "選取這座城的人馬" : "（這座城沒有你的人馬）", can_send || own},
-        {"聯手：加入這座城最強的一方", true},
+        {"聯手：選這座城裡的一方…", true},
         {"用監視卡看這一帶", have_watch},
         {"取消", true},
     };
@@ -845,7 +883,14 @@ static void picker(void)
     int me = g.s.me;
     char title[96];
     const char *hint = "";
-    if (g.mode == MODE_ALLOW) {
+    int jcount[MAX_P] = {0};
+    if (g.mode == MODE_JOIN) {
+        char rn[8];
+        gui_region_name(g.join_region, rn);
+        join_sides(g.join_region, jcount);
+        snprintf(title, sizeof title, "在 %s 跟誰聯手？", rn);
+        hint = "選帶頭的人；他要先允許你（他按 P）才加得進去（R4.2）";
+    } else if (g.mode == MODE_ALLOW) {
         snprintf(title, sizeof title, "允許誰加入你？");
         hint = "再選一次可以取消允許（R4.1）";
     } else if (g.mode == MODE_CALL) {
@@ -869,9 +914,19 @@ static void picker(void)
     text(hint, box.x + FS(20), box.y + FS(44), FS(15), C_DIM);
     for (int k = 0; k < g.s.n; k++) {
         Rectangle b = {box.x + FS(20) + (float)(k % cols) * (bw + gap), box.y + FS(76) + (float)(k / cols) * (bh + gap), bw, bh};
-        bool en = (g.mode == MODE_TAP1 || g.mode == MODE_TAP2) ? !(g.mode == MODE_TAP2 && k == g.tap_first) : k != me;
+        bool en = (g.mode == MODE_TAP1 || g.mode == MODE_TAP2) ? !(g.mode == MODE_TAP2 && k == g.tap_first)
+                  : g.mode == MODE_JOIN                         ? jcount[k] > 0
+                                                                : k != me;
         char lab[64];
         const char *state = "";
+        char jst[32];
+        if (g.mode == MODE_JOIN && k != me) {
+            if (jcount[k] > 0)
+                snprintf(jst, sizeof jst, "  %d 人", jcount[k]);
+            else
+                snprintf(jst, sizeof jst, "  不在這");
+            state = jst;
+        }
         if (g.mode == MODE_ALLOW && k != me && (w->allow[me] >> k & 1))
             state = "  允許中";
         if (g.mode == MODE_CALL && w->line[me] == k)

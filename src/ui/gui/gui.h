@@ -30,7 +30,7 @@
 
 /* ---------- shared state ---------- */
 
-enum { MODE_MAP = 0, MODE_ALLOW, MODE_CALL, MODE_COMPOSE, MODE_TAP1, MODE_TAP2 };
+enum { MODE_MAP = 0, MODE_ALLOW, MODE_CALL, MODE_COMPOSE, MODE_TAP1, MODE_TAP2, MODE_JOIN };
 enum { MODAL_NONE = 0, MODAL_MENU, MODAL_PICK, MODAL_QUIT, MODAL_PAUSE };
 enum { THEME_CLASSIC = 0, THEME_GUFENG = 1 };
 
@@ -59,6 +59,7 @@ typedef struct {
     bool dragging;
     int send_pct;            /* 50 or 100 (% of stack sent by default) */
     int mode, tap_first;
+    int join_region;         /* MODE_JOIN: the castle whose sides the picker lists */
     char draft[LINE_TEXT_MAX + 1];
     int draft_len, draft_cur, quick_next;
     double draft_blink;
@@ -241,6 +242,7 @@ void settings_draw(Rectangle area);
 /* ---------- gui_host.c ---------- */
 
 bool host_launch(int seats, bool standard, const char *map, int port, char *err, size_t errlen); /* map: NULL = server picks */
+const char *host_map_path(void); /* gui_menu.c: the map file for the room's 地圖 choice (NULL = server picks) */
 bool host_alive(void);
 bool host_running(void);
 bool host_started(void);      /* 開始 was pressed */
