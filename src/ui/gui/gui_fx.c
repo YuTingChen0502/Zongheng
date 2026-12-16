@@ -292,7 +292,7 @@ static void event(const Event *e)
         } /* someone else's capture elsewhere: seen, not heard */
         break;
     case EV_ELIMINATED:
-        snprintf(b, sizeof b, mine ? "你已全軍覆沒，轉為觀戰視角" : "%s 已全軍覆沒淘汰", pname(e->a));
+        snprintf(b, sizeof b, mine ? "你已全軍覆沒，轉為觀戰視角" : "%s 全軍覆沒，就此覆滅", pname(e->a));
         fx_toast(b, C_RED);
         if (mine)
             sfx_play(SFX_ALERT);
@@ -325,15 +325,19 @@ static void event(const Event *e)
         break;
     case EV_JOIN:
         if (vis)
-            floater(r, e->value ? "聯手" : "被拒", e->value ? C_GREEN : C_RED, 0.17f);
+            floater(r, e->value ? "結盟" : "被拒", e->value ? C_GREEN : C_RED, 0.17f);
         if (mine || e->b == me) {
             if (mine)
-                snprintf(b, sizeof b, e->value ? "你加入了 %s 的聯手（%s）" : "%s 沒讓你加入（%s）", pname(e->b), rn);
+                snprintf(b, sizeof b, e->value ? "你投入了 %s 的盟軍（%s）" : "%s 不許你結盟（%s）", pname(e->b), rn);
             else
-                snprintf(b, sizeof b, e->value ? "%s 加入了你的聯手（%s）" : "拒絕了 %s 加入（%s）", pname(e->a), rn);
+                snprintf(b, sizeof b, e->value ? "%s 投入了你的盟軍（%s）" : "拒絕了 %s 結盟（%s）", pname(e->a), rn);
             fx_toast(b, e->value ? C_GREEN : C_GOLD);
             sfx_play(e->value ? SFX_LINE : SFX_ERROR);
         }
+        break;
+    case EV_ASK: /* R4.8: no popup; the seal on 結盟 shows it, a soft sound says so */
+        if (e->value && e->b == me)
+            sfx_play(SFX_MSG);
         break;
     case EV_DEFECT:
         if (vis) {
@@ -358,20 +362,20 @@ static void event(const Event *e)
         break;
     case EV_LINE_OPEN: /* who talks to whom is public (R6.4) */
         if (mine || e->b == me) {
-            snprintf(b, sizeof b, "密線接通：與 %s", pname(mine ? e->b : e->a));
+            snprintf(b, sizeof b, "密使已到：與 %s 互通密函", pname(mine ? e->b : e->a));
             fx_toast(b, C_MAGENTA);
             sfx_play(SFX_LINE);
         } /* other people's lines are in the log; a toast for each would bury the ones about us */
         break;
     case EV_LINE_CLOSE:
         if (mine || e->b == me) {
-            snprintf(b, sizeof b, "密線掛斷（%s）", pname(mine ? e->b : e->a));
+            snprintf(b, sizeof b, "密使召回（%s）", pname(mine ? e->b : e->a));
             fx_toast(b, C_DIM);
         }
         break;
     case EV_LINE_BUSY:
         if (mine) {
-            fx_toast("對方正在講別的密線", C_GOLD);
+            fx_toast("對方正與別人密談", C_GOLD);
             sfx_play(SFX_ERROR);
         }
         break;

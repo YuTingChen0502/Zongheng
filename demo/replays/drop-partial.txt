@@ -1,16 +1,12 @@
 highlights:
-  tick    40  fight in P2, winner -
-  tick    41  fight in P4, winner -
-  tick    45  fight in P3, winner -
-  tick    51  fight in P1, winner -
-  tick   103  D offline from here (5.7)
-  tick   112  fight in P1, winner A
-  tick   114  D failed a reveal, back to D
-  tick   118  fight in P3, winner C
-  tick   125  fight in P2, winner B
-replay: 4 players, seed 0dd37696a6e8dcab, 576 records, tick 160/160, fingerprint b91eed1e8c57fe0d
-  D offline from tick 103
-  A score 104.00 units 7
-  B score 98.00 units 6
-  C score 102.00 units 7
-  D score 80.00 units 7 (offline)
+  tick    87  fight in 劍門關, winner B
+  tick    87  fight in 玉門關, winner C
+  tick    88  fight in 龍門關, winner D
+  tick   103  C offline from here (5.7)
+  tick   104  fight in 雁門關, winner A
+replay: 4 players, seed f05800eb645878d8, 576 records, tick 160/160, fingerprint 7de01386090cfb67
+  C offline from tick 103
+  A score 108.00 units 8
+  B score 118.00 units 9
+  C score 118.00 units 9 (offline)
+  D score 116.00 units 9

@@ -35,6 +35,7 @@ void params_standard(Params *p, int players)
     p->city_garrison = 8;
     p->city_score_mult = 3;
     p->city_spawn_mult = 2;
+    p->ask_ticks = SEC(30);
     p->idle_ticks = SEC(30);
     p->hand_max = 2;
     p->watch_ticks = SEC(20);
@@ -65,6 +66,7 @@ void params_short(Params *p, int players)
     p->city_garrison = 8;
     p->city_score_mult = 3;
     p->city_spawn_mult = 2;
+    p->ask_ticks = SEC(30);
     p->idle_ticks = SEC(30);
     p->hand_max = 2;
     p->watch_ticks = SEC(15);
@@ -97,6 +99,7 @@ const ParamField params_fields[] = {
     F(match_ticks, "對局長度", PF_TICKS, SEC(10), SEC(3600), SEC(30), false),
     F(endgame_ticks, "收網時長", PF_TICKS, 0, SEC(3600), SEC(10), false),
     F(endgame_mult, "收網得分倍率", PF_COUNT, 1, 10, 1, false),
+    F(ask_ticks, "求盟時限", PF_TICKS, 1, SEC(600), SEC(5), false),
     F(idle_ticks, "密線閒置掛斷", PF_TICKS, 1, SEC(600), SEC(5), false),
     F(hand_max, "情報卡手牌上限", PF_COUNT, 0, 8, 1, false),
     F(watch_ticks, "監視時長", PF_TICKS, 1, SEC(600), SEC(5), false),

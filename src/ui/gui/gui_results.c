@@ -57,7 +57,7 @@ static void podium(Rectangle r, const int *order, float grow)
 static void table(Rectangle r, const int *order)
 {
     const UiStats *st = &g.s.stats;
-    static const char *head[] = {"名次", "玩家", "分數", "最多人數", "交火勝", "戰功", "佔領", "行軍", "聯手", "倒戈", "情報卡", "密線"};
+    static const char *head[] = {"名次", "玩家", "分數", "最多人數", "交火勝", "戰功", "佔領", "行軍", "結盟", "倒戈", "情報卡", "密函"};
     float wcol[] = {0.06f, 0.18f, 0.11f, 0.09f, 0.07f, 0.09f, 0.07f, 0.06f, 0.06f, 0.06f, 0.08f, 0.07f};
     int ncol = (int)(sizeof head / sizeof head[0]);
     float row = fminf(FS(26), r.height / (float)(g.s.n + 1));
@@ -74,7 +74,7 @@ static void table(Rectangle r, const int *order)
         char cell[12][48];
         snprintf(cell[0], 48, "%d", i + 1);
         snprintf(cell[1], 48, "%s%s", pname(k),
-                 g.s.world.eliminated[k] ? "（淘汰）" : g.s.world.offline[k] ? "（離線）" : "");
+                 g.s.world.eliminated[k] ? "（覆滅）" : g.s.world.offline[k] ? "（離線）" : "");
         fmt_score(ui_final_score(&g.s, k), cell[2], 48);
         snprintf(cell[3], 48, "%d", st->peak_units[k]);
         snprintf(cell[4], 48, "%d", st->won[k]);

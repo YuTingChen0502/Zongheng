@@ -241,7 +241,7 @@ static void draw_side(int src, int count)
     }
     y += 2;
 
-    mvprintw(y++, SIDE_X, "積分榜");
+    mvprintw(y++, SIDE_X, "功勳榜");
     View v;
     view_of(&v);
     int order[MAX_P];
@@ -259,7 +259,7 @@ static void draw_side(int src, int count)
         int64_t sc = ui_final_score(&snap, k);
         mvprintw(y++, SIDE_X, "%c %-6.6s%7lld.%02lld%s", pletter(k), snap.name[k], (long long)(sc / CENTI),
                  (long long)(sc % CENTI),
-                 w->eliminated[k] ? " 淘汰" : (v.spotlit[k] && w->score[k] > 0 ? " ★" : ""));
+                 w->eliminated[k] ? " 覆滅" : (v.spotlit[k] && w->score[k] > 0 ? " ★" : ""));
         attroff(pcolor(k) | A_BOLD);
     }
     y++;
@@ -271,19 +271,19 @@ static void draw_side(int src, int count)
     char hand[40] = "";
     int known = 0;
     for (int i = 0; i < snap.nhand && i < w->hand_count[snap.me]; i++, known++) {
-        strcat(hand, snap.hand[i] == CARD_WATCH ? "監視 " : "監聽 ");
+        strcat(hand, snap.hand[i] == CARD_WATCH ? "斥候 " : "細作 ");
     }
     for (int i = known; i < w->hand_count[snap.me] && i < 4; i++)
         strcat(hand, "? ");
     mvprintw(y++, SIDE_X, "手牌：%s", hand[0] ? hand : "無");
     if (snap.watch_until > w->tick) {
         attron(COLOR_PAIR(PAIR_OBJ));
-        mvprintw(y++, SIDE_X, "監視中  剩 %d 秒", (snap.watch_until - w->tick + TICKS_PER_SEC - 1) / TICKS_PER_SEC);
+        mvprintw(y++, SIDE_X, "斥候  剩 %d 秒", (snap.watch_until - w->tick + TICKS_PER_SEC - 1) / TICKS_PER_SEC);
         attroff(COLOR_PAIR(PAIR_OBJ));
     }
     for (int i = 0; i < snap.ntap; i++) {
         attron(COLOR_PAIR(PAIR_LINE));
-        mvprintw(y++, SIDE_X, "監聽 %c↔%c 剩 %d 秒", pletter(snap.tap[i].a), pletter(snap.tap[i].b),
+        mvprintw(y++, SIDE_X, "細作 %c↔%c 剩 %d 秒", pletter(snap.tap[i].a), pletter(snap.tap[i].b),
                  (snap.tap[i].until - w->tick + TICKS_PER_SEC - 1) / TICKS_PER_SEC);
         attroff(COLOR_PAIR(PAIR_LINE));
     }
@@ -309,11 +309,11 @@ static void draw_side(int src, int count)
             who[n++] = pletter(al->members[j]);
         }
         who[n] = 0;
-        mvprintw(y++, SIDE_X, "聯手 %s：%s", where, who);
+        mvprintw(y++, SIDE_X, "結盟 %s：%s", where, who);
         shown_al++;
     }
     if (!shown_al)
-        mvprintw(y++, SIDE_X, "聯手：無");
+        mvprintw(y++, SIDE_X, "結盟：無");
 
     char allow[24];
     int n = 0;
@@ -322,15 +322,23 @@ static void draw_side(int src, int count)
             allow[n++] = pletter(k);
         }
     allow[n] = 0;
-    mvprintw(y++, SIDE_X, "允許：%s", n ? allow : "無");
+    mvprintw(y++, SIDE_X, "已准：%s", n ? allow : "無");
+    char asks[24];
+    n = 0;
+    for (int k = 0; k < snap.n; k++) /* R4.8: p + their letter grants it */
+        if (k != snap.me && engine_asking(w, k, snap.me) && n < (int)sizeof asks - 2)
+            asks[n++] = pletter(k);
+    asks[n] = 0;
+    if (n)
+        mvprintw(y++, SIDE_X, "求盟：%s（p+字母 准）", asks);
 
     int peer = w->line[snap.me];
     if (peer >= 0) {
         attron(COLOR_PAIR(PAIR_LINE) | A_BOLD);
-        mvprintw(y++, SIDE_X, snap.voice_on ? "密線：與 %c 語音中" : "密線：與 %c 通話中", pletter(peer));
+        mvprintw(y++, SIDE_X, "密使：與 %c 互通密函", pletter(peer));
         attroff(COLOR_PAIR(PAIR_LINE) | A_BOLD);
     } else {
-        mvprintw(y++, SIDE_X, "密線：無");
+        mvprintw(y++, SIDE_X, "密使：無");
     }
 
     if (src >= 0) {
@@ -341,8 +349,8 @@ static void draw_side(int src, int count)
     }
     y++;
     static const char *help[] = {
-        "方向鍵/hjkl 游標",  "Enter 選人馬/出發", "1-9 人數  Esc 取消", "a 聯手",
-        "d 倒戈 p+字母 允許", "c+字母 密線/掛斷",  "m 傳話 v 語音 q 離開",  "w 監視 e+兩字母監聽",
+        "方向鍵/hjkl 游標",  "Enter 選人馬/出發", "1-9 人數  Esc 取消", "a 結盟",
+        "d 倒戈 p+字母 准盟", "c+字母 遣使/召回",  "m 寫密函  q 離開",    "w 斥候 e+兩字母細作",
     };
     static const char *replay_help[] = {
         "空白 暫停/播放",    "+ - 速度",          ", . 單步（暫停時）", "[ ] 倒退/快進 10 秒",
@@ -445,15 +453,15 @@ static void draw_prompt(int mode)
     int y = LINES - 2;
     char buf[LINE_TEXT_MAX + 64];
     if (mode == MODE_ALLOW)
-        snprintf(buf, sizeof buf, " 允許誰加入？按對方字母 A-%c（再按一次取消允許），Esc 取消 ", pletter(snap.n - 1));
+        snprintf(buf, sizeof buf, " 許誰結盟？按對方字母 A-%c（再按一次撤回），Esc 取消 ", pletter(snap.n - 1));
     else if (mode == MODE_CALL)
-        snprintf(buf, sizeof buf, " 打密線給誰？按對方字母 A-%c（正在通話的會掛斷），Esc 取消 ", pletter(snap.n - 1));
+        snprintf(buf, sizeof buf, " 遣密使去見誰？按對方字母 A-%c（正在往來的會召回），Esc 取消 ", pletter(snap.n - 1));
     else if (mode == MODE_TAP1)
-        snprintf(buf, sizeof buf, " 監聽誰的密線？按第一個人的字母 A-%c，Esc 取消 ", pletter(snap.n - 1));
+        snprintf(buf, sizeof buf, " 派細作盯誰？按第一個人的字母 A-%c，Esc 取消 ", pletter(snap.n - 1));
     else if (mode == MODE_TAP2)
-        snprintf(buf, sizeof buf, " 監聽 %c 和誰？按第二個人的字母，Esc 取消 ", pletter(tap_first));
+        snprintf(buf, sizeof buf, " 盯 %c 和誰？按第二個人的字母，Esc 取消 ", pletter(tap_first));
     else if (mode == MODE_COMPOSE)
-        snprintf(buf, sizeof buf, " 密線→%c> %.*s|%s   (Tab 快捷短句 Enter 送出 Esc 取消)",
+        snprintf(buf, sizeof buf, " 密函→%c> %.*s|%s   (Tab 快捷短句 Enter 送出 Esc 取消)",
                  snap.world.line[snap.me] >= 0 ? pletter(snap.world.line[snap.me]) : '?', draft_cur, draft,
                  draft + draft_cur);
     else if (flash_frames > 0)
@@ -473,7 +481,7 @@ static int compose_key(int ch, int cur)
         return MODE_MAP;
     if (ch == '\n' || ch == '\r' || ch == KEY_ENTER) {
         if (draft_len > 0 && !ui_send_line(draft))
-            say_flash("密線已斷，訊息沒送出");
+            say_flash("密使已斷，密函沒送出");
         draft_len = 0;
         draft_cur = 0;
         draft[0] = 0;
@@ -567,7 +575,7 @@ int ui_run(void)
                 cur = snap.map.hq[snap.me];
             if (mode == MODE_COMPOSE && snap.world.line[snap.me] < 0) {
                 mode = MODE_MAP; /* the other end hung up while we were typing */
-                say_flash("對方已掛斷密線");
+                say_flash("對方召回了密使");
             }
             View v;
             view_of(&v);
@@ -612,7 +620,7 @@ int ui_run(void)
                 mode = MODE_TAP2;
             } else {
                 if (k != tap_first && !ui_use_tap(tap_first, k))
-                    say_flash("手上沒有監聽卡");
+                    say_flash("手上沒有細作卡");
                 mode = MODE_MAP;
             }
             continue;
@@ -653,28 +661,24 @@ int ui_run(void)
             if (!ui_queue_join(cur, -1))
                 say_flash("這格沒有可以加入的一方");
             else if (snap.world.region[cur].units[snap.me] == 0)
-                say_flash("已表明要加入，派人馬到這格就會聯手");
+                say_flash("已表明要結盟，人馬到了這座城就會會合");
             break;
         case 'd': ui_queue_defect(); break;
         case 'p': mode = MODE_ALLOW; break;
         case 'w':
             if (!ui_use_watch(cur))
-                say_flash("手上沒有監視卡（卡種還沒送到時請稍等）");
+                say_flash("手上沒有斥候卡（卡種還沒送到時請稍等）");
             break;
         case 'e':
             if (snap.n >= 2)
                 mode = MODE_TAP1;
             break;
         case 'c': mode = MODE_CALL; break;
-        case 'v':
-            if (!ui_voice())
-                say_flash("語音要先開密線（c），且電腦要裝 sox");
-            break;
         case 'm':
             if (snap.world.line[snap.me] >= 0)
                 mode = MODE_COMPOSE;
             else
-                say_flash("先按 c 加對方字母打密線");
+                say_flash("先按 c 加對方字母遣密使");
             break;
         case '\n': case '\r': case KEY_ENTER: case ' ':
             if (src < 0) {

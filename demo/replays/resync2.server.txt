@@ -1,28 +1,28 @@
-[server] listening on port 36801, waiting for 2 players
-[server] spawned bot1 (pid 2023)
-[server] spawned bot2 (pid 2024)
+[server] listening on port 33833, waiting for 2 players
+[server] spawned bot1 (pid 11236)
+[server] spawned bot2 (pid 11237)
 [server] bot2 joined (1/2)
 [server] bot1 joined (2/2)
-[server] game set up: 2 players, map maps/short2.txt, seed 403be51b50765a6e, log build/itest-resync2.zhlog
+[server] game set up: 2 players, map maps/short2.txt, seed 8d6a4c63686593a6, log build/itest-resync2.zhlog
 [server] state WAIT_PLAYERS -> MESHING
 [server] player 0 (bot2) meshed
 [server] player 1 (bot1) meshed
 [server] everyone meshed; match starts in 3000 ms
 [server] state MESHING -> RUNNING
-[server] DESYNC at tick 60: p0=8638c5a6a66bd5fc p1=4137acf6b500effd
+[server] DESYNC at tick 60: p0=bf133a324122590a p1=620481c9e2e26417
 [bot2] server reports DESYNC at tick 60
-[bot1] server reports DESYNC at tick 60
-[server] no majority at tick 60; replaying the command log says 4137acf6b500effd
+[server] no majority at tick 60; replaying the command log says 620481c9e2e26417
 [server] resync: asking player 1 for its world at tick 60
+[bot1] server reports DESYNC at tick 60
 [server] resync: sent player 1's world at tick 60 to player 0
 [bot2] 對帳不一致：已從 server 取得第 60 拍的正確世界，重算到第 60 拍
-[server] player 0 watches region 1 until tick 195
-[server] player 1 watches region 0 until tick 201
-[bot1] finished at tick 160, fingerprint 5d976cccd8a4dd58, score 96.00, fights 4 joins 0 defects 0 lines 1 cards 1 intel 0 voice 0/0
-[server] player 1 finished at tick 160, fingerprint 5d976cccd8a4dd58
-[bot2] finished at tick 160, fingerprint 5d976cccd8a4dd58, score 104.00, fights 4 joins 0 defects 0 lines 1 cards 1 intel 0 voice 0/0
-[server] player 0 finished at tick 160, fingerprint 5d976cccd8a4dd58
-[server] all 2 online players finished; final fingerprints AGREE (5d976cccd8a4dd58)
+[server] player 0 taps 0<->1 until tick 213
+[server] player 1 watches region 4 until tick 193
+[bot2] finished at tick 160, fingerprint 61b303e0f2f49206, score 118.00, fights 2 joins 0 defects 0 lines 1 cards 1 intel 12 voice 0/0
+[server] player 0 finished at tick 160, fingerprint 61b303e0f2f49206
+[server] player 1 finished at tick 160, fingerprint 61b303e0f2f49206
+[server] all 2 online players finished; final fingerprints AGREE (61b303e0f2f49206)
+[bot1] finished at tick 160, fingerprint 61b303e0f2f49206, score 100.00, fights 2 joins 0 defects 0 lines 1 cards 1 intel 0 voice 0/0
 [server] state RUNNING -> ENDED
 [bot2] match over; server says fingerprints agree
 [bot1] match over; server says fingerprints agree

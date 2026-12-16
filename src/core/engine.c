@@ -319,6 +319,25 @@ static bool try_join(World *w, int r, int k, int side, Events *out)
     return true;
 }
 
+bool engine_asking(const World *w, int k, int to)
+{
+    return k >= 0 && k < MAX_P && to >= 0 && to < MAX_P && w->ask_until[k] > w->tick && w->intent[k].leader == to &&
+           !((w->allow[to] >> k) & 1);
+}
+
+/* R4.8: k's request lapses (time is up, or the two armies fought): until it is allowed they are enemies. */
+static void ask_end(World *w, int k, Events *out)
+{
+    if (w->ask_until[k] == 0)
+        return;
+    int to = w->intent[k].leader;
+    w->ask_until[k] = 0;
+    if (to >= 0 && !((w->allow[to] >> k) & 1)) {
+        emit(out, EV_ASK, w->intent[k].region, k, to, 0);
+        w->intent[k].leader = NO_PLAYER;
+    }
+}
+
 /* Per-tick scratch passed between the R7.2 steps. */
 typedef struct {
     bool fight[MAX_R];             /* attack arrival, defection, or forced clash */
@@ -331,6 +350,8 @@ typedef struct {
  * members defect on arrival (marked here, handled in step 2). */
 static void defect(World *w, const Params *p, int k, Scratch *sc, Events *out)
 {
+    for (int j = 0; j < MAX_P; j++) /* R4.8: a permission holds until the one it was given to defects */
+        w->allow[j] &= ~(1u << k);
     for (int a = 0; a < MAX_P; a++) {
         Alliance *al = &w->alliance[a];
         if (!al->used)
@@ -468,6 +489,9 @@ static void step_commands(World *w, const Map *m, const Params *p, Scratch *sc, 
     (void)m;
     const TickInput *in = sc->in;
     static const uint8_t order[] = {CMD_ALLOW, CMD_DEFECT, CMD_JOIN, CMD_LINE, CMD_CARD, CMD_DEPART};
+    for (int k = 0; k < p->players; k++) /* R4.8: unanswered requests lapse */
+        if (w->ask_until[k] && w->tick >= w->ask_until[k])
+            ask_end(w, k, out);
     for (size_t o = 0; o < sizeof order; o++) {
         for (int k = 0; k < p->players; k++) {
             for (int i = 0; i < in->ncmd[k]; i++) {
@@ -476,21 +500,46 @@ static void step_commands(World *w, const Map *m, const Params *p, Scratch *sc, 
                     continue;
                 switch (c->op) {
                 case CMD_ALLOW: /* R4.1; already-joined members are not affected */
-                    if (c->u.allow.add)
-                        w->allow[k] |= 1u << c->u.allow.player;
-                    else
+                    if (c->u.allow.add) {
+                        int a = c->u.allow.player;
+                        bool asked = engine_asking(w, a, k);
+                        w->allow[k] |= 1u << a;
+                        if (asked) { /* R4.8: granting a request; one already standing in the castle joins now */
+                            w->ask_until[a] = 0;
+                            int r = w->intent[a].region;
+                            if (w->region[r].units[a] > 0 && try_join(w, r, a, engine_side_of(w, r, k), out))
+                                w->intent[a].leader = NO_PLAYER;
+                        }
+                    } else {
                         w->allow[k] &= ~(1u << c->u.allow.player);
+                    }
                     break;
                 case CMD_DEFECT:
                     defect(w, p, k, sc, out);
                     break;
                 case CMD_JOIN: { /* R4.2: same region joins now; otherwise on arrival there */
                     int r = c->u.join.region;
-                    if (w->region[r].units[k] > 0) {
-                        try_join(w, r, k, engine_side_of(w, r, c->u.join.leader), out);
+                    int to = engine_side_of(w, r, c->u.join.leader);
+                    if (to < 0)
+                        to = c->u.join.leader;
+                    if (w->ask_until[k])
+                        ask_end(w, k, out); /* one request at a time: a new one replaces the old */
+                    if (to != k && !((w->allow[to] >> k) & 1) && engine_asking(w, to, k)) {
+                        w->allow[to] |= 1u << k; /* R4.8: both asked each other, so both are allowed */
+                        w->allow[k] |= 1u << to;
+                        w->ask_until[to] = 0;
+                        w->intent[to].leader = NO_PLAYER;
+                    }
+                    bool open = to != k && (w->allow[to] >> k) & 1;
+                    if (w->region[r].units[k] > 0 && open) {
+                        try_join(w, r, k, to, out);
                     } else {
-                        w->intent[k].leader = (int8_t)c->u.join.leader;
+                        w->intent[k].leader = (int8_t)to;
                         w->intent[k].region = (uint8_t)r;
+                        if (!open && to != k) { /* R4.8: ask the leader; they answer by allowing us */
+                            w->ask_until[k] = w->tick + p->ask_ticks;
+                            emit(out, EV_ASK, r, k, to, 1);
+                        }
                     }
                     break;
                 }
@@ -553,8 +602,10 @@ static void land(World *w, const Params *p, Scratch *sc, int k, int count, int d
         if (!joined)
             g->units[k] = (uint16_t)(g->units[k] - count);
     }
-    if (w->intent[k].region == dest)
+    if (w->intent[k].region == dest) {
         w->intent[k].leader = NO_PLAYER;
+        w->ask_until[k] = 0; /* R4.8: arrived; refused means it comes to a fight */
+    }
     if (!joined)
         g->units[k] = (uint16_t)(g->units[k] + count);
 
@@ -827,6 +878,12 @@ static void step_fights(World *w, const Map *m, const Params *p, Scratch *sc, Ev
     static const uint16_t zero_peace[MAX_P] = {0};
     for (int r = 0; r < m->n; r++) {
         Region *g = &w->region[r];
+        for (int k = 0; k < p->players; k++) { /* R4.8: the two armies meet in battle here, so the request is off */
+            int to = w->intent[k].leader;
+            if (w->ask_until[k] && to >= 0 && g->units[k] && g->units[to] &&
+                engine_side_of(w, r, k) != engine_side_of(w, r, to))
+                ask_end(w, k, out);
+        }
         int count[MAX_P];
         int fighting = side_counts(w, r, p->players, sc->peace[r], count) + (g->neutral_units > 0 ? 1 : 0);
         if (sc->fight[r] && fighting >= 2)
@@ -1016,6 +1073,7 @@ uint64_t world_fingerprint(const World *w)
     for (int k = 0; k < MAX_P; k++) {
         fnv(&h, &w->intent[k].leader, sizeof w->intent[k].leader);
         fnv(&h, &w->intent[k].region, sizeof w->intent[k].region);
+        fnv(&h, &w->ask_until[k], sizeof w->ask_until[k]);
     }
     /* The shared RNG state: any divergence that touched randomness shows up here
      * (OpenTTD uses its RNG state as the whole desync checksum). */
