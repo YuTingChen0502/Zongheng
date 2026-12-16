@@ -24,14 +24,15 @@ static const Color pcol_classic[8] = {
 
 /* Traditional Chinese mineral pigments balanced for warm Xuan paper */
 static const Color pcol_gufeng[8] = {
-    {184, 52, 46, 255},   /* A 印泥朱砂 */
-    {46, 126, 84, 255},   /* B 銅綠石青 */
-    {194, 128, 30, 255},  /* C 雄黃赭金 */
-    {44, 92, 158, 255},   /* D 花青靛藍 */
-    {132, 64, 144, 255},  /* E 絳紫蘇木 */
-    {36, 128, 134, 255},  /* F 黛青天水 */
-    {64, 58, 52, 255},    /* G 松煙玄墨 */
-    {196, 92, 38, 255},   /* H 赭石橘丹 */
+    /* muted mineral pigments; vermilion is kept for buttons and seals, so no player wears it */
+    {52, 96, 140, 255},  /* A 石青 */
+    {166, 102, 50, 255}, /* B 赭石 */
+    {62, 122, 92, 255},  /* C 石綠 */
+    {146, 58, 82, 255},  /* D 胭脂 */
+    {100, 80, 132, 255}, /* E 青蓮 */
+    {176, 140, 46, 255}, /* F 藤黃 */
+    {44, 120, 128, 255}, /* G 天水碧 */
+    {92, 86, 78, 255},   /* H 松煙 */
 };
 
 bool theme_is_gufeng(void) { return g.theme == THEME_GUFENG; }
@@ -127,6 +128,9 @@ Color tone_color(int tone)
 
 char pletter(int k) { return (char)('A' + k); }
 
+/* text on a player-coloured chip: the paper theme's pigments are dark, the bronze theme's bright */
+Color on_player(void) { return theme_is_gufeng() ? (Color){250, 246, 236, 255} : C_DARK_TEXT; }
+
 void gui_region_name(int r, char out[8])
 {
     if (r < 0 || r >= g.s.map.n)
@@ -147,7 +151,7 @@ void layout_compute(void)
         g.sc = 2.0f;
     float pad = FS(14);
     g.header = (Rectangle){0, 0, W, FS(56)};
-    g.bar = (Rectangle){0, H - FS(30), W, FS(30)};
+    g.bar = (Rectangle){0, H - FS(34), W, FS(34)};
     float th = g.s.replay ? FS(58) : 0;
     g.transport = (Rectangle){0, g.bar.y - th, W, th};
     float top = g.header.height + pad, bottom = g.transport.y - pad;
@@ -168,7 +172,7 @@ void layout_compute(void)
     }
     float sx = g.map.x + g.map.width + pad * 1.5f;
     float sw = W - sx - pad;
-    float log_h = fmaxf(FS(150), avail_h * 0.30f);
+    float log_h = fmaxf(FS(150), avail_h * 0.24f);
     g.side = (Rectangle){sx, top, sw, avail_h - log_h - pad * 0.6f};
     g.log = (Rectangle){sx, g.side.y + g.side.height + pad * 0.6f, sw, log_h};
 }
@@ -453,7 +457,7 @@ bool button_colored(Rectangle r, const char *label, Color tint, bool enabled)
         DrawRectangleRoundedLinesEx(r, 0.12f, 6, hot ? FS(1.4f) : 1.0f,
                                     enabled ? Fade(tint, hot ? 0.92f : 0.58f) : Fade(C_EDGE, 0.45f));
         Color tx = enabled ? (hot ? ColorLerp(C_TEXT, tint, 0.25f) : C_TEXT) : C_FAINT;
-        text_center(label, r, FS(15), tx);
+        text_center(label, r, r.height >= FS(36) ? FS(17) : FS(15), tx);
         if (hot)
             want_pointer = true;
         if (hot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
@@ -468,7 +472,7 @@ bool button_colored(Rectangle r, const char *label, Color tint, bool enabled)
     if (hot && IsMouseButtonDown(MOUSE_BUTTON_LEFT))
         fill = ColorLerp(fill, BLACK, 0.2f);
     DrawRectangleRounded(r, 0.18f, 6, fill);
-    text_center(label, r, FS(15), enabled ? C_TEXT : C_FAINT);
+    text_center(label, r, r.height >= FS(36) ? FS(17) : FS(15), enabled ? C_TEXT : C_FAINT);
     if (hot)
         want_pointer = true;
     if (hot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
@@ -516,8 +520,8 @@ void widgets_frame_end(void)
                           ? tip_bounds
                           : (Rectangle){0, 0, (float)GetScreenWidth(), (float)GetScreenHeight()};
         float pad = FS(6);
-        float maxw = fminf(FS(280), fmaxf(FS(120), b.width - FS(28)));
-        float h = text_wrap(tip, 0, 0, FS(14), maxw, C_TEXT, false);
+        float maxw = fminf(FS(320), fmaxf(FS(120), b.width - FS(28)));
+        float h = text_wrap(tip, 0, 0, FS(16), maxw, C_TEXT, false);
         Rectangle r = {m.x + FS(16), m.y + FS(18), maxw + FS(16), h + FS(12)};
         if (r.x + r.width > b.x + b.width - pad)
             r.x = m.x - r.width - FS(12);
@@ -540,7 +544,7 @@ void widgets_frame_end(void)
             DrawRectangleRounded(r, 0.2f, 6, C_INK);
             DrawRectangleRoundedLinesEx(r, 0.2f, 6, 1, C_BRONZE);
         }
-        text_wrap(tip, r.x + FS(8), r.y + FS(6), FS(14), maxw, C_TEXT, true);
+        text_wrap(tip, r.x + FS(8), r.y + FS(6), FS(16), maxw, C_TEXT, true);
         tip[0] = '\0';
         tip_has_bounds = false;
     }

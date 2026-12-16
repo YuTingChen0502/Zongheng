@@ -14,12 +14,15 @@
  *   gui_fx.c       effects from the event ring: particles, rings, floating text, toasts
  *   gui_sfx.c      sound effects synthesized at start-up (no audio files)
  *   gui_results.c  end of match: podium, table, score chart, replay buttons
- *   gui_login.c    name and server form
+ *   gui_menu.c     main menu, 開始遊戲 (host / join), settings screen
+ *   gui_settings.c settings file and page (display, sound, player, keys)
+ *   gui_host.c     建立房間: runs zh-server for the host
  */
 #ifndef ZH_GUI_H
 #define ZH_GUI_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "raylib.h"
@@ -28,7 +31,7 @@
 /* ---------- shared state ---------- */
 
 enum { MODE_MAP = 0, MODE_ALLOW, MODE_CALL, MODE_COMPOSE, MODE_TAP1, MODE_TAP2 };
-enum { MODAL_NONE = 0, MODAL_MENU, MODAL_PICK, MODAL_QUIT };
+enum { MODAL_NONE = 0, MODAL_MENU, MODAL_PICK, MODAL_QUIT, MODAL_PAUSE };
 enum { THEME_CLASSIC = 0, THEME_GUFENG = 1 };
 
 typedef struct {
@@ -97,6 +100,7 @@ void theme_toggle(void);
 void draw_theme_button(Rectangle r);
 void draw_seal_stamp(Rectangle r, const char *ch, Color seal_col);
 Color player_color(int k);
+Color on_player(void);
 Color tone_color(int tone);
 char pletter(int k);
 void gui_region_name(int r, char out[8]);
@@ -121,6 +125,8 @@ void widgets_frame_end(void); /* tooltip and mouse cursor */
 
 bool font_init(const char *path);
 void font_set_serif(bool serif);
+enum { FACE_THEME = 0, FACE_SANS, FACE_SERIF };
+void font_face(int face);    /* FACE_*: the face text() draws with (menus mix them) */
 void font_free(void);
 void font_frame_end(void);    /* next frame: re-read the display scale (the window may have moved) */
 void text(const char *s, float x, float y, float size, Color c);
@@ -169,6 +175,8 @@ void act_defect(void);
 void act_mode(int mode);
 void act_compose(void);
 void ask_quit(void);
+void open_pause(void);         /* Esc / 選單: continue, settings, leave */
+void pause_back(void);
 int text_edit_keys(char *buf, size_t cap, int *cursor, bool ascii_only, double *blink_reset);
 void text_edit_draw(Rectangle r, const char *buf, int *cursor, float font_size, bool active, double *blink_reset,
                     Color text_col, Color caret_col);
@@ -197,9 +205,62 @@ void sfx_init(void);
 void sfx_free(void);
 void sfx_play(int id);
 
+/* ---------- gui_settings.c ---------- */
+
+typedef struct {
+    char name[NAME_LEN + 1];
+    char server[80];          /* last server joined, host:port */
+    int volume;               /* 0..100 */
+    bool fullscreen;
+    int win;                  /* window size preset */
+    int theme;                /* THEME_*, -1 until read from the file */
+    int host_seats;           /* 建立房間 */
+    bool host_standard;
+    int host_port;
+} GuiConfig;
+extern GuiConfig cfg;
+void config_load(void);
+void config_save(void);
+void config_apply(void);      /* once the window is open */
+void settings_toggle_fullscreen(void);
+void settings_draw(Rectangle area);
+
+/* ---------- gui_host.c ---------- */
+
+bool host_launch(int seats, bool standard, int port, char *err, size_t errlen);
+bool host_alive(void);
+bool host_running(void);
+bool host_started(void);      /* 開始 was pressed */
+int host_port(void);
+void host_start_match(void);
+void host_stop(void);
+int host_addresses(char out[][16], int max);
+
 /* ---------- screens ---------- */
 
-void login_draw(void);
+/* gui_menu.c: the menus' kit. Text sizes in points at 1280x800 (FS scales them). */
+#define M_H1 32    /* card titles */
+#define M_BTN 21   /* button labels (23 on tall buttons) */
+#define M_FIELD 22 /* text typed into a field */
+#define M_BODY 19  /* row labels, body text */
+#define M_LABEL 18 /* field labels */
+#define M_HINT 17  /* hints: the smallest text on these screens */
+enum { MB_PRIMARY, MB_SECONDARY, MB_DANGER, MB_SELECTED };
+bool mbutton(Rectangle r, const char *label, int kind, bool enabled);
+int msegment(Rectangle r, const char *const *items, int n, int sel, bool enabled);
+bool mswitch(Rectangle r, bool *on);
+void mcard(Rectangle r);
+float mtitle(Rectangle card, const char *t);
+Color mhint(void);
+bool text_field(Rectangle r, const char *label, char *buf, size_t cap, int *focus, int id, bool ascii_only);
+void menu_begin(void);        /* the menus' face (sans) for what follows */
+void menu_end(void);
+void menu_draw(void);
+void lobby_card(void);
+void menu_theme_button(void);
+bool settings_card(bool esc); /* true when its 返回 (or Esc, if esc) was pressed */
+bool settings_typing(void);   /* a settings text field has the keyboard */
+int pause_card(void);         /* 1 close, 2 設定, 3 離開這一局 */
 void waiting_draw(void);
 void results_draw(void);
 

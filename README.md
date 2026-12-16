@@ -111,11 +111,18 @@ dealt and each watched destination against the march's own commitment.
 ```sh
 brew install raylib            # macOS; needs raylib 6.0 or newer (on Linux/WSL build it from source: see below)
 make gui
-build/zh-server -n 4           # then type `start`
-build/zh-gui                   # login form: name and server address
-build/zh-gui --name alice --server 127.0.0.1:7700   # or connect straight away
+build/zh-gui                   # main menu: 開始遊戲 (建立房間 / 加入房間), 設定, 離開
+build/zh-gui --name alice --server 127.0.0.1:7700   # or skip the menu and connect straight away
 build/zh-replay-gui game.zhlog # watch a recorded match in a window
 ```
+
+**建立房間** runs `build/zh-server` for you in the background (seats 2–8, 5 or 15 minutes; its output
+goes to `build/zh-server.log`), shows the addresses others should type into **加入房間**, and the host's
+**開始** fills the empty seats with bots (the same as typing `start` at the server). The lobby lists who
+has joined (`MSG_LOBBY`). **設定** has full screen (also `F11`), window size, volume and mute, your
+default name and server, and the key list; it is kept in `~/.config/zongheng/gui.ini`. In a match,
+`Esc` (with nothing selected) or the 選單 button opens a menu with 繼續 / 設定 / 離開; the match keeps running.
+Running `zh-server` by hand in a terminal still works as before.
 
 On Ubuntu or Windows (WSL 2 on Windows 11, whose windows open on the desktop), the distro's raylib is
 too old; build 6.2 once (checked on Ubuntu 24.04 and 26.04):

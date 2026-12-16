@@ -63,7 +63,7 @@ static void table(Rectangle r, const int *order)
     float row = fminf(FS(26), r.height / (float)(g.s.n + 1));
     float x = r.x;
     for (int c = 0; c < ncol; c++) {
-        text(head[c], x + FS(4), r.y, FS(13), C_FAINT);
+        text(head[c], x + FS(4), r.y, FS(15), C_FAINT);
         x += r.width * wcol[c];
     }
     for (int i = 0; i < g.s.n; i++) {
@@ -88,7 +88,7 @@ static void table(Rectangle r, const int *order)
         x = r.x;
         for (int c = 0; c < ncol; c++) {
             Color col = c == 1 ? player_color(k) : c == 2 ? C_TEXT : C_DIM;
-            text_fit(cell[c], x + FS(4), y, FS(14), r.width * wcol[c] - FS(6), col);
+            text_fit(cell[c], x + FS(4), y, FS(15), r.width * wcol[c] - FS(6), col);
             x += r.width * wcol[c];
         }
     }
@@ -113,21 +113,21 @@ static void chart(Rectangle r)
     /* endgame stretch */
     float eg = fmaxf(0, 1.0f - (float)g.s.params.endgame_ticks / (float)total);
     DrawRectangleRec((Rectangle){plot.x + plot.width * eg, plot.y, plot.width * (1 - eg), plot.height}, Fade(C_RED, 0.08f));
-    text("收網", plot.x + plot.width * eg + FS(4), plot.y + FS(2), FS(11), Fade(C_RED, 0.8f));
+    text("收網", plot.x + plot.width * eg + FS(4), plot.y + FS(2), FS(13), Fade(C_RED, 0.8f));
     for (int i = 0; i <= 4; i++) {
         float y = plot.y + plot.height * (1 - (float)i / 4);
         DrawLineEx((Vector2){plot.x, y}, (Vector2){plot.x + plot.width, y}, 1, C_GRID_LINE);
         char lab[24];
         snprintf(lab, sizeof lab, "%.0f", ymax / CENTI * (float)i / 4);
-        text_right(lab, plot.x - FS(6), y - FS(7), FS(11), C_FAINT);
+        text_right(lab, plot.x - FS(6), y - FS(8), FS(13), C_FAINT);
     }
     int minutes = total / TICKS_PER_SEC / 60;
     for (int m = 0; m <= minutes; m++) {
         float x = plot.x + plot.width * (float)(m * 60 * TICKS_PER_SEC) / (float)total;
         char lab[16];
         snprintf(lab, sizeof lab, "%d:00", m);
-        Vector2 sz = text_size(lab, FS(11));
-        text(lab, x - sz.x / 2, plot.y + plot.height + FS(6), FS(11), C_FAINT);
+        Vector2 sz = text_size(lab, FS(13));
+        text(lab, x - sz.x / 2, plot.y + plot.height + FS(6), FS(13), C_FAINT);
     }
     if (st->nhist == 0) {
         text_center("（沒有資料）", plot, FS(14), C_FAINT);
@@ -173,7 +173,7 @@ static void chart(Rectangle r)
     for (int k = 0; k < g.s.n; k++) {
         DrawRectangleRounded((Rectangle){lx, r.y + FS(14), FS(14), FS(6)}, 1, 4, player_color(k));
         char lab[4] = {pletter(k), 0};
-        text(lab, lx + FS(18), r.y + FS(8), FS(13), C_DIM);
+        text(lab, lx + FS(18), r.y + FS(7), FS(15), C_DIM);
         lx += FS(40);
     }
 }
@@ -236,7 +236,7 @@ void results_draw(void)
     chart((Rectangle){box.x + left_w + FS(16), inner_y, box.width - left_w - FS(44), avail * 0.48f + FS(8)});
     char fights[64];
     snprintf(fights, sizeof fights, "全場交火 %d 次", g.s.stats.fights);
-    text(fights, box.x + FS(28), inner_y + avail * 0.48f + FS(20), FS(13), C_FAINT);
+    text(fights, box.x + FS(28), inner_y + avail * 0.48f + FS(20), FS(15), C_FAINT);
     table((Rectangle){box.x + FS(28), inner_y + avail * 0.48f + FS(44), box.width - FS(56), avail * 0.52f - FS(44)}, order);
 
     /* buttons */
@@ -273,5 +273,5 @@ void results_draw(void)
         if (!g.s.can_replay && mouse_in(rp))
             tooltip("這一局的紀錄不完整，無法重播");
     }
-    text("重播時可暫停、調速、拖時間軸，V 切換全知/玩家視角", box.x + FS(28), by + FS(12), FS(13), C_FAINT);
+    text("重播時可暫停、調速、拖時間軸，V 切換全知/玩家視角", box.x + FS(28), by + FS(12), FS(15), C_FAINT);
 }

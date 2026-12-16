@@ -3,8 +3,8 @@
  * The window belongs to the main thread (macOS insists); the client's network and tick
  * threads keep running underneath and are only seen through ui_snapshot().
  *
- *   login     no --name: ask for name and server, then ui_connect()
- *   waiting   connecting / lobby / meshing / countdown (phases 0-3)
+ *   menu      no --name: main menu, 開始遊戲 (host or join), 設定 (gui_menu.c), then ui_connect()
+ *   waiting   connecting / lobby (who has joined, the host's 開始) / meshing / countdown (phases 0-3)
  *   match     board, side panel, log, status bar (phase 4; replays too)
  *   results   over the final board (phase 5), with the in-window replay
  */
@@ -54,9 +54,17 @@ static void tick_clock(void)
 void waiting_draw(void)
 {
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
-    draw_theme_button((Rectangle){W - FS(96), FS(16), FS(80), FS(32)});
+    menu_begin();
+    menu_theme_button();
+    menu_end();
     if (IsKeyPressed(KEY_T))
         theme_toggle();
+    if (g.s.phase == 1 && g.s.lobby_seats > 0 && !g.s.connecting) { /* the room: who is in, the host's 開始 */
+        menu_begin();
+        lobby_card();
+        menu_end();
+        return;
+    }
     float cy = H * 0.42f;
     /* logo with a soft glow / subtle ink-wash halo */
     float glow = 0.5f + 0.5f * sinf((float)g.now * 1.6f);
@@ -81,8 +89,8 @@ void waiting_draw(void)
         text_center(srv, (Rectangle){0, cy + FS(134), W, FS(20)}, FS(14), C_FAINT);
     }
     if (ph == 1)
-        text_center("人數到齊、或 server 輸入 start 就會開局（空位補電腦玩家）", (Rectangle){0, cy + FS(134), W, FS(20)},
-                    FS(14), C_FAINT);
+        text_center("人數到齊、或房主按開始就會開局（空位補電腦玩家）", (Rectangle){0, cy + FS(134), W, FS(20)}, FS(15),
+                    C_DIM);
     if (g.s.n > 0) { /* players known once the game is set up */
         float x = W / 2 - (float)g.s.n * FS(70) / 2;
         for (int k = 0; k < g.s.n; k++) {
@@ -110,7 +118,7 @@ void waiting_draw(void)
     }
     if (g.s.conn_error[0] && !g.s.connecting)
         text_center(g.s.conn_error, (Rectangle){0, cy + FS(210), W, FS(20)}, FS(14), C_RED);
-    Rectangle q = {W / 2 - FS(60), H - FS(90), FS(120), FS(38)};
+    Rectangle q = {W / 2 - FS(60), H - FS(70), FS(120), FS(38)};
     if (button_colored(q, "離開 Q", C_RED, true) || IsKeyPressed(KEY_Q))
         ui_quit();
 }
@@ -179,6 +187,8 @@ int ui_run(void)
     font_init(ui_font);
     draw_init();
     sfx_init();
+    config_load();
+    config_apply();
     input_reset();
     fx_reset();
     g.last_tick = -1;
@@ -231,6 +241,8 @@ int ui_run(void)
             force_login = true; /* it failed: let them fix the address */
         bool login = (g.s.need_login || force_login) && g.s.phase == 0 && !g.s.connecting;
 
+        if (IsKeyPressed(KEY_F11))
+            settings_toggle_fullscreen();
         layout_compute();
         g.mouse_taken = false;
         fx_events();
@@ -243,7 +255,7 @@ int ui_run(void)
         ClearBackground(C_BG);
         draw_background();
         if (login)
-            login_draw();
+            menu_draw();
         else if (g.s.phase < 4 || g.s.map.n == 0)
             waiting_draw();
         else
@@ -269,6 +281,8 @@ int ui_run(void)
             }
         }
     }
+    host_stop(); /* our own room closes with the window */
+    config_save();
     sfx_free();
     map_free();
     draw_free();

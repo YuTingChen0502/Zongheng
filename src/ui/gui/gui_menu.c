@@ -1,0 +1,554 @@
+/* gui_menu.c - what zh-gui shows outside the board: main menu, 開始遊戲 (host or join), the lobby,
+ * the settings card and the in-match menu (Esc)
+ *
+ *   main menu   開始遊戲 / 設定 / 離開
+ *   play        your name; 建立房間 (seats, length: runs zh-server for you, gui_host.c)
+ *               or 加入房間 (server address)
+ *   lobby       seats, the host's address and 開始
+ *   settings    gui_settings.c draws the pages inside settings_card()
+ *
+ * These screens share one small kit (mbutton, msegment, mswitch, mcard, mtitle) with fixed text
+ * sizes, so they read alike in both themes: titles in the theme's display face (serif on paper),
+ * everything else in the sans face, nothing smaller than M_HINT.
+ * zh-gui --name ... skips the menu and connects straight away, as before.
+ */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "gui.h"
+
+/* ---------- kit ---------- */
+
+static bool paper(void) { return theme_is_gufeng(); }
+static Color on_primary(void) { return paper() ? (Color){250, 244, 232, 255} : C_DARK_TEXT; }
+static Color primary(void) { return paper() ? C_SEAL : C_GOLD; }
+Color mhint(void) { return C_DIM; }
+
+static void box_fill(Rectangle r, Color c)
+{
+    if (paper())
+        DrawRectangleRec(r, c);
+    else
+        DrawRectangleRounded(r, 0.18f, 6, c);
+}
+
+static void box_line(Rectangle r, float t, Color c)
+{
+    if (paper())
+        DrawRectangleLinesEx(r, t, c);
+    else
+        DrawRectangleRoundedLinesEx(r, 0.18f, 6, t, c);
+}
+
+static bool reach(void) { return ui_live() || g.in_modal; }
+
+bool mbutton(Rectangle r, const char *label, int kind, bool enabled)
+{
+    bool hot = enabled && reach() && mouse_in(r);
+    if (reach() && mouse_in(r))
+        g.mouse_taken = true;
+    bool down = hot && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    Color fg;
+    switch (kind) {
+    case MB_PRIMARY: {
+        Color f = enabled ? primary() : Fade(C_FAINT, 0.35f);
+        if (hot)
+            f = ColorLerp(f, paper() ? BLACK : WHITE, down ? 0.18f : 0.10f);
+        box_fill(r, f);
+        fg = enabled ? on_primary() : C_FAINT;
+        break;
+    }
+    case MB_DANGER:
+        if (hot)
+            box_fill(r, Fade(C_RED, down ? 0.16f : 0.08f));
+        box_line(r, FS(1.2f), enabled ? Fade(C_RED, 0.8f) : Fade(C_FAINT, 0.5f));
+        fg = enabled ? C_RED : C_FAINT;
+        break;
+    case MB_SELECTED:
+        box_fill(r, paper() ? C_TEXT : Fade(C_GOLD, 0.22f));
+        box_line(r, FS(1.2f), paper() ? C_TEXT : C_GOLD);
+        fg = paper() ? on_primary() : C_GOLD;
+        break;
+    default: /* MB_SECONDARY */
+        if (hot)
+            box_fill(r, Fade(C_TEXT, down ? 0.12f : 0.06f));
+        box_line(r, FS(1.2f), enabled ? Fade(C_TEXT, hot ? 0.6f : 0.32f) : Fade(C_FAINT, 0.4f));
+        fg = enabled ? C_TEXT : C_FAINT;
+        break;
+    }
+    float size = r.height >= FS(56) ? FS(M_BTN + 2) : FS(M_BTN);
+    if (r.height < FS(40))
+        size = FS(M_LABEL);
+    if (strlen(label) <= 3) /* a lone sign such as − or + reads small at text size */
+        size *= 1.4f;
+    text_center(label, r, size, fg);
+    if (hot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        sfx_play(SFX_CLICK);
+        return true;
+    }
+    return false;
+}
+
+int msegment(Rectangle r, const char *const *items, int n, int sel, bool enabled)
+{
+    float w = r.width / (float)n;
+    int out = sel;
+    for (int i = 0; i < n; i++) {
+        Rectangle c = {r.x + (float)i * w, r.y, w, r.height};
+        if (i > 0) { /* shared borders: one line between cells */
+            c.x -= FS(1.2f);
+            c.width += FS(1.2f);
+        }
+        if (mbutton(c, items[i], i == sel ? MB_SELECTED : MB_SECONDARY, enabled) && enabled)
+            out = i;
+    }
+    return out;
+}
+
+bool mswitch(Rectangle r, bool *on)
+{
+    bool hot = reach() && mouse_in(r);
+    if (hot)
+        g.mouse_taken = true;
+    Color track = *on ? primary() : Fade(C_TEXT, 0.18f);
+    DrawRectangleRounded(r, 1.0f, 12, track);
+    float kr = r.height / 2 - FS(3);
+    float kx = *on ? r.x + r.width - r.height / 2 : r.x + r.height / 2;
+    DrawCircleV((Vector2){kx, r.y + r.height / 2}, kr, paper() ? (Color){252, 248, 240, 255} : C_TEXT);
+    text(*on ? "開" : "關", r.x + r.width + FS(12), r.y + (r.height - FS(M_BODY)) / 2, FS(M_BODY), C_TEXT);
+    if (hot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        *on = !*on;
+        sfx_play(SFX_CLICK);
+        return true;
+    }
+    return false;
+}
+
+void mcard(Rectangle r)
+{
+    panel(r, C_PANEL);
+    draw_ornate_frame(r, Fade(C_EDGE, 0.9f), Fade(C_GOLD, 0.3f));
+}
+
+/* A card's title, top-left, in the display face; on paper with the red seal. Returns the rule under it. */
+float mtitle(Rectangle card, const char *t)
+{
+    float x = card.x + FS(40), y = card.y + FS(30);
+    font_face(FACE_THEME);
+    text(t, x, y, FS(M_H1), paper() ? C_TEXT : C_GOLD);
+    float w = text_size(t, FS(M_H1)).x;
+    font_face(FACE_SANS);
+    if (paper())
+        draw_seal_stamp((Rectangle){x + w + FS(12), y + FS(4), FS(30), FS(30)}, "弈", C_SEAL);
+    float rule = y + FS(M_H1 + 22);
+    DrawLineEx((Vector2){x, rule}, (Vector2){card.x + card.width - FS(40), rule}, 1.0f, Fade(C_EDGE, 0.55f));
+    return rule;
+}
+
+/* The card's 返回 in its top-right corner (also Esc when no text field has the keyboard). */
+static bool mback(Rectangle card, bool esc)
+{
+    Rectangle b = {card.x + card.width - FS(40) - FS(124), card.y + FS(22), FS(124), FS(48)};
+    return mbutton(b, "返回  Esc", MB_SECONDARY, true) || (esc && IsKeyPressed(KEY_ESCAPE));
+}
+
+static Rectangle centered(float w, float h)
+{
+    float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
+    return (Rectangle){roundf(W / 2 - FS(w) / 2), roundf(H / 2 - FS(h) / 2), FS(w), FS(h)};
+}
+
+bool text_field(Rectangle r, const char *label, char *buf, size_t cap, int *foc, int id, bool ascii_only)
+{
+    /* one field has the keyboard at a time: it keeps the caret; a field gaining focus starts at its end */
+    static const char *editing;
+    static int cur;
+    static double blink;
+    if (label && label[0])
+        text(label, r.x, r.y - FS(M_LABEL + 10), FS(M_LABEL), C_DIM);
+    bool hot = mouse_in(r) && reach();
+    bool clicked = hot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    if (clicked)
+        *foc = id;
+    if (hot)
+        g.mouse_taken = true;
+    box_fill(r, C_FIELD_BG);
+    box_line(r, *foc == id ? FS(2) : FS(1.2f), *foc == id ? primary() : Fade(C_TEXT, 0.32f));
+    bool active = *foc == id;
+    if (active && editing != buf) {
+        editing = buf;
+        cur = (int)strlen(buf);
+        blink = g.now;
+    }
+    bool changed = false;
+    if (active) {
+        char before[256];
+        snprintf(before, sizeof before, "%s", buf);
+        text_edit_keys(buf, cap, &cur, ascii_only, &blink);
+        changed = strcmp(before, buf) != 0;
+    }
+    Rectangle tr = {r.x + FS(4), r.y, r.width - FS(8), r.height};
+    int end = (int)strlen(buf);
+    text_edit_draw(tr, buf, active ? &cur : &end, FS(M_FIELD), active, &blink, C_TEXT, primary());
+    if (!active && editing == buf)
+        editing = NULL;
+    return changed;
+}
+
+/* ---------- screens ---------- */
+
+enum { SCR_MAIN, SCR_PLAY, SCR_SETTINGS };
+static int screen, main_focus, play_tab; /* play_tab: 0 建立房間, 1 加入房間 */
+static int focus = -1;                   /* play screen text fields: 0 name, 1 server */
+static double connect_at;                /* host: when to connect to the server we just started (0 = not waiting) */
+static char local_error[192];
+
+static void logo(float cy, float size)
+{
+    float W = (float)GetScreenWidth();
+    float glow = 0.5f + 0.5f * sinf((float)g.now * 1.2f);
+    Color halo = paper() ? C_BRONZE : C_GOLD;
+    DrawCircleGradient((Vector2){W / 2, cy}, FS(size * 2.1f), Fade(halo, (paper() ? 0.08f : 0.05f) + 0.03f * glow),
+                       Fade(halo, 0));
+    font_face(FACE_THEME);
+    Vector2 m = text_size("縱橫", FS(size));
+    text("縱橫", W / 2 - m.x / 2, cy - m.y / 2, FS(size), paper() ? C_TEXT : C_GOLD);
+    font_face(FACE_SANS);
+    if (paper())
+        draw_seal_stamp((Rectangle){W / 2 + m.x / 2 + FS(14), cy - m.y / 2 + FS(size * 0.1f), FS(size * 0.36f),
+                                    FS(size * 0.36f)},
+                        "弈", C_SEAL);
+}
+
+static void main_screen(void)
+{
+    float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
+    float cy = H * 0.30f;
+    logo(cy, 120);
+    text_center("即時外交策略　·　4–8 人連線對戰", (Rectangle){0, cy + FS(78), W, FS(26)}, FS(M_BODY + 1), C_DIM);
+
+    static const char *items[] = {"開始遊戲", "設定", "離開"};
+    static const int kinds[] = {MB_PRIMARY, MB_SECONDARY, MB_SECONDARY};
+    if (IsKeyPressed(KEY_DOWN))
+        main_focus = (main_focus + 1) % 3;
+    if (IsKeyPressed(KEY_UP))
+        main_focus = (main_focus + 2) % 3;
+    int chosen = -1;
+    for (int i = 0; i < 3; i++) {
+        Rectangle b = {roundf(W / 2 - FS(180)), cy + FS(150) + (float)i * FS(80), FS(360), FS(62)};
+        if (mouse_in(b))
+            main_focus = i;
+        if (mbutton(b, items[i], kinds[i], true))
+            chosen = i;
+        if (main_focus == i) /* where Enter goes */
+            DrawRectangleRec((Rectangle){b.x - FS(16), b.y + FS(10), FS(4), b.height - FS(20)}, primary());
+    }
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))
+        chosen = main_focus;
+    text_center("↑ ↓ 選擇　　Enter 確定　　T 切換風格", (Rectangle){0, H - FS(56), W, FS(22)}, FS(M_HINT), C_DIM);
+    if (chosen == 0) {
+        screen = SCR_PLAY;
+        focus = cfg.name[0] ? -1 : 0;
+    } else if (chosen == 1) {
+        screen = SCR_SETTINGS;
+    } else if (chosen == 2 || IsKeyPressed(KEY_Q)) {
+        ui_quit();
+    }
+}
+
+static bool name_ok(void)
+{
+    if (!cfg.name[0]) {
+        snprintf(local_error, sizeof local_error, "請先輸入名字");
+        focus = 0;
+        return false;
+    }
+    return true;
+}
+
+static void start_host(void)
+{
+    char err[160];
+    local_error[0] = '\0';
+    if (host_launch(cfg.host_seats, cfg.host_standard, cfg.host_port, err, sizeof err)) {
+        connect_at = g.now + 0.5; /* let it open its port first */
+        config_save();
+    } else {
+        snprintf(local_error, sizeof local_error, "%s", err);
+    }
+}
+
+static void play_screen(void)
+{
+    /* the card grows down from a fixed top, so the tabs stay put when its height changes */
+    float ch = play_tab == 0 ? 660 : 600;
+    Rectangle card = centered(640, 660);
+    card.height = FS(ch);
+    mcard(card);
+    float y = mtitle(card, "開始遊戲");
+    bool waiting = g.s.connecting || connect_at > 0;
+    if (!waiting && mback(card, focus < 0)) {
+        screen = SCR_MAIN;
+        local_error[0] = '\0';
+        return;
+    }
+    if (IsKeyPressed(KEY_ESCAPE))
+        focus = -1;
+    float x = card.x + FS(40), w = card.width - FS(80);
+
+    /* name, for both ways in */
+    y += FS(28 + M_LABEL + 10);
+    Rectangle fname = {x, y, w, FS(56)};
+    if (IsKeyPressed(KEY_TAB))
+        focus = play_tab == 1 ? (focus == 0 ? 1 : 0) : (focus == 0 ? -1 : 0);
+    if (text_field(fname, "你的名字", cfg.name, sizeof cfg.name, &focus, 0, false))
+        local_error[0] = '\0';
+    y += FS(56 + 28);
+
+    static const char *tabs[] = {"建立房間", "加入房間"};
+    int t = msegment((Rectangle){x, y, w, FS(54)}, tabs, 2, play_tab, !waiting);
+    if (t != play_tab) {
+        play_tab = t;
+        local_error[0] = '\0';
+        if (focus == 1)
+            focus = -1;
+    }
+    y += FS(54 + 30);
+
+    bool go = false;
+    if (play_tab == 0) {
+        float cx = x + FS(110);
+        text("人數", x, y + FS(15), FS(M_BODY), C_TEXT);
+        Rectangle minus = {cx, y, FS(60), FS(54)}, plus = {cx + FS(180), y, FS(60), FS(54)};
+        if (mbutton(minus, "−", MB_SECONDARY, !waiting && cfg.host_seats > 2))
+            cfg.host_seats--;
+        char seats[16];
+        snprintf(seats, sizeof seats, "%d 人", cfg.host_seats);
+        text_center(seats, (Rectangle){minus.x + minus.width, y, plus.x - minus.x - minus.width, FS(54)}, FS(26),
+                    C_TEXT);
+        if (mbutton(plus, "+", MB_SECONDARY, !waiting && cfg.host_seats < MAX_P))
+            cfg.host_seats++;
+        y += FS(74);
+        text("時長", x, y + FS(15), FS(M_BODY), C_TEXT);
+        static const char *len[] = {"短局 5 分鐘", "標準 15 分鐘"};
+        cfg.host_standard = msegment((Rectangle){cx, y, w - FS(110), FS(54)}, len, 2, cfg.host_standard, !waiting) == 1;
+        y += FS(74);
+        text_wrap("空位由電腦玩家補上。建立後，其他人在「加入房間」輸入你畫面上的位址。", x, y, FS(M_HINT), w,
+                  mhint(), true);
+    } else {
+        y += FS(M_LABEL + 10);
+        Rectangle fsrv = {x, y, w, FS(56)};
+        if (text_field(fsrv, "房主的位址", cfg.server, sizeof cfg.server, &focus, 1, true))
+            local_error[0] = '\0';
+        y += FS(56 + 14);
+        text_wrap("房主的大廳畫面上會顯示，例如 192.168.1.23:7700。同一台電腦就用 127.0.0.1:7700。", x, y,
+                  FS(M_HINT), w, mhint(), true);
+        if (!waiting && focus == 1 && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
+            go = true;
+    }
+
+    Rectangle act = {x, card.y + card.height - FS(40 + 60 + 30), w, FS(60)};
+    const char *lab = play_tab == 0 ? (connect_at > 0 ? "建立中…" : "建立房間") : (g.s.connecting ? "連線中…" : "加入房間");
+    if (mbutton(act, lab, MB_PRIMARY, !waiting && (play_tab == 0 || cfg.server[0])))
+        go = true;
+    if (!waiting && focus < 0 && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
+        go = true;
+    if (go && name_ok()) {
+        config_save();
+        if (play_tab == 0) {
+            start_host();
+        } else {
+            local_error[0] = '\0';
+            ui_connect(cfg.name, cfg.server);
+        }
+    }
+
+    /* host: connect once our server is listening */
+    if (connect_at > 0 && g.now >= connect_at) {
+        connect_at = 0;
+        if (!host_alive()) {
+            snprintf(local_error, sizeof local_error, "房間沒有開成：埠 %d 可能被別的程式占用（詳情見 build/zh-server.log）",
+                     cfg.host_port);
+        } else {
+            char addr[32];
+            snprintf(addr, sizeof addr, "127.0.0.1:%d", host_port());
+            ui_connect(cfg.name, addr);
+        }
+    }
+    if (!g.s.connecting && g.s.conn_error[0] && host_running() && !host_started())
+        host_stop(); /* our own room turned us away (e.g. name taken): don't leave it running */
+
+    const char *err = local_error[0] ? local_error : g.s.conn_error;
+    if (err[0])
+        text_center(err, (Rectangle){card.x, act.y + act.height + FS(8), card.width, FS(24)}, FS(M_HINT), C_RED);
+}
+
+/* The settings card, centred; true when its 返回 is pressed. Used by the menu and the in-match menu. */
+bool settings_card(bool esc)
+{
+    Rectangle card = centered(860, 580);
+    mcard(card);
+    float y = mtitle(card, "設定");
+    bool back = mback(card, esc && !settings_typing());
+    settings_draw((Rectangle){card.x + FS(40), y + FS(24), card.width - FS(80), card.y + card.height - y - FS(56)});
+    return back;
+}
+
+static void settings_screen(void)
+{
+    focus = -1;
+    if (settings_card(true)) {
+        screen = SCR_MAIN;
+        config_save();
+    }
+}
+
+/* ---------- lobby (phase 1, once the server has told us the room) ---------- */
+
+void lobby_card(void)
+{
+    int seats = g.s.lobby_seats;
+    bool host = host_running();
+    float rows = (float)((seats + 1) / 2);
+    float h = 40 + 60 + 26 + 32 + rows * 68 + 20 + (host ? 120 : 44) + 60 + 16 + 52 + 40;
+    Rectangle card = centered(660, h);
+    mcard(card);
+    float y = mtitle(card, host ? "你的房間" : "房間");
+    int minutes = g.s.lobby_ticks ? (int)(g.s.lobby_ticks / TICKS_PER_SEC + 59) / 60
+                                  : g.s.lobby_preset == PRESET_STANDARD ? 15 : 5;
+    char info[64];
+    snprintf(info, sizeof info, "%d 人局 · %d 分鐘", seats, minutes);
+    text_right(info, card.x + card.width - FS(40), card.y + FS(40), FS(M_BODY), C_DIM);
+    float x = card.x + FS(40), w = card.width - FS(80);
+    y += FS(26);
+    char joined[48];
+    snprintf(joined, sizeof joined, "已加入 %d / %d", g.s.lobby_n, seats);
+    text(joined, x, y, FS(M_BODY), C_TEXT);
+    y += FS(32);
+
+    float cw = (w - FS(14)) / 2;
+    for (int k = 0; k < seats; k++) {
+        Rectangle c = {x + (float)(k % 2) * (cw + FS(14)), y + (float)(k / 2) * FS(68), cw, FS(56)};
+        bool taken = k < g.s.lobby_n;
+        if (taken) {
+            bool me = strcmp(g.s.lobby_name[k], g.s.def_name) == 0;
+            box_fill(c, Fade(C_FIELD_BG, 0.9f));
+            box_line(c, FS(1.2f), me ? primary() : Fade(C_TEXT, 0.3f));
+            Rectangle chip = {c.x + FS(12), c.y + FS(12), FS(32), FS(32)};
+            box_fill(chip, player_color(k));
+            char lt[2] = {pletter(k), 0};
+            text_center(lt, chip, FS(M_LABEL), on_player());
+            char nm[48];
+            snprintf(nm, sizeof nm, "%s%s", g.s.lobby_name[k], me ? "（你）" : "");
+            text_fit(nm, c.x + FS(56), c.y + (c.height - FS(M_BODY + 1)) / 2, FS(M_BODY + 1), c.width - FS(66), C_TEXT);
+        } else {
+            box_line(c, FS(1.0f), Fade(C_TEXT, 0.18f));
+            text("等待加入…", c.x + FS(56), c.y + (c.height - FS(M_BODY)) / 2, FS(M_BODY), mhint());
+        }
+    }
+    y += rows * FS(68) + FS(20);
+
+    if (host) {
+        char addrs[4][16], line[160] = "";
+        int na = host_addresses(addrs, 4), n = 0;
+        for (int i = 0; i < na && i < 2 && n < (int)sizeof line; i++)
+            n += snprintf(line + n, sizeof line - (size_t)n, "%s%s:%d", i ? "　或　" : "", addrs[i], host_port());
+        if (na == 0)
+            snprintf(line, sizeof line, "127.0.0.1:%d（只有這台電腦）", host_port());
+        text("其他人在「加入房間」輸入：", x, y, FS(M_LABEL), C_DIM);
+        Rectangle ab = {x, y + FS(M_LABEL + 10), w, FS(58)};
+        box_fill(ab, C_FIELD_BG);
+        box_line(ab, FS(1.2f), Fade(C_TEXT, 0.3f));
+        text_center(line, ab, FS(24), C_TEXT);
+        y += FS(120);
+        Rectangle go = {x, y, w, FS(60)};
+        bool can = !host_started();
+        const char *lab = host_started() ? "開局中…" : g.s.lobby_n < seats ? "開始（空位補電腦玩家）" : "開始";
+        if (mbutton(go, lab, MB_PRIMARY, can) || (can && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))))
+            host_start_match();
+    } else {
+        int dots = (int)(g.now * 2) % 4;
+        char wait[48];
+        snprintf(wait, sizeof wait, "等待房主開始%.*s", dots, "...");
+        text(wait, x, y + FS(8), FS(M_BODY), C_DIM);
+        y += FS(44);
+        Rectangle go = {x, y, w, FS(60)};
+        mbutton(go, "人數到齊或房主按開始，就會開局", MB_SECONDARY, false);
+    }
+    Rectangle q = {x, card.y + card.height - FS(40 + 52), w, FS(52)};
+    if (mbutton(q, host ? "解散房間並離開  Q" : "離開  Q", MB_DANGER, true) || IsKeyPressed(KEY_Q))
+        ui_quit();
+}
+
+/* ---------- in-match menu (Esc) ---------- */
+
+/* Returns 1 to close it, 2 for 設定, 3 for 離開這一局, 0 otherwise. */
+int pause_card(void)
+{
+    Rectangle card = centered(440, 424);
+    mcard(card);
+    float W = card.width;
+    font_face(FACE_THEME);
+    text_center("選單", (Rectangle){card.x, card.y + FS(30), W, FS(M_H1 + 4)}, FS(M_H1), paper() ? C_TEXT : C_GOLD);
+    font_face(FACE_SANS);
+    text_center("對局仍在進行，不會暫停", (Rectangle){card.x, card.y + FS(78), W, FS(22)}, FS(M_HINT), mhint());
+    Rectangle b = {card.x + FS(40), card.y + FS(124), W - FS(80), FS(60)};
+    int out = 0;
+    if (mbutton(b, "繼續  Esc", MB_PRIMARY, true))
+        out = 1;
+    b.y += FS(78);
+    if (mbutton(b, "設定", MB_SECONDARY, true))
+        out = 2;
+    b.y += FS(78);
+    if (mbutton(b, "離開這一局", MB_DANGER, true))
+        out = 3;
+    return out;
+}
+
+/* ---------- entry ---------- */
+
+/* The style switch in the top-right corner of the screens outside the match. */
+void menu_theme_button(void)
+{
+    float W = (float)GetScreenWidth();
+    Rectangle tb = {W - FS(24) - FS(184), FS(20), FS(184), FS(48)};
+    if (mbutton(tb, paper() ? "風格：水墨  T" : "風格：玄銅  T", MB_SECONDARY, true))
+        theme_toggle();
+}
+
+void menu_begin(void) { font_face(FACE_SANS); }
+void menu_end(void) { font_face(FACE_THEME); }
+
+void menu_draw(void)
+{
+    static bool first = true;
+    if (first) { /* a failed connection brings us back here: straight to where it failed */
+        first = false;
+        if (!cfg.name[0] && strcmp(g.s.def_name, "player") != 0)
+            snprintf(cfg.name, sizeof cfg.name, "%s", g.s.def_name);
+        if (g.s.conn_error[0]) { /* --server failed: let them fix that address */
+            screen = SCR_PLAY;
+            play_tab = 1;
+            snprintf(cfg.server, sizeof cfg.server, "%s", g.s.def_server);
+        }
+    }
+    menu_begin();
+    if (screen != SCR_SETTINGS) /* 設定 has its own row for it */
+        menu_theme_button();
+    if (IsKeyPressed(KEY_T) && focus < 0 && screen != SCR_SETTINGS) {
+        theme_toggle();
+        cfg.theme = g.theme;
+        config_save();
+    }
+    if (cfg.theme != g.theme) { /* switched with the button */
+        cfg.theme = g.theme;
+        config_save();
+    }
+    switch (screen) {
+    case SCR_PLAY: play_screen(); break;
+    case SCR_SETTINGS: settings_screen(); break;
+    default: main_screen(); break;
+    }
+    menu_end();
+}

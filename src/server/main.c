@@ -76,6 +76,8 @@ void conn_close(int i, const char *why)
     close(c->fd);
     free(c->rd);
     c->fd = -1;
+    if (c->joined && S.state == S_WAIT_PLAYERS)
+        S.lobby_dirty = true; /* sent from the main loop: we may be inside a send right now */
     c->rd = NULL;
     if (c->player >= 0 && S.state == S_RUNNING)
         request_drop(c->player, why); /* 5.10: a lost connection counts as a heartbeat timeout */
@@ -229,6 +231,8 @@ static void on_message(int i, uint8_t type, const uint8_t *p, uint16_t len)
         printf("[server] %s joined (%d/%d)\n", c->name, joined_count(), S.nplayers);
         if (joined_count() == S.nplayers)
             begin_game();
+        else
+            S.lobby_dirty = true;
         return;
     }
 
@@ -569,6 +573,8 @@ int main(int argc, char **argv)
                 on_readable(i);
         if (FD_ISSET(timer_fd(), &rs) || r == 0)
             on_timer();
+        if (S.lobby_dirty)
+            lobby_send();
     }
 
     timer_stop();

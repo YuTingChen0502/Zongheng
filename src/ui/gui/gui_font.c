@@ -34,6 +34,7 @@
 
 typedef struct {
     int px; /* 0: free slot */
+    bool serif; /* baked from the serif face */
     Font f;
     uint64_t used; /* frame last drawn from */
     uint8_t have[0x10000 / 8];
@@ -46,6 +47,7 @@ static int data_sans_len, data_serif_len, data_len;
 static char ext_sans[8] = ".ttf", ext_serif[8] = ".ttf", ext[8] = ".ttf";
 static bool custom_font;
 static bool using_serif;
+static int face_pick = FACE_THEME; /* font_face(): which face text() draws with */
 static uint8_t seen[0x10000 / 8]; /* every codepoint drawn so far, plus ASCII and glyphs.h */
 static float dpi = 1;
 static uint64_t frame = 1;
@@ -278,8 +280,26 @@ static void clear_atlases(void)
 }
 
 /* Bake an atlas with every codepoint in set; false (and the old atlas kept) if that fails. */
+static bool want_serif(void)
+{
+    if (face_pick == FACE_SANS || (face_pick == FACE_SERIF && !data_serif))
+        return false;
+    if (face_pick == FACE_SERIF)
+        return true;
+    return using_serif;
+}
+
 static bool bake(Atlas *a, int px, const uint8_t *set)
 {
+    bool serif = want_serif();
+    const unsigned char *d = serif ? data_serif : data_sans;
+    int dlen = serif ? data_serif_len : data_sans_len;
+    const char *e = serif ? ext_serif : ext_sans;
+    if (!d) {
+        d = data;
+        dlen = data_len;
+        e = ext;
+    }
     int n = 0;
     for (int cp = 0; cp < 0x10000; cp++)
         n += bit(set, cp);
@@ -290,7 +310,7 @@ static bool bake(Atlas *a, int px, const uint8_t *set)
     for (int cp = 0; cp < 0x10000; cp++)
         if (bit(set, cp))
             cps[n++] = cp;
-    Font f = LoadFontFromMemory(ext, data, data_len, px, cps, n);
+    Font f = LoadFontFromMemory(e, d, dlen, px, cps, n);
     free(cps);
     if (f.texture.id == 0 || f.glyphCount == 0)
         return false;
@@ -300,6 +320,7 @@ static bool bake(Atlas *a, int px, const uint8_t *set)
         UnloadFont(a->f);
     }
     a->px = px;
+    a->serif = serif;
     a->f = f;
     memcpy(a->have, set, sizeof a->have);
     return true;
@@ -343,9 +364,10 @@ static Font *font_for(float size, const char *s)
         return &fallback;
     }
     int px = px_of(size);
+    bool serif = want_serif();
     Atlas *a = NULL, *slot = NULL;
     for (int i = 0; i < MAX_ATLAS && !a; i++) {
-        if (atlas[i].px == px)
+        if (atlas[i].px == px && atlas[i].serif == serif)
             a = &atlas[i];
         else if (!slot || (slot->px && (!atlas[i].px || atlas[i].used < slot->used)))
             slot = &atlas[i];
@@ -465,6 +487,10 @@ bool font_init(const char *path)
     }
     return true;
 }
+
+/* Which face text() uses from now on: the theme's (FACE_THEME), or sans / serif whatever the theme.
+ * Both faces keep their own atlases, so switching back and forth every frame costs nothing. */
+void font_face(int face) { face_pick = face; }
 
 void font_set_serif(bool serif)
 {

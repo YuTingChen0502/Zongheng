@@ -99,6 +99,7 @@ typedef struct {
     uint8_t preset;
     uint32_t match_ticks;
     bool autostart;
+    bool lobby_dirty;        /* someone joined or left the lobby: send MSG_LOBBY (lobby_send) */
     int bots_spawned;
     /* mesh timeout (5.6 step 7) */
     int64_t mesh_deadline;  /* MESHING: reseat whoever is not linked up by then */
@@ -171,6 +172,7 @@ void relay_copy(int x, const uint8_t *payload, uint16_t len);
 /* lobby.c */
 void fill_with_bots(void);
 void begin_game(void);
+void lobby_send(void);
 void maybe_start(void);
 void send_setup(int p);
 uint32_t addr_for(int to, uint32_t ip);

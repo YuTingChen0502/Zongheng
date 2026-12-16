@@ -49,6 +49,7 @@ enum MsgType {
     MSG_REJOIN = 0x2E,        /* rejoin welcome (from_tick 0) or announcement (RejoinMsg) */
     MSG_WORLD_REQ = 0x31,     /* resync: send us your world at this tick (tick u32) */
     MSG_RESYNC = 0x32,        /* resync: tick u32 | a correct world at that tick; take it and recompute */
+    MSG_LOBBY = 0x33,         /* lobby roster before the match: seats, preset, length, who has joined (LobbyMsg) */
     MSG_RELAY = 0x30,         /* backup relay (5.7): player u8 | that player's tick-command payload */
     MSG_REFUSED = 0x2F,       /* why the server turns us away (UTF-8 text); the connection closes next */
 
@@ -97,7 +98,7 @@ int proto_decode_tick(const uint8_t *in, size_t len, uint32_t *tick, Cmd *cmds, 
 
 /* ---- control messages (player <-> server, peer hello) ---- */
 
-#define PROTO_VERSION 11 /* bump on any wire-format change; the server refuses mismatched clients */
+#define PROTO_VERSION 12 /* bump on any wire-format change; the server refuses mismatched clients */
 #define NAME_LEN 16       /* max player name bytes, not counting the terminator */
 #define MAP_TEXT_MAX 4096
 
@@ -123,8 +124,20 @@ typedef struct {
     char map_text[MAP_TEXT_MAX + 1];
 } SetupMsg;
 
+/* MSG_LOBBY (server -> player, while waiting for players): seats u8 | preset u8 | match_ticks u32 |
+ * n u8 | n x name. Sent to everyone in the lobby whenever someone joins or leaves. */
+typedef struct {
+    uint8_t seats;          /* players the match is for */
+    uint8_t preset;         /* enum ParamPreset */
+    uint32_t match_ticks;   /* 0 = preset default */
+    uint8_t n;              /* joined so far */
+    char name[MAX_P][NAME_LEN + 1];
+} LobbyMsg;
+
 int proto_encode_join(uint8_t *out, size_t cap, const JoinMsg *m);
 int proto_decode_join(const uint8_t *in, size_t len, JoinMsg *m);
+int proto_encode_lobby(uint8_t *out, size_t cap, const LobbyMsg *m);
+int proto_decode_lobby(const uint8_t *in, size_t len, LobbyMsg *m);
 int proto_encode_setup(uint8_t *out, size_t cap, const SetupMsg *m);
 int proto_decode_setup(const uint8_t *in, size_t len, SetupMsg *m);
 

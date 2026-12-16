@@ -1,58 +1,54 @@
-[server] listening on port 38009, waiting for 4 players
-[server] spawned bot1 (pid 1433)
-[server] spawned bot2 (pid 1434)
-[server] spawned bot3 (pid 1435)
-[server] spawned bot4 (pid 1436)
+[server] listening on port 35073, waiting for 4 players
+[server] spawned bot1 (pid 1961)
+[server] spawned bot2 (pid 1962)
+[server] spawned bot3 (pid 1963)
+[server] spawned bot4 (pid 1964)
 [server] bot1 joined (1/4)
-[server] bot4 joined (2/4)
-[server] bot2 joined (3/4)
+[server] bot2 joined (2/4)
+[server] bot4 joined (3/4)
 [server] bot3 joined (4/4)
-[server] game set up: 4 players, map maps/short4.txt, seed 30260ac8524aa6e3, log build/itest-resync4.zhlog
+[server] game set up: 4 players, map maps/short4.txt, seed 995e2bf3dde461ef, log build/itest-resync4.zhlog
 [server] state WAIT_PLAYERS -> MESHING
-[server] player 0 (bot1) meshed
-[server] player 1 (bot4) meshed
-[server] player 2 (bot2) meshed
+[server] player 0 (bot2) meshed
+[server] player 2 (bot4) meshed
 [server] player 3 (bot3) meshed
+[server] player 1 (bot1) meshed
 [server] everyone meshed; match starts in 3000 ms
 [server] state MESHING -> RUNNING
-[server] player 0 taps 0<->2 until tick 145
-[server] player 1 watches region 2 until tick 94
-[server] player 2 taps 0<->3 until tick 154
-[server] player 1 taps 0<->3 until tick 172
-[server] player 3 taps 1<->2 until tick 174
-[server] DESYNC at tick 60: p0=c8760ecbaa81c088 p1=c8760ecbaa81c088 p2=ca17daa80c2155e5 p3=c8760ecbaa81c088
-[bot1] server reports DESYNC at tick 60
-[bot4] server reports DESYNC at tick 60
-[bot3] server reports DESYNC at tick 60
+[server] player 2 taps 1<->3 until tick 162
+[server] player 3 watches region 0 until tick 104
+[server] player 0 taps 1<->3 until tick 167
+[server] player 1 watches region 3 until tick 117
+[server] DESYNC at tick 60: p0=0a3154db14808762 p1=e0bac997a2e5a727 p2=e0bac997a2e5a727 p3=e0bac997a2e5a727
+[server] resync: asking player 1 for its world at tick 60
 [bot2] server reports DESYNC at tick 60
-[server] resync: asking player 0 for its world at tick 60
-[server] resync: sent player 0's world at tick 60 to player 2
+[bot1] server reports DESYNC at tick 60
+[bot3] server reports DESYNC at tick 60
+[bot4] server reports DESYNC at tick 60
+[server] resync: sent player 1's world at tick 60 to player 0
 [bot2] 對帳不一致：已從 server 取得第 60 拍的正確世界，重算到第 60 拍
-[server] player 3 watches region 0 until tick 137
-[server] player 1 watches region 2 until tick 148
-[server] player 0 watches region 2 until tick 152
-[server] player 1 taps 0<->3 until tick 224
-[server] player 3 taps 1<->2 until tick 229
-[server] player 0 watches region 1 until tick 174
-[server] player 2 watches region 4 until tick 175
-[server] player 1 watches region 1 until tick 187
-[server] player 3 taps 1<->2 until tick 253
-[server] player 0 taps 1<->2 until tick 259
-[server] player 1 watches region 7 until tick 201
-[server] player 2 taps 0<->3 until tick 270
-[server] player 0 watches region 8 until tick 217
-[bot4] finished at tick 160, fingerprint 67026b7bc81191e6, score 247.34, fights 25 joins 8 defects 8 lines 2 cards 6 intel 55 voice 0/0
-[bot1] finished at tick 160, fingerprint 67026b7bc81191e6, score 156.66, fights 25 joins 8 defects 8 lines 2 cards 5 intel 30 voice 0/0
-[server] player 0 finished at tick 160, fingerprint 67026b7bc81191e6
-[server] player 1 finished at tick 160, fingerprint 67026b7bc81191e6
-[bot2] finished at tick 160, fingerprint 67026b7bc81191e6, score 236.00, fights 25 joins 8 defects 8 lines 2 cards 3 intel 27 voice 0/0
-[bot3] finished at tick 160, fingerprint 67026b7bc81191e6, score 163.00, fights 25 joins 8 defects 8 lines 2 cards 4 intel 53 voice 0/0
-[server] player 2 finished at tick 160, fingerprint 67026b7bc81191e6
-[server] player 3 finished at tick 160, fingerprint 67026b7bc81191e6
-[server] all 4 online players finished; final fingerprints AGREE (67026b7bc81191e6)
+[server] player 1 taps 0<->3 until tick 214
+[server] player 3 taps 0<->3 until tick 216
+[server] player 2 taps 1<->3 until tick 221
+[server] player 1 watches region 3 until tick 171
+[server] player 3 taps 0<->2 until tick 247
+[server] player 2 taps 1<->3 until tick 259
+[server] player 3 watches region 5 until tick 210
+[server] player 1 watches region 1 until tick 212
+[bot1] finished at tick 160, fingerprint 60ba0a54a7181279, score 324.00, fights 19 joins 3 defects 3 lines 2 cards 4 intel 13 voice 0/0
+[server] player 1 finished at tick 160, fingerprint 60ba0a54a7181279
+[bot1] anomaly: msg 0x24 from server in state ENDED, ignored
+[bot2] finished at tick 160, fingerprint 60ba0a54a7181279, score 64.00, fights 19 joins 3 defects 3 lines 2 cards 1 intel 16 voice 0/0
+[bot4] finished at tick 160, fingerprint 60ba0a54a7181279, score 229.00, fights 19 joins 3 defects 3 lines 2 cards 3 intel 30 voice 0/0
+[server] player 0 finished at tick 160, fingerprint 60ba0a54a7181279
+[bot3] finished at tick 160, fingerprint 60ba0a54a7181279, score 203.00, fights 19 joins 3 defects 3 lines 2 cards 4 intel 10 voice 0/0
+[server] player 2 finished at tick 160, fingerprint 60ba0a54a7181279
+[server] player 3 finished at tick 160, fingerprint 60ba0a54a7181279
+[server] all 4 online players finished; final fingerprints AGREE (60ba0a54a7181279)
 [server] state RUNNING -> ENDED
+[bot4] anomaly: msg 0x24 from server in state ENDED, ignored
 [bot4] match over; server says fingerprints agree
-[bot1] match over; server says fingerprints agree
 [bot2] match over; server says fingerprints agree
+[bot1] match over; server says fingerprints agree
 [bot3] match over; server says fingerprints agree
 server exit 0

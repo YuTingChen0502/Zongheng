@@ -76,6 +76,12 @@ void ui_snapshot(UiSnapshot *s)
                 break;
             }
     }
+    s->lobby_seats = G.lobby.seats;
+    s->lobby_n = G.lobby.n;
+    s->lobby_preset = G.lobby.preset;
+    s->lobby_ticks = G.lobby.match_ticks;
+    for (int k = 0; k < G.lobby.n && k < MAX_P; k++)
+        snprintf(s->lobby_name[k], sizeof s->lobby_name[k], "%s", G.lobby.name[k]);
     s->need_login = G.login && !G.net_started;
     s->connecting = G.connecting;
     snprintf(s->conn_error, sizeof s->conn_error, "%s", G.conn_error);

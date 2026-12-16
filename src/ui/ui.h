@@ -80,6 +80,10 @@ typedef struct {
     bool connecting;           /* ui_connect() is trying to reach the server */
     char conn_error[128];      /* why the last ui_connect() failed, "" if it didn't */
     char def_name[NAME_LEN + 1], def_server[80];
+    /* lobby (MSG_LOBBY), before the match is set up; lobby_seats 0 until the server says */
+    int lobby_seats, lobby_n, lobby_preset;
+    uint32_t lobby_ticks;      /* 0 = the preset's length */
+    char lobby_name[MAX_P][NAME_LEN + 1];
     bool can_replay;           /* the match ended and ui_replay_start() can show it again */
     bool local_replay;         /* a player watching their own match again (ui_replay_stop() returns) */
     int32_t replay_ticks;      /* match length, for the timeline */
