@@ -250,7 +250,7 @@ int main(int argc, char **argv)
     printf("seat  hq   win%%   rank  score   merit  units   (seat = HQ digit; players are seated at random)\n");
     double wmin = 1e9, wmax = 0;
     for (int k = 0; k < n; k++) {
-        char rn[8];
+        char rn[REGION_NAME_LEN];
         bot_region_name(&m, m.hq[k], rn);
         double wr = 100.0 * wins[k] / games;
         wmin = wr < wmin ? wr : wmin;

@@ -181,11 +181,11 @@ void waiting_draw(void)
         Rectangle q = {W / 2 + FS(5), H - FS(70), FS(130), FS(38)};
         if (button(back, "返回選單", true, false) || IsKeyPressed(KEY_ESCAPE))
             gui_to_menu();
-        if (button_colored(q, "離開 Q", C_RED, true) || IsKeyPressed(KEY_Q))
+        if (button_colored(q, "離開", C_RED, true) || IsKeyPressed(KEY_Q))
             ui_quit();
     } else {
         Rectangle q = {W / 2 - FS(60), H - FS(70), FS(120), FS(38)};
-        if (button_colored(q, "離開 Q", C_RED, true) || IsKeyPressed(KEY_Q))
+        if (button_colored(q, "離開", C_RED, true) || IsKeyPressed(KEY_Q))
             ui_quit();
     }
 }

@@ -115,7 +115,7 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
             tmp[n] = '\0';
             int id = -1, x = -1, y = -1;
             char sym = 0, lab[16] = {0};
-            int got = sscanf(tmp, "node %d %c %d %d %7s", &id, &sym, &x, &y, lab);
+            int got = sscanf(tmp, "node %d %c %d %d %15s", &id, &sym, &x, &y, lab);
             if (got < 4)
                 return fail(err, errlen, "node needs id, symbol, x, y", line);
             if (id < 0 || id >= MAX_R)
@@ -285,15 +285,15 @@ int map_adjacent(const Map *m, int a, int b)
     return 0;
 }
 
-void map_region_name(const Map *m, int r, char out[8])
+void map_region_name(const Map *m, int r, char out[REGION_NAME_LEN])
 {
     if (r >= 0 && r < m->n && m->label[r][0]) {
-        snprintf(out, 8, "%s", m->label[r]);
+        snprintf(out, REGION_NAME_LEN, "%s", m->label[r]);
         return;
     }
     if (m->w > 0 && r >= 0 && r < m->n) {
-        snprintf(out, 8, "%c%u", 'a' + r % m->w, (unsigned)(r / m->w + 1) % 100u);
+        snprintf(out, REGION_NAME_LEN, "%c%u", 'a' + r % m->w, (unsigned)(r / m->w + 1) % 100u);
         return;
     }
-    snprintf(out, 8, "C%d", r);
+    snprintf(out, REGION_NAME_LEN, "C%d", r);
 }

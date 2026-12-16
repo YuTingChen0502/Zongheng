@@ -11,12 +11,12 @@ node 5 6 192 680 雍
 node 6 7 258 490 塞
 node 7 8 243 314 翟
 node 8 P 127 525 陳倉
-node 9 P 323 645 函谷
+node 9 P 323 645 函谷關
 node 10 P 310 821 武關
-node 11 P 566 114 井陘
+node 11 P 566 114 井陘關
 node 12 G 603 621 滎陽
 node 13 T 456 669 洛陽
-node 14 T 480 858 宛
+node 14 T 480 858 宛城
 node 15 T 764 528 定陶
 node 16 T 643 452 朝歌
 node 17 T 737 900 九江

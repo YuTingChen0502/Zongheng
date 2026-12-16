@@ -22,7 +22,7 @@ void ui_snapshot(UiSnapshot *s)
     s->me = G.me;
     s->n = G.n;
     for (int k = 0; k < G.n; k++)
-        ui_display_name(s->name[k], sizeof s->name[k], G.setup.name[k]);
+        ui_display_name(s->name[k], sizeof s->name[k], G.setup.name[k], &G.map, k);
     s->waiting_on = G.waiting_on;
     s->desync = G.desync;
     s->server_alive = G.server_alive;
@@ -81,7 +81,11 @@ void ui_snapshot(UiSnapshot *s)
     s->lobby_preset = G.lobby.preset;
     s->lobby_ticks = G.lobby.match_ticks;
     for (int k = 0; k < G.lobby.n && k < MAX_P; k++) {
-        ui_display_name(s->lobby_name[k], sizeof s->lobby_name[k], G.lobby.name[k]);
+        /* on a historical map a computer player's famous name depends on the capital it gets at the start */
+        if (G.lobby.nnations > 0 && strncmp(G.lobby.name[k], "bot", 3) == 0)
+            snprintf(s->lobby_name[k], sizeof s->lobby_name[k], "電腦");
+        else
+            ui_display_name(s->lobby_name[k], sizeof s->lobby_name[k], G.lobby.name[k], NULL, k);
         s->lobby_pick[k] = G.lobby.pick[k];
     }
     s->lobby_nnations = G.lobby.nnations;

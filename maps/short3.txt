@@ -6,9 +6,9 @@ node 2 3 94 734 建章
 node 3 T 897 271 松岡
 node 4 T 500 920 桃渡
 node 5 T 103 271 柳營
-node 6 P 500 210 雁門
-node 7 P 774 658 劍門
-node 8 P 226 658 玉門
+node 6 P 500 210 雁門關
+node 7 P 774 658 劍門關
+node 8 P 226 658 玉門關
 node 9 G 500 500 天京
 edge 0 6
 edge 6 3

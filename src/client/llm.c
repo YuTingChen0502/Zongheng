@@ -64,7 +64,7 @@ bool llm_in_charge(void)
 static int region_of(const char *s)
 {
     for (int r = 0; r < G.map.n; r++) {
-        char rn[8];
+        char rn[REGION_NAME_LEN];
         map_region_name(&G.map, r, rn);
         if (strcmp(rn, s) == 0)
             return r;
@@ -102,7 +102,7 @@ static size_t describe(char *out, size_t cap)
     P("\n城池（名稱 擁有者 兵力；? 是迷霧）：\n");
     for (int r = 0; r < G.map.n; r++) {
         const Region *g = &w->region[r];
-        char rn[8];
+        char rn[REGION_NAME_LEN];
         map_region_name(&G.map, r, rn);
         P("%s %c", rn, g->owner >= 0 ? 'A' + g->owner : '-');
         if (!v.visible[r]) {
@@ -120,7 +120,7 @@ static size_t describe(char *out, size_t cap)
     int nm = 0;
     for (int i = 0; i < MAX_MARCH; i++)
         if (w->march[i].used && w->march[i].player == G.me) {
-            char fn[8];
+            char fn[REGION_NAME_LEN];
             map_region_name(&G.map, w->march[i].from, fn);
             P("%s 出發 %d 人  ", fn, w->march[i].count);
             nm++;
@@ -180,9 +180,9 @@ static int act(char *line)
     else
         arg = line + strlen(line);
     if (strcmp(line, "move") == 0) {
-        char a[8], b[8];
+        char a[REGION_NAME_LEN], b[REGION_NAME_LEN];
         int count = 0;
-        if (sscanf(arg, "%7s %7s %d", a, b, &count) < 2)
+        if (sscanf(arg, "%15s %15s %d", a, b, &count) < 2)
             return 0;
         int from = region_of(a), to = region_of(b);
         if (from < 0 || to < 0 || !map_adjacent(&G.map, from, to))

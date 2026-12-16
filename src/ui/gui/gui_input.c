@@ -423,7 +423,7 @@ static void compose_keys(void)
 {
     g.draft_len = text_edit_keys(g.draft, sizeof g.draft, &g.draft_cur, false, &g.draft_blink);
     if (IsKeyPressed(KEY_TAB)) {
-        char where[8];
+        char where[REGION_NAME_LEN];
         gui_region_name(g.cur, where);
         snprintf(g.draft, sizeof g.draft, quick[g.quick_next], where);
         g.quick_next = (g.quick_next + 1) % NQUICK;
@@ -766,7 +766,7 @@ static void compose_box(void)
     }
     /* quick phrases (Tab cycles them, like the terminal) */
     float x = r.x + FS(12), y = r.y + FS(76);
-    char where[8];
+    char where[REGION_NAME_LEN];
     gui_region_name(g.cur, where);
     for (int i = 0; i < NQUICK; i++) {
         char q[64];
@@ -839,7 +839,7 @@ static void context_menu(void)
         {"取消", true},
     };
     int n = (int)(sizeof items / sizeof items[0]);
-    char rn[8], title[32];
+    char rn[REGION_NAME_LEN], title[32];
     gui_region_name(r, rn);
     snprintf(title, sizeof title, "城池 %s", rn);
     float w = FS(290), ih = FS(42), h = FS(40) + ih * (float)n;
@@ -883,7 +883,7 @@ static void picker(void)
     const char *hint = "";
     int jcount[MAX_P] = {0};
     if (g.mode == MODE_JOIN) {
-        char rn[8];
+        char rn[REGION_NAME_LEN];
         gui_region_name(g.join_region, rn);
         join_sides(g.join_region, jcount);
         snprintf(title, sizeof title, "在 %s 跟誰聯手？", rn);

@@ -40,7 +40,7 @@ int bot_strongest_other(const World *w, int n, int r, int me, int *size)
     return best;
 }
 
-void bot_region_name(const Map *m, int r, char out[8])
+void bot_region_name(const Map *m, int r, char out[REGION_NAME_LEN])
 {
     map_region_name(m, r, out);
 }
@@ -227,7 +227,7 @@ void bot_decide(const BotView *v, const BotIO *io)
         if (k != me)
             simple(io, CMD_LINE, 1, k);
     } else if (w->line[me] >= 0 && rng_below(v->rng, 2) == 0 && io->say) {
-        char text[32], rn[8];
+        char text[32], rn[REGION_NAME_LEN];
         bot_region_name(m, (int)rng_below(v->rng, (uint32_t)m->n), rn);
         snprintf(text, sizeof text, "我要去 %s", rn);
         io->say(io->ctx, text);

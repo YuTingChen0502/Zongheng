@@ -151,7 +151,7 @@ float mtitle(Rectangle card, const char *t)
 static bool mback(Rectangle card, bool esc)
 {
     Rectangle b = {card.x + card.width - FS(40) - FS(124), card.y + FS(22), FS(124), FS(48)};
-    return mbutton(b, "返回  Esc", MB_SECONDARY, true) || (esc && IsKeyPressed(KEY_ESCAPE));
+    return mbutton(b, "返回", MB_SECONDARY, true) || (esc && IsKeyPressed(KEY_ESCAPE));
 }
 
 static Rectangle centered(float w, float h)
@@ -364,7 +364,7 @@ static void play_screen(void)
         y += FS(74);
         text("地圖", x, y + FS(15), FS(M_BODY), C_TEXT);
         /* two rows of three; cfg.host_map keeps its old numbers (0 逐鹿, 1 戰國七雄, 2 舊版) for saved settings */
-        static const char *maps1[] = {"逐鹿", "戰國七雄", "三國鼎立"}, *maps2[] = {"春秋爭霸", "楚漢相爭", "舊版"};
+        static const char *maps1[] = {"逐鹿", "合縱", "赤壁"}, *maps2[] = {"會盟", "鴻門", "舊版"};
         static const int id1[] = {0, 1, 3}, id2[] = {4, 5, 2};
         int s1 = -1, s2 = -1;
         for (int i = 0; i < 3; i++) {
@@ -384,10 +384,10 @@ static void play_screen(void)
         static const char *len[] = {"短局 5 分鐘", "標準 15 分鐘"};
         cfg.host_standard = msegment((Rectangle){cx, y, w - FS(110), FS(54)}, len, 2, cfg.host_standard, !waiting) == 1;
         y += FS(74);
-        const char *hint = cfg.host_map == 1   ? "戰國七雄：七國照歷史位置，最多 7 人，房間裡可選國家；不對稱，秦有函谷關天險。"
-                           : cfg.host_map == 3 ? "三國鼎立：赤壁前夕，曹、孫、劉與四方諸侯，最多 7 人；3 人就是三國。房間裡可選勢力。"
-                           : cfg.host_map == 4 ? "春秋爭霸：晉楚爭霸，八國剛好 8 人；鄭、宋夾在晉楚之間。房間裡可選國家。"
-                           : cfg.host_map == 5 ? "楚漢相爭：項羽分封天下後，2 人就是楚漢對決，最多 8 人。房間裡可選國家。"
+        const char *hint = cfg.host_map == 1   ? "合縱（戰國七雄）：七國照歷史位置，最多 7 人，房間裡可選國家；不對稱，秦有函谷關天險。"
+                           : cfg.host_map == 3 ? "赤壁（三國鼎立）：赤壁前夕，曹、孫、劉與四方諸侯，最多 7 人；3 人就是三國。房間裡可選勢力。"
+                           : cfg.host_map == 4 ? "會盟（春秋爭霸）：晉楚爭霸，八國剛好 8 人；鄭、宋夾在晉楚之間。房間裡可選國家。"
+                           : cfg.host_map == 5 ? "鴻門（楚漢相爭）：項羽分封天下後，2 人就是楚漢對決，最多 8 人。房間裡可選國家。"
                            : cfg.host_map == 2 && !host_map_path() ? "舊版地圖沒有這個人數，會改用逐鹿。"
                                                                    : "空位由電腦玩家補上。建立後，其他人在「加入房間」輸入你畫面上的位址。";
         text_wrap(hint, x, y, FS(M_HINT), w, mhint(), true);
@@ -592,7 +592,7 @@ void lobby_card(void)
     if (!host) { /* give up the seat and watch instead (the host's window runs the room, so it stays a player) */
         q.width = (w - FS(14)) / 2;
         Rectangle wb = {q.x + q.width + FS(14), q.y, q.width, q.height};
-        if (mbutton(wb, "改為觀戰  W", MB_SECONDARY, true) || IsKeyPressed(KEY_W)) {
+        if (mbutton(wb, "改為觀戰", MB_SECONDARY, true) || IsKeyPressed(KEY_W)) {
             char err[160];
             if (!spectate_launch(g.s.def_server, err, sizeof err))
                 snprintf(local_error, sizeof local_error, "%s", err);
@@ -600,7 +600,7 @@ void lobby_card(void)
         if (local_error[0])
             text_center(local_error, (Rectangle){card.x, q.y - FS(30), card.width, FS(24)}, FS(M_HINT), C_RED);
     }
-    if (mbutton(q, host ? "解散房間並離開  Q" : "離開  Q", MB_DANGER, true) || IsKeyPressed(KEY_Q))
+    if (mbutton(q, host ? "解散房間並離開" : "離開", MB_DANGER, true) || IsKeyPressed(KEY_Q))
         ui_quit();
 }
 
@@ -618,7 +618,7 @@ int pause_card(void)
     text_center("對局仍在進行，不會暫停", (Rectangle){card.x, card.y + FS(78), W, FS(22)}, FS(M_HINT), mhint());
     Rectangle b = {card.x + FS(40), card.y + FS(124), W - FS(80), FS(60)};
     int out = 0;
-    if (mbutton(b, "繼續  Esc", MB_PRIMARY, true))
+    if (mbutton(b, "繼續", MB_PRIMARY, true))
         out = 1;
     b.y += FS(78);
     if (mbutton(b, "設定", MB_SECONDARY, true))
@@ -636,7 +636,7 @@ void menu_theme_button(void)
 {
     float W = (float)GetScreenWidth();
     Rectangle tb = {W - FS(24) - FS(184), FS(20), FS(184), FS(48)};
-    if (mbutton(tb, paper() ? "風格：水墨  T" : "風格：玄銅  T", MB_SECONDARY, true))
+    if (mbutton(tb, paper() ? "風格：水墨" : "風格：玄銅", MB_SECONDARY, true))
         theme_toggle();
 }
 

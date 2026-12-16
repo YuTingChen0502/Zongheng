@@ -10,11 +10,11 @@ node 6 T 912 634 桃渡
 node 7 T 500 920 柳營
 node 8 T 88 634 梅嶺
 node 9 T 220 114 竹溪
-node 10 P 500 210 雁門
-node 11 P 784 408 劍門
-node 12 P 694 766 玉門
+node 10 P 500 210 雁門關
+node 11 P 784 408 劍門關
+node 12 P 694 766 玉門關
 node 13 P 306 766 龍門
-node 14 P 216 408 虎牢
+node 14 P 216 408 虎牢關
 node 15 G 500 500 天京
 edge 0 10
 edge 10 5

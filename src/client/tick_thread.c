@@ -35,7 +35,7 @@ bool queue_move(int from, int count, int dest)
 }
 
 
-void region_name(int r, char out[8])
+void region_name(int r, char out[REGION_NAME_LEN])
 {
     map_region_name(&G.map, r, out);
 }
@@ -48,7 +48,7 @@ const char *pn(int k)
     i ^= 1;
     if (k < 0 || k >= G.n)
         return "?";
-    ui_display_name(buf[i], sizeof buf[i], G.setup.name[k]);
+    ui_display_name(buf[i], sizeof buf[i], G.setup.name[k], &G.map, k);
     return buf[i];
 }
 
@@ -57,7 +57,7 @@ const char *pn(int k)
  * our units in still happened in sight. Caller holds G.mx. */
 static void log_events(const Events *ev, const View *before, const View *after)
 {
-    char line[UI_LOG_LEN], rn[8];
+    char line[UI_LOG_LEN], rn[REGION_NAME_LEN];
     for (int i = 0; i < ev->n; i++) {
         const Event *e = &ev->ev[i];
         bool seen = e->region >= 0 && (before->visible[e->region] || after->visible[e->region]);

@@ -8,9 +8,9 @@ node 4 T 500 80 松岡
 node 5 T 920 500 桃渡
 node 6 T 500 920 柳營
 node 7 T 80 500 梅嶺
-node 8 P 248 248 雁門
-node 9 P 752 248 劍門
-node 10 P 752 752 玉門
+node 8 P 248 248 雁門關
+node 9 P 752 248 劍門關
+node 10 P 752 752 玉門關
 node 11 P 248 752 龍門
 node 12 G 500 350 天京
 node 13 G 500 650 鳳都

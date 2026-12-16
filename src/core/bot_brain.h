@@ -38,6 +38,6 @@ int bot_strongest_other(const World *w, int n, int r, int me, int *size);
 /* Are a and b in the same alliance anywhere? */
 bool bot_allied(const World *w, int a, int b);
 /* "a3": column letter and row number, as the interfaces show regions. */
-void bot_region_name(const Map *m, int r, char out[8]);
+void bot_region_name(const Map *m, int r, char out[REGION_NAME_LEN]);
 
 #endif

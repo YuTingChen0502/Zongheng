@@ -246,7 +246,7 @@ static void event(const Event *e)
     bool reg = r >= 0 && r < g.s.map.n;
     bool vis = reg && (region_visible(r) || g.s.no_fog);
     bool mine = e->a == me;
-    char b[160], rn[8];
+    char b[160], rn[REGION_NAME_LEN];
     gui_region_name(r, rn);
     Color pa = player_color(e->a);
     switch (e->type) {

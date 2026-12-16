@@ -108,7 +108,7 @@ char pletter(int k);
 const char *pname(int k);
 const char *pinitial(int k);
 const char *name_initial(const char *name);
-void gui_region_name(int r, char out[8]);
+void gui_region_name(int r, char out[REGION_NAME_LEN]);
 void draw_init(void);
 void draw_free(void);
 void draw_sand_texture(Rectangle r, float alpha);

@@ -4529,7 +4529,7 @@ static void draw_castle_hud(int r, Rectangle clip)
     if (!project_3d_vis(front3, &front, NULL))
         return;
     float fa = (!focus && point_occluded_by_castle(front3, r)) ? 0.24f : 1.0f;
-    char rn[8];
+    char rn[REGION_NAME_LEN];
     const char *label = rn;
     char hq_lab[40];
     if (is_hq && m->hq_of[r] >= 0 && m->hq_of[r] < g.s.n && g.s.name[m->hq_of[r]][0]) {
@@ -4685,7 +4685,7 @@ static void draw_marches_hud(Rectangle clip)
         text_center(lab, (Rectangle){sp.x - brad, sp.y - brad, brad * 2, brad * 2}, FS(13), mul_alpha(C_TEXT, ma));
 
         if (mouse_in(clip) && CheckCollisionPointCircle(GetMousePosition(), sp, brad * 1.3f) && ui_live()) {
-            char tipbuf[160], fr[8], de[8];
+            char tipbuf[160], fr[REGION_NAME_LEN], de[REGION_NAME_LEN];
             gui_region_name(mv->from, fr);
             gui_region_name(dest, de);
             float secs = fmaxf(0.0f, left / (float)TICKS_PER_SEC);
@@ -4809,7 +4809,7 @@ void map_draw_hover_card(void)
     const Region *gr = &g.s.world.region[r];
     const Map *m = &g.s.map;
     bool vis = region_visible(r);
-    char buf[512], rn[8];
+    char buf[512], rn[REGION_NAME_LEN];
     gui_region_name(r, rn);
     const char *type = m->type[r] == REGION_HQ ? "主城" : "中立城";
     int n = snprintf(buf, sizeof buf, "%s  %s", rn, type);

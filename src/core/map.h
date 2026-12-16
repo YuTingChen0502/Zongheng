@@ -23,6 +23,7 @@
 #define MAX_TLINES 12   /* scenery polylines per map (rivers, mountain ranges) */
 #define MAX_TLINE_PTS 24
 #define MAX_TLABELS 16  /* ground place names per map */
+#define REGION_NAME_LEN 16 /* bytes for a castle name and its terminator: 4 CJK characters plus slack */
 #define TLABEL_LEN 16
 
 /* Scenery drawn by the graphical interface only; the rules never look at it. */
@@ -50,7 +51,7 @@ typedef struct {
     int8_t hq_of[MAX_R];    /* original owner of an HQ, else -1 */
     uint8_t hq[MAX_P];      /* region id of each player's HQ */
     float x[MAX_R], y[MAX_R]; /* normalized 0..1 coordinates */
-    char label[MAX_R][8];   /* short display name */
+    char label[MAX_R][REGION_NAME_LEN]; /* display name: up to 4 CJK characters (虎牢關) */
     uint8_t adj[MAX_R][MAX_ADJ];
     uint8_t nadj[MAX_R];
     char title[24];               /* "title <name>": the map's display name, e.g. 戰國七雄 */
@@ -70,6 +71,6 @@ int map_load_grid(Map *m, const char *path, int players, char *err, size_t errle
 int map_adjacent(const Map *m, int a, int b);
 /* Link a and b both ways. Returns 0, or -1 if an id is out of range, a == b, or a region is full. */
 int map_add_edge(Map *m, int a, int b);
-void map_region_name(const Map *m, int r, char out[8]);
+void map_region_name(const Map *m, int r, char out[REGION_NAME_LEN]);
 
 #endif

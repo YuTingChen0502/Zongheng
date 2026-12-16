@@ -110,7 +110,7 @@ static void draw_graph_map(const View *v, int cur, int src)
         const Region *g = &snap.world.region[r];
         bool vis = v->visible[r];
         int y = MAP_Y + r;
-        char rn[8];
+        char rn[REGION_NAME_LEN];
         region_name(r, rn, sizeof rn);
         attr_t base = (r == cur) ? A_REVERSE : 0;
         move(y, 1);
@@ -138,7 +138,7 @@ static void draw_graph_map(const View *v, int cur, int src)
             snprintf(buf + pos, sizeof buf - (size_t)pos, "保 "); /* R2.10 opening protection */
         printw("%-22s", buf[0] ? buf : "0");
         for (int j = 0; j < m->nadj[r]; j++) {
-            char nb[8];
+            char nb[REGION_NAME_LEN];
             region_name(m->adj[r][j], nb, sizeof nb);
             printw("%s%s", j ? "," : "", nb);
         }
@@ -297,7 +297,7 @@ static void draw_side(int src, int count)
             in = in || al->members[j] == snap.me;
         if (!in)
             continue;
-        char where[8], who[24];
+        char where[REGION_NAME_LEN], who[24];
         if (al->region == MARCHING)
             snprintf(where, sizeof where, "行軍");
         else
@@ -334,7 +334,7 @@ static void draw_side(int src, int count)
     }
 
     if (src >= 0) {
-        char c[8], name[8];
+        char c[8], name[REGION_NAME_LEN];
         snprintf(c, sizeof c, "%d", count);
         region_name(src, name, sizeof name);
         mvprintw(y++, SIDE_X, "已選 %s，派 %s 人", name, count ? c : "全部");
@@ -525,7 +525,7 @@ static int compose_key(int ch, int cur)
         return MODE_COMPOSE;
     }
     if (ch == '\t') {
-        char where[8];
+        char where[REGION_NAME_LEN];
         region_name(cur, where, sizeof where);
         snprintf(draft, sizeof draft, quick[quick_next], where);
         quick_next = (quick_next + 1) % NQUICK;

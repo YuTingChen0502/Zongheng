@@ -160,10 +160,10 @@ const char *pinitial(int k) { return name_initial(pname(k)); }
 /* text on a player-coloured chip: the paper theme's pigments are dark, the bronze theme's bright */
 Color on_player(void) { return theme_is_gufeng() ? (Color){250, 246, 236, 255} : C_DARK_TEXT; }
 
-void gui_region_name(int r, char out[8])
+void gui_region_name(int r, char out[REGION_NAME_LEN])
 {
     if (r < 0 || r >= g.s.map.n)
-        snprintf(out, 8, "?");
+        snprintf(out, REGION_NAME_LEN, "?");
     else
         map_region_name(&g.s.map, r, out);
 }

@@ -220,7 +220,7 @@ void bot_think(void);
 
 /* tick_thread.c */
 bool queue_move(int from, int count, int dest);
-void region_name(int r, char out[8]);
+void region_name(int r, char out[REGION_NAME_LEN]);
 void *tick_main(void *arg);
 
 /* intel.c */
