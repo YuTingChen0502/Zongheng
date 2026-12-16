@@ -3486,10 +3486,17 @@ static void draw_castle_hud(int r, Rectangle clip)
         return;
     float fa = (!focus && point_occluded_by_castle(front3, r)) ? 0.24f : 1.0f;
     char rn[8];
-    gui_region_name(r, rn);
+    const char *label = rn;
+    if (is_hq && m->hq_of[r] >= 0 && m->hq_of[r] < g.s.n && g.s.name[m->hq_of[r]][0])
+        label = g.s.name[m->hq_of[r]];
+    else
+        gui_region_name(r, rn);
     float nfsz = fmaxf(FS(15), fminf(FS(17), pr * 0.42f));
-    float pw = fmaxf(FS(32), text_size(rn, nfsz).x + FS(14));
-    float ph = fmaxf(FS(20), nfsz + FS(6));
+    float max_tw = FS(128);
+    Vector2 lts = text_size(label, nfsz);
+    float ltw = fminf(max_tw, lts.x);
+    float pw = fmaxf(FS(32), ltw + FS(14));
+    float ph = fmaxf(FS(20), fmaxf(nfsz, lts.y) + FS(6));
     Rectangle plaque = {front.x - pw * 0.5f, front.y - ph * 0.35f, pw, ph};
     if (!CheckCollisionRecs(plaque, clip))
         return;
@@ -3507,7 +3514,10 @@ static void draw_castle_hud(int r, Rectangle clip)
     float pround = theme_is_gufeng() ? 0.14f : 0.35f;
     DrawRectangleRounded(plaque, pround, 6, mul_alpha(pbg, fa));
     DrawRectangleRoundedLinesEx(plaque, pround, 6, 1.0f, mul_alpha(Fade(pbd, 0.85f), fa));
-    text_center(rn, plaque, nfsz, mul_alpha(ptx, fa));
+    if (lts.x <= max_tw)
+        text_center(label, plaque, nfsz, mul_alpha(ptx, fa));
+    else
+        text_fit(label, plaque.x + FS(7), plaque.y + (plaque.height - lts.y) * 0.5f, nfsz, max_tw, mul_alpha(ptx, fa));
 
     /* 3. opening protection (R2.10): seconds left under the name plaque */
     if (engine_hq_protected(&g.s.world, m, &g.s.params, r) != NO_PLAYER) {
