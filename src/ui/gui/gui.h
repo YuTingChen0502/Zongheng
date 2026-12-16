@@ -112,6 +112,7 @@ bool button(Rectangle r, const char *label, bool enabled, bool on);
 bool button_colored(Rectangle r, const char *label, Color tint, bool enabled);
 bool ui_live(void);      /* mouse input reaches the normal screen (no modal open) */
 void tooltip(const char *text);
+void tooltip_in(const char *text, Rectangle bounds);
 Rectangle rect_inset(Rectangle r, float d);
 void widgets_frame_end(void); /* tooltip and mouse cursor */
 
@@ -173,7 +174,8 @@ void ask_quit(void);
 void fx_reset(void);
 void fx_events(void);         /* turn new ring events into effects and sounds */
 void fx_update(float dt);
-void fx_draw_board(void);     /* rings, particles, floating text over the board */
+void fx_draw_board_under(void); /* rings and particles under 2D castle HUD */
+void fx_draw_board(void);       /* floating text over the board */
 void fx_draw_overlay(void);   /* toasts and banners over everything */
 void fx_toast(const char *msg, Color c);
 void fx_pulse(int region, Color c);

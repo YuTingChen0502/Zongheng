@@ -3349,20 +3349,72 @@ static void arrow_2d(Vector2 a, Vector2 b, float thick, Color c)
     DrawTriangle(tip, l, rgt, c);
 }
 
+static Color mul_alpha(Color c, float a)
+{
+    if (a >= 0.999f)
+        return c;
+    if (a <= 0.0f)
+        a = 0.0f;
+    c.a = (unsigned char)lroundf((float)c.a * a);
+    return c;
+}
+
+/* True if the camera-to-point ray hits a nearer castle's 3D volume (used to fade occluded 2D HUD at low angles). */
+static bool point_occluded_by_castle(Vector3 pt, int skip_r)
+{
+    const Map *m = &g.s.map;
+    Camera3D cam = make_camera();
+    Vector3 o = cam.position;
+    Vector3 d = {pt.x - o.x, pt.y - o.y, pt.z - o.z};
+    float a = d.x * d.x + d.z * d.z;
+    for (int c = 0; c < m->n; c++) {
+        if (c == skip_r)
+            continue;
+        bool hq = m->type[c] == REGION_HQ;
+        Vector3 cc = castle_pos_3d(c, 0.0f);
+        float R = castle_rad_3d(c) * (hq ? 0.92f : 0.82f);
+        float H = hq ? 1.48f : 0.90f;
+        float ox = o.x - cc.x, oz = o.z - cc.z;
+        if (a < 1e-6f) {
+            if (ox * ox + oz * oz < R * R && pt.y < H && o.y > H)
+                return true;
+            continue;
+        }
+        float b = ox * d.x + oz * d.z;
+        float cv = ox * ox + oz * oz - R * R;
+        float disc = b * b - a * cv;
+        if (disc <= 0.0f)
+            continue;
+        float sq = sqrtf(disc);
+        float lo = fmaxf(0.04f, (-b - sq) / a);
+        float hi = fminf(0.95f, (-b + sq) / a);
+        if (lo >= hi)
+            continue;
+        float ya = o.y + lo * d.y;
+        float yb = o.y + hi * d.y;
+        if (fminf(ya, yb) <= H && fmaxf(ya, yb) >= 0.0f)
+            return true;
+    }
+    return false;
+}
+
 static void draw_castle_hud(int r, Rectangle clip)
 {
     const Map *m = &g.s.map;
     const Region *gr = &g.s.world.region[r];
     bool vis = region_visible(r);
     bool is_hq = m->type[r] == REGION_HQ;
+    bool focus = r == g.hover || r == g.cur || r == g.src || (g.dragging && r == g.drag_src);
     float rad3 = castle_rad_3d(r);
     float pr = projected_rad(r);
     Color owner_c = gr->owner >= 0 ? player_color(gr->owner) : C_NEUTRAL;
 
     /* 1. unit count capsule floating above castle roof */
     float top_y = is_hq ? 1.66f : 1.06f;
+    Vector3 top3 = castle_pos_3d(r, top_y);
     Vector2 top;
-    if (project_3d_vis(castle_pos_3d(r, top_y), &top, NULL)) {
+    if (project_3d_vis(top3, &top, NULL)) {
+        float ta = (!focus && point_occluded_by_castle(top3, r)) ? 0.24f : 1.0f;
         float fsz = fmaxf(FS(15), fminf(FS(24), pr * 0.65f));
         float badge_r = fsz * 0.68f;
 
@@ -3387,22 +3439,22 @@ static void draw_castle_hud(int r, Rectangle clip)
             Rectangle cap = {top.x - bw * 0.5f, top.y - bh * 0.5f, bw, bh};
             if (CheckCollisionRecs(cap, clip)) {
                 float cround = theme_is_gufeng() ? 0.20f : 0.5f;
-                DrawRectangleRounded(cap, cround, 8, C_INK);
-                DrawRectangleRoundedLinesEx(cap, cround, 8, FS(1.6f), owner_c);
+                DrawRectangleRounded(cap, cround, 8, mul_alpha(C_INK, ta));
+                DrawRectangleRoundedLinesEx(cap, cround, 8, FS(1.6f), mul_alpha(owner_c, ta));
                 Color num_col = total_vis > 0 ? C_TEXT : C_DIM;
                 if (gr->neutral_units > 0 && total_vis == gr->neutral_units)
                     num_col = theme_is_gufeng() ? (Color){92, 82, 68, 255} : (Color){222, 210, 188, 255};
-                text_center(num, cap, fsz, num_col);
+                text_center(num, cap, fsz, mul_alpha(num_col, ta));
             }
             if (allied_count >= 2) {
                 float afsz = fmaxf(FS(10), fsz * 0.52f);
                 float aw = text_size(ally_tag, afsz).x + FS(10);
                 Rectangle acap = {top.x - aw * 0.5f, cap.y + cap.height + FS(2), aw, afsz + FS(4)};
                 if (CheckCollisionRecs(acap, clip)) {
-                    DrawRectangleRounded(acap, theme_is_gufeng() ? 0.15f : 0.4f, 6, C_INK);
+                    DrawRectangleRounded(acap, theme_is_gufeng() ? 0.15f : 0.4f, 6, mul_alpha(C_INK, ta));
                     if (theme_is_gufeng())
-                        DrawRectangleRoundedLinesEx(acap, 0.15f, 6, 1.0f, Fade(C_BRONZE, 0.6f));
-                    text_center(ally_tag, acap, afsz, C_GOLD);
+                        DrawRectangleRoundedLinesEx(acap, 0.15f, 6, 1.0f, mul_alpha(Fade(C_BRONZE, 0.6f), ta));
+                    text_center(ally_tag, acap, afsz, mul_alpha(C_GOLD, ta));
                 }
             }
         } else {
@@ -3416,9 +3468,10 @@ static void draw_castle_hud(int r, Rectangle clip)
             Rectangle cap = {top.x - bw * 0.5f, top.y - bh * 0.5f, bw, bh};
             if (CheckCollisionRecs(cap, clip)) {
                 float cround = theme_is_gufeng() ? 0.20f : 0.5f;
-                DrawRectangleRounded(cap, cround, 8, Fade(C_INK, 0.90f));
-                DrawRectangleRoundedLinesEx(cap, cround, 8, 1.0f, spot > 0 ? C_GOLD : Fade(C_EDGE, 0.7f));
-                text_center(num, cap, fsz * 0.92f, spot > 0 ? C_GOLD : Fade(C_DIM, 0.80f));
+                DrawRectangleRounded(cap, cround, 8, mul_alpha(Fade(C_INK, 0.90f), ta));
+                DrawRectangleRoundedLinesEx(cap, cround, 8, 1.0f,
+                                            mul_alpha(spot > 0 ? C_GOLD : Fade(C_EDGE, 0.7f), ta));
+                text_center(num, cap, fsz * 0.92f, mul_alpha(spot > 0 ? C_GOLD : Fade(C_DIM, 0.80f), ta));
             }
         }
     }
@@ -3431,6 +3484,7 @@ static void draw_castle_hud(int r, Rectangle clip)
     Vector2 front;
     if (!project_3d_vis(front3, &front, NULL))
         return;
+    float fa = (!focus && point_occluded_by_castle(front3, r)) ? 0.24f : 1.0f;
     char rn[8];
     gui_region_name(r, rn);
     float nfsz = fmaxf(FS(11), fminf(FS(14), pr * 0.36f));
@@ -3450,9 +3504,9 @@ static void draw_castle_hud(int r, Rectangle clip)
         ptx = is_hq ? C_DARK_TEXT : C_TEXT;
     }
     float pround = theme_is_gufeng() ? 0.14f : 0.35f;
-    DrawRectangleRounded(plaque, pround, 6, pbg);
-    DrawRectangleRoundedLinesEx(plaque, pround, 6, 1.0f, Fade(pbd, 0.85f));
-    text_center(rn, plaque, nfsz, ptx);
+    DrawRectangleRounded(plaque, pround, 6, mul_alpha(pbg, fa));
+    DrawRectangleRoundedLinesEx(plaque, pround, 6, 1.0f, mul_alpha(Fade(pbd, 0.85f), fa));
+    text_center(rn, plaque, nfsz, mul_alpha(ptx, fa));
 
     /* 3. opening protection (R2.10): seconds left under the name plaque */
     if (engine_hq_protected(&g.s.world, m, &g.s.params, r) != NO_PLAYER) {
@@ -3460,8 +3514,14 @@ static void draw_castle_hud(int r, Rectangle clip)
         char tag[32];
         snprintf(tag, sizeof tag, "保護 %d 秒", left);
         Vector2 ts = text_size(tag, nfsz);
-        text(tag, front.x - ts.x / 2 + FS(1), plaque.y + plaque.height + FS(2) + FS(1), nfsz, Fade(BLACK, 0.8f));
-        text(tag, front.x - ts.x / 2, plaque.y + plaque.height + FS(2), nfsz, C_CYAN);
+        float tw = ts.x + FS(10), th = ts.y + FS(3);
+        Rectangle pill = {front.x - tw * 0.5f, plaque.y + plaque.height + FS(3), tw, th};
+        if (CheckCollisionRecs(pill, clip)) {
+            float tround = theme_is_gufeng() ? 0.2f : 0.4f;
+            DrawRectangleRounded(pill, tround, 6, mul_alpha(Fade(C_INK, theme_is_gufeng() ? 0.88f : 0.80f), fa));
+            DrawRectangleRoundedLinesEx(pill, tround, 6, 1.0f, mul_alpha(Fade(C_CYAN, 0.45f), fa));
+            text_center(tag, pill, nfsz, mul_alpha(C_CYAN, fa));
+        }
     }
 }
 
@@ -3493,9 +3553,10 @@ static void draw_marches_hud(Rectangle clip)
         Rectangle mbox = {sp.x - brad - FS(2), sp.y - brad - FS(2), (brad + FS(2)) * 2.0f, (brad + FS(2)) * 2.0f};
         if (!CheckCollisionRecs(mbox, clip))
             continue;
-        DrawCircleV(sp, brad, C_INK);
-        DrawRing(sp, brad - FS(1.2f), brad + FS(1.5f), -90, -90 + 360 * (1 - p), 20, pc);
-        text_center(lab, (Rectangle){sp.x - brad, sp.y - brad, brad * 2, brad * 2}, FS(12), C_TEXT);
+        float ma = point_occluded_by_castle(pos, -1) ? 0.35f : 1.0f;
+        DrawCircleV(sp, brad, mul_alpha(C_INK, ma));
+        DrawRing(sp, brad - FS(1.2f), brad + FS(1.5f), -90, -90 + 360 * (1 - p), 20, mul_alpha(pc, ma));
+        text_center(lab, (Rectangle){sp.x - brad, sp.y - brad, brad * 2, brad * 2}, FS(12), mul_alpha(C_TEXT, ma));
 
         if (mouse_in(clip) && CheckCollisionPointCircle(GetMousePosition(), sp, brad * 1.3f) && ui_live()) {
             char tipbuf[160], fr[8], de[8];
@@ -3509,7 +3570,7 @@ static void draw_marches_hud(Rectangle clip)
                 snprintf(tipbuf, sizeof tipbuf,
                          "%c %s 的 %d 人離開 %s，約 %.1f 秒後抵達某個鄰城（目的地保密，監視卡可揭曉）",
                          pletter(mv->player), g.s.name[mv->player], grp_count[i], fr, secs);
-            tooltip(tipbuf);
+            tooltip_in(tipbuf, g.map);
             g.mouse_taken = true;
         }
     }
@@ -3535,6 +3596,9 @@ void map_draw(void)
     /* clip all 2D board HUD inside the ornate frame so close-up zoom never bleeds onto panels */
     Rectangle clip = rect_inset(g.map, FS(2.0f));
     BeginScissorMode((int)ceilf(clip.x), (int)ceilf(clip.y), (int)floorf(clip.width), (int)floorf(clip.height));
+
+    /* 1.5. board shockwave rings & burst particles underneath castle HUD badges */
+    fx_draw_board_under();
 
     /* 2. crisp 2D castle HUD badges & name plaques (back-to-front by camera depth) */
     int order[MAX_R];
@@ -3641,5 +3705,5 @@ void map_draw_hover_card(void)
     if (!vis)
         n += snprintf(buf + n, sizeof buf - (size_t)n, "\n（迷霧中：派兵靠近或用監視卡查看）");
     (void)n;
-    tooltip(buf);
+    tooltip_in(buf, g.map);
 }

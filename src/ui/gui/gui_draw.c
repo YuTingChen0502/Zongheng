@@ -430,7 +430,9 @@ bool mouse_in(Rectangle r) { return CheckCollisionPointRec(GetMousePosition(), r
 bool ui_live(void) { return g.modal == MODAL_NONE && !g.blocked && !(g.extra.width > 0 && mouse_in(g.extra)); }
 
 static bool want_pointer;
-static char tip[256];
+static char tip[512];
+static Rectangle tip_bounds;
+static bool tip_has_bounds;
 
 bool button_colored(Rectangle r, const char *label, Color tint, bool enabled)
 {
@@ -493,19 +495,42 @@ void draw_theme_button(Rectangle r)
                    : "目前：暗黑青銅沙盤\n點擊或按 T 切換為宣紙水墨古風");
 }
 
-void tooltip(const char *s) { snprintf(tip, sizeof tip, "%s", s); }
+void tooltip(const char *s)
+{
+    snprintf(tip, sizeof tip, "%s", s);
+    tip_has_bounds = false;
+}
+
+void tooltip_in(const char *s, Rectangle bounds)
+{
+    snprintf(tip, sizeof tip, "%s", s);
+    tip_bounds = bounds;
+    tip_has_bounds = bounds.width > 0 && bounds.height > 0;
+}
 
 void widgets_frame_end(void)
 {
     if (tip[0]) {
         Vector2 m = GetMousePosition();
-        float maxw = FS(280);
+        Rectangle b = tip_has_bounds
+                          ? tip_bounds
+                          : (Rectangle){0, 0, (float)GetScreenWidth(), (float)GetScreenHeight()};
+        float pad = FS(6);
+        float maxw = fminf(FS(280), fmaxf(FS(120), b.width - FS(28)));
         float h = text_wrap(tip, 0, 0, FS(14), maxw, C_TEXT, false);
         Rectangle r = {m.x + FS(16), m.y + FS(18), maxw + FS(16), h + FS(12)};
-        if (r.x + r.width > GetScreenWidth())
-            r.x = m.x - r.width - FS(8);
-        if (r.y + r.height > GetScreenHeight())
-            r.y = m.y - r.height - FS(8);
+        if (r.x + r.width > b.x + b.width - pad)
+            r.x = m.x - r.width - FS(12);
+        if (r.x < b.x + pad)
+            r.x = b.x + pad;
+        if (r.x + r.width > b.x + b.width - pad)
+            r.x = b.x + b.width - pad - r.width;
+        if (r.y + r.height > b.y + b.height - pad)
+            r.y = m.y - r.height - FS(12);
+        if (r.y < b.y + pad)
+            r.y = b.y + pad;
+        if (r.y + r.height > b.y + b.height - pad)
+            r.y = b.y + b.height - pad - r.height;
         if (theme_is_gufeng()) {
             DrawRectangleRec((Rectangle){r.x + FS(2), r.y + FS(2), r.width, r.height}, Fade(C_TEXT, 0.16f));
             DrawRectangleRec(r, C_INK);
@@ -517,6 +542,7 @@ void widgets_frame_end(void)
         }
         text_wrap(tip, r.x + FS(8), r.y + FS(6), FS(14), maxw, C_TEXT, true);
         tip[0] = '\0';
+        tip_has_bounds = false;
     }
     SetMouseCursor(want_pointer ? MOUSE_CURSOR_POINTING_HAND : MOUSE_CURSOR_DEFAULT);
     want_pointer = false;
