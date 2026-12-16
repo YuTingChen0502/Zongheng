@@ -8,11 +8,13 @@
  *   match     board, side panel, log, status bar (phase 4; replays too)
  *   results   over the final board (phase 5), with the in-window replay
  */
+#include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
+#include <dlfcn.h>
 #include <unistd.h>
 #endif
 
@@ -102,7 +104,8 @@ void waiting_draw(void)
         char cd[16];
         snprintf(cd, sizeof cd, "%d", sec);
         float frac = (float)(g.s.countdown_ms % 1000) / 1000.0f;
-        float size = FS(60) * (1 + 0.3f * frac);
+        /* Fixed size so the 3s countdown doesn't bake dozens of CJK font atlases across fractional sizes */
+        float size = FS(74);
         Vector2 cm = text_size(cd, size);
         text(cd, W / 2 - cm.x / 2, cy + FS(210), size, Fade(C_GOLD, 0.4f + 0.6f * frac));
         if (sec != last_sec)
@@ -163,35 +166,96 @@ static void screenshot(const char *name)
     UnloadImage(img);
 }
 
-#ifdef __linux__
-/* On WSL2 without a native DRM render node, Mesa GLX falls back to CPU llvmpipe unless
- * GALLIUM_DRIVER=d3d12 is set, leaving the host iGPU/GPU unused. Respect explicit user overrides. */
-static void prefer_wsl_gpu(void)
+static bool str_contains_ci(const char *hay, const char *needle)
 {
-    if (getenv("GALLIUM_DRIVER") || getenv("LIBGL_ALWAYS_SOFTWARE") || getenv("MESA_LOADER_DRIVER_OVERRIDE"))
-        return;
-    if (access("/dev/dxg", R_OK | W_OK) == 0 && access("/usr/lib/wsl/lib/libd3d12.so", R_OK) == 0 &&
-        access("/dev/dri/renderD128", F_OK) != 0)
-        setenv("GALLIUM_DRIVER", "d3d12", 0);
+    if (!hay || !needle || !*needle)
+        return false;
+    size_t nlen = strlen(needle);
+    for (; *hay; hay++) {
+        size_t i = 0;
+        while (i < nlen && hay[i] && tolower((unsigned char)hay[i]) == tolower((unsigned char)needle[i]))
+            i++;
+        if (i == nlen)
+            return true;
+    }
+    return false;
 }
+
+static bool likely_sw_renderer_pre_init(void)
+{
+    const char *sw = getenv("LIBGL_ALWAYS_SOFTWARE");
+    if (sw && sw[0] && strcmp(sw, "0") != 0 && strcmp(sw, "false") != 0)
+        return true;
+    const char *gd = getenv("GALLIUM_DRIVER");
+    if (gd && (str_contains_ci(gd, "llvmpipe") || str_contains_ci(gd, "softpipe") || str_contains_ci(gd, "swrast")))
+        return true;
+#ifdef __linux__
+    /* On WSL2 without /dev/dri/renderD128 and without an explicit GALLIUM_DRIVER override,
+     * Mesa GLX defaults to llvmpipe. Skip 4x MSAA on the window to avoid 4x software fill cost. */
+    if (!gd && access("/dev/dri/renderD128", F_OK) != 0 && access("/dev/dxg", F_OK) == 0)
+        return true;
 #endif
+    return false;
+}
+
+static bool detect_sw_renderer(void)
+{
+    if (getenv("ZH_GUI_SW_MODE"))
+        return strcmp(getenv("ZH_GUI_SW_MODE"), "0") != 0;
+#if defined(__linux__) || defined(__APPLE__)
+    typedef const unsigned char *(*GlGetStringFn)(unsigned int);
+    union {
+        void *p;
+        GlGetStringFn fn;
+    } sym;
+    sym.p = dlsym(RTLD_DEFAULT, "glGetString");
+#ifdef __linux__
+    void *gl_handle = NULL;
+    if (!sym.p) {
+        gl_handle = dlopen("libGL.so.1", RTLD_LAZY | RTLD_NOLOAD);
+        if (!gl_handle)
+            gl_handle = dlopen("libOpenGL.so.0", RTLD_LAZY | RTLD_NOLOAD);
+        if (gl_handle)
+            sym.p = dlsym(gl_handle, "glGetString");
+    }
+#endif
+    bool is_sw = false;
+    if (sym.fn) {
+        const char *ren = (const char *)sym.fn(0x1F01u); /* GL_RENDERER */
+        if (ren && (str_contains_ci(ren, "llvmpipe") || str_contains_ci(ren, "softpipe") ||
+                    str_contains_ci(ren, "swrast") || str_contains_ci(ren, "swiftshader") ||
+                    str_contains_ci(ren, "lavapipe")))
+            is_sw = true;
+    } else {
+        is_sw = likely_sw_renderer_pre_init();
+    }
+#ifdef __linux__
+    if (gl_handle)
+        dlclose(gl_handle);
+#endif
+    return is_sw;
+#else
+    return false;
+#endif
+}
 
 int ui_run(void)
 {
-#ifdef __linux__
-    prefer_wsl_gpu();
-#endif
     SetTraceLogLevel(LOG_WARNING);
     /* FLAG_WINDOW_HIGHDPI: on a Retina screen we get a framebuffer at the display's real resolution, and
      * raylib scales our drawing (done in window points, as GetScreenWidth and the mouse report them) up
      * to it. Without it macOS stretches a 1x framebuffer and all text comes out blurred. */
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    unsigned int flags = FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT;
+    if (!likely_sw_renderer_pre_init())
+        flags |= FLAG_MSAA_4X_HINT;
+    SetConfigFlags(flags);
     InitWindow(1280, 800, "縱橫 Zongheng");
     if (!IsWindowReady()) {
         fprintf(stderr, "zh-gui: cannot open a window\n");
         ui_quit();
         return 1;
     }
+    g.sw_renderer = detect_sw_renderer();
     SetWindowMinSize(960, 640);
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
