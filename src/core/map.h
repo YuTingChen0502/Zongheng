@@ -2,7 +2,9 @@
  *
  * Maps are text grids; adjacency is up/down/left/right. Region ids are
  * row-major: id = row * w + col. Extra links (bridges, non-grid maps from a
- * future editor) are lines of the form "edge <id> <id>", up to MAX_ADJ per region. */
+ * future editor) are lines of the form "edge <id> <id>", up to MAX_ADJ per region.
+ * Graph maps use "node <id> <sym> <x> <y> [label]": sym 1-8 = HQ, T/C = neutral castle,
+ * P = neutral pass (關隘), G = neutral great city (大城). */
 #ifndef ZH_MAP_H
 #define ZH_MAP_H
 
@@ -20,11 +22,19 @@ enum RegionType {
     REGION_HQ = 2,      /* 玩家主城 */
 };
 
+/* Castle terrain (R2.11, R2.12): what a castle is worth and how hard it is to take. */
+enum CastleKind {
+    KIND_PLAIN = 0, /* ordinary castle */
+    KIND_PASS = 1,  /* 關隘: the holder (owner side or neutral garrison) fights at pass_defense_pct% */
+    KIND_CITY = 2,  /* 大城: bigger garrison, more points and faster spawn */
+};
+
 typedef struct {
     int w, h, n;
     int players;
     bool graph;             /* true for node+edge castle graph maps */
     uint8_t type[MAX_R];
+    uint8_t kind[MAX_R];    /* enum CastleKind */
     int8_t hq_of[MAX_R];    /* original owner of an HQ, else -1 */
     uint8_t hq[MAX_P];      /* region id of each player's HQ */
     float x[MAX_R], y[MAX_R]; /* normalized 0..1 coordinates */

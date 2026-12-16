@@ -390,9 +390,9 @@ static float base_rad_3d(void)
         }
     }
     float min_d = sqrtf(min_d2);
-    float rad = min_d * 0.32f;
-    if (rad < 0.22f)
-        rad = 0.22f;
+    float rad = min_d * (m->n > 14 ? 0.21f : 0.32f); /* big terrain maps: a little smaller, so walls and plaques fit */
+    if (rad < 0.18f)
+        rad = 0.18f;
     if (rad > 0.56f)
         rad = 0.56f;
     return rad;
@@ -403,6 +403,8 @@ static float castle_rad_3d(int r)
     float base = base_rad_3d();
     if (r >= 0 && r < g.s.map.n && g.s.map.type[r] == REGION_HQ)
         return base * 1.16f;
+    if (r >= 0 && r < g.s.map.n && g.s.map.kind[r] == KIND_CITY)
+        return base * 1.20f; /* 大城 (R2.12) reads a size bigger than an ordinary castle */
     return base;
 }
 
@@ -2254,6 +2256,102 @@ static void draw_road_3d(Vector3 a, Vector3 b, bool linked, Color link_c, int sa
     }
 }
 
+/* ---------- terrain castles (R2.11 關隘, R2.12 大城) ---------- */
+
+/* One straight crenellated wall run from a to b (ground level), merlons capped in the owner's colour. */
+static void draw_wall_run_3d(Vector3 a, Vector3 b, float thick, float h, Color wall_c, Color top_c, Color cap_c,
+                             Color ink_edge)
+{
+    Vector3 d = {b.x - a.x, 0.0f, b.z - a.z};
+    float len = sqrtf(d.x * d.x + d.z * d.z);
+    if (len < 0.01f)
+        return;
+    draw_flat_bar_3d((Vector3){a.x, h * 0.5f, a.z}, (Vector3){b.x, h * 0.5f, b.z}, thick, h, wall_c);
+    draw_flat_bar_3d((Vector3){a.x, h + 0.006f, a.z}, (Vector3){b.x, h + 0.006f, b.z}, thick * 1.18f, 0.012f, top_c);
+    /* ink outline along the outer face, like the other castles' edge strokes */
+    float nx = -d.z / len * thick * 0.5f, nz = d.x / len * thick * 0.5f;
+    DrawLine3D((Vector3){a.x + nx, h, a.z + nz}, (Vector3){b.x + nx, h, b.z + nz}, ink_edge);
+    DrawLine3D((Vector3){a.x - nx, h, a.z - nz}, (Vector3){b.x - nx, h, b.z - nz}, ink_edge);
+    int nm = (int)(len / (thick * 1.6f));
+    if (nm < 2)
+        nm = 2;
+    for (int i = 0; i < nm; i++) {
+        float t0 = ((float)i + 0.15f) / (float)nm, t1 = ((float)i + 0.60f) / (float)nm;
+        Vector3 m0 = {a.x + d.x * t0, h + 0.030f, a.z + d.z * t0}, m1 = {a.x + d.x * t1, h + 0.030f, a.z + d.z * t1};
+        draw_flat_bar_3d(m0, m1, thick * 0.92f, 0.050f, cap_c);
+    }
+}
+
+/* A small square watch tower with a pavilion cap, at the end of a wall run. */
+static void draw_watch_tower_3d(Vector3 p, float hw, float h, Color stone_c, Color top_c, Color tile_c, Color ridge_c,
+                                Color ink_edge)
+{
+    draw_frustum_box_3d(p.x, p.z, 0.0f, hw, hw, h, hw * 0.86f, hw * 0.86f, stone_c, top_c, ink_edge);
+    draw_pavilion_cap_3d(p.x, p.z, h + 0.02f, hw * 1.25f, hw * 1.5f, tile_c, ridge_c, ink_edge);
+}
+
+/* 關隘: wing walls run out from both sides of the fortress across the approach from the map centre,
+ * each ending in a watch tower - the castle reads as a gate in a long wall, the one way through.
+ * 大城: a bigger castle inside an outer square city wall with a gate gap on every side and corner towers. */
+static void draw_terrain_extras_3d(int r, Vector3 c, float rad, bool vis, Color owner_c, Color ink_edge)
+{
+    const Map *m = &g.s.map;
+    int kind = m->kind[r];
+    if (kind != KIND_PASS && kind != KIND_CITY)
+        return;
+    bool gf = theme_is_gufeng();
+    bool owned = g.s.world.region[r].owner >= 0;
+    Color stone = gf ? (vis ? (Color){168, 158, 138, 255} : (Color){170, 164, 152, 255})
+                     : (vis ? (Color){62, 53, 43, 255} : (Color){32, 28, 24, 255});
+    Color wall_c = ColorLerp(stone, owner_c, vis ? (owned ? 0.22f : 0.08f) : 0.06f);
+    Color top_c = ColorLerp(wall_c, gf ? (Color){240, 232, 214, 255} : (Color){112, 98, 80, 255}, 0.30f);
+    Color cap_c = vis && owned ? ColorLerp(wall_c, owner_c, 0.62f) : ColorLerp(wall_c, ink_edge, 0.20f);
+    Color tile_c = gf ? (vis ? ColorLerp((Color){52, 72, 78, 255}, owner_c, 0.30f) : (Color){124, 126, 122, 255})
+                      : (vis ? ColorLerp((Color){46, 52, 58, 255}, owner_c, 0.40f) : (Color){34, 32, 30, 255});
+    Color ridge_c = vis ? (owned ? ColorLerp(owner_c, C_GOLD, 0.5f) : C_BRONZE) : C_EDGE;
+
+    if (kind == KIND_PASS) {
+        /* the wall runs across the line from this pass to the map centre */
+        float dx = -c.x, dz = -c.z, dl = sqrtf(dx * dx + dz * dz);
+        if (dl < 0.001f) {
+            dx = 0.0f;
+            dz = 1.0f;
+        } else {
+            dx /= dl;
+            dz /= dl;
+        }
+        float px = -dz, pz = dx; /* perpendicular */
+        float h = 0.26f, thick = rad * 0.17f;
+        for (int sgn = -1; sgn <= 1; sgn += 2) {
+            Vector3 a = {c.x + px * rad * 0.92f * (float)sgn, 0.0f, c.z + pz * rad * 0.92f * (float)sgn};
+            Vector3 b = {c.x + px * rad * 2.30f * (float)sgn + dx * rad * 0.18f, 0.0f,
+                         c.z + pz * rad * 2.30f * (float)sgn + dz * rad * 0.18f};
+            draw_wall_run_3d(a, b, thick, h, wall_c, top_c, cap_c, ink_edge);
+            draw_watch_tower_3d(b, rad * 0.17f, h + 0.10f, stone, top_c, tile_c, ridge_c, ink_edge);
+        }
+    } else {
+        float R = rad * 1.45f, h = 0.20f, thick = rad * 0.13f, gap = rad * 0.30f;
+        Vector3 k[4] = {{c.x - R, 0, c.z - R}, {c.x + R, 0, c.z - R}, {c.x + R, 0, c.z + R}, {c.x - R, 0, c.z + R}};
+        for (int i = 0; i < 4; i++) {
+            Vector3 a = k[i], b = k[(i + 1) % 4];
+            Vector3 mid = {(a.x + b.x) * 0.5f, 0, (a.z + b.z) * 0.5f};
+            float ex = b.x - a.x, ez = b.z - a.z, el = sqrtf(ex * ex + ez * ez);
+            ex /= el;
+            ez /= el;
+            draw_wall_run_3d(a, (Vector3){mid.x - ex * gap, 0, mid.z - ez * gap}, thick, h, wall_c, top_c, cap_c,
+                             ink_edge);
+            draw_wall_run_3d((Vector3){mid.x + ex * gap, 0, mid.z + ez * gap}, b, thick, h, wall_c, top_c, cap_c,
+                             ink_edge);
+            /* gate towers either side of each gap */
+            for (int sgn = -1; sgn <= 1; sgn += 2)
+                draw_frustum_box_3d(mid.x + ex * gap * (float)sgn, mid.z + ez * gap * (float)sgn, 0.0f, thick * 0.9f,
+                                    thick * 0.9f, h + 0.07f, thick * 0.8f, thick * 0.8f, stone, cap_c, ink_edge);
+        }
+        for (int i = 0; i < 4; i++)
+            draw_watch_tower_3d(k[i], rad * 0.16f, h + 0.12f, stone, top_c, tile_c, ridge_c, ink_edge);
+    }
+}
+
 static void draw_castle_3d(int r)
 {
     bool gf = theme_is_gufeng();
@@ -2694,6 +2792,9 @@ static void draw_castle_3d(int r)
             }
         }
     }
+
+    if (!is_hq)
+        draw_terrain_extras_3d(r, c, rad, vis, owner_c, ink_edge);
 
     float ring_base = is_hq ? rad * 1.30f : rad * 1.06f;
 
@@ -3205,11 +3306,12 @@ static Vector3 march_pos_3d(const March *mv, int dest, float p, int k, float *ya
             *yaw_deg = atan2f(dx, dz) * RAD2DEG;
         return (Vector3){a.x + ux * s - uz * off, 0.04f, a.z + uz * s + ux * off};
     }
-    /* at the castle's right-hand gate, several stacked front to back */
+    /* behind the castle's left shoulder (the name plaque is in front, its unit count on the right),
+     * several stacked side by side */
     float rad = castle_rad_3d(mv->from);
     if (yaw_deg)
         *yaw_deg = 90.0f;
-    return (Vector3){a.x + rad * 1.6f, 0.04f, a.z - rad * 0.3f + (float)k * m_rad * 2.4f};
+    return (Vector3){a.x - rad * 1.5f - (float)k * m_rad * 2.4f, 0.04f, a.z - rad * 0.9f};
 }
 
 static void draw_marches_3d(void)
@@ -3287,6 +3389,99 @@ static void draw_board_rings(int active_src, Color me_c)
 
 /* The board's still layer: table, territory, roads and castles; with_rings puts the rings in their
  * place under the castles (high quality draws everything in one pass). */
+/* Where the wall of pass r ends on side sgn (see draw_terrain_extras_3d). */
+static Vector3 pass_wall_end(int r, int sgn)
+{
+    Vector3 c = castle_pos_3d(r, 0.0f);
+    float rad = castle_rad_3d(r);
+    float dx = -c.x, dz = -c.z, dl = sqrtf(dx * dx + dz * dz);
+    if (dl < 0.001f) {
+        dx = 0.0f;
+        dz = 1.0f;
+    } else {
+        dx /= dl;
+        dz /= dl;
+    }
+    float px = -dz, pz = dx;
+    return (Vector3){c.x + px * rad * 2.30f * (float)sgn + dx * rad * 0.18f, 0.0f,
+                     c.z + pz * rad * 2.30f * (float)sgn + dz * rad * 0.18f};
+}
+
+/* A ring of ink mountains from one pass's wall to the next, all the way round: the middle of the map is
+ * walled in by ranges and the passes are the gates. Hills are left out wherever a road or castle would be. */
+static void draw_pass_ranges_3d(void)
+{
+    const Map *m = &g.s.map;
+    int ps[MAX_R], np = 0;
+    for (int r = 0; r < m->n; r++)
+        if (m->kind[r] == KIND_PASS)
+            ps[np++] = r;
+    if (np < 2)
+        return;
+    float ang[MAX_R];
+    for (int i = 0; i < np; i++) {
+        Vector3 c = castle_pos_3d(ps[i], 0.0f);
+        ang[i] = atan2f(c.z, c.x);
+    }
+    for (int i = 0; i < np; i++) /* sort by angle round the centre */
+        for (int j = i + 1; j < np; j++)
+            if (ang[j] < ang[i]) {
+                float ta = ang[i];
+                ang[i] = ang[j];
+                ang[j] = ta;
+                int tr = ps[i];
+                ps[i] = ps[j];
+                ps[j] = tr;
+            }
+    float rad = castle_rad_3d(ps[0]);
+    for (int i = 0; i < np; i++) {
+        int a = ps[i], b = ps[(i + 1) % np];
+        /* the wall end of a that faces b, and of b that faces a */
+        Vector3 cb = castle_pos_3d(b, 0.0f), ca = castle_pos_3d(a, 0.0f);
+        Vector3 ea0 = pass_wall_end(a, -1), ea1 = pass_wall_end(a, 1);
+        Vector3 eb0 = pass_wall_end(b, -1), eb1 = pass_wall_end(b, 1);
+        float da0 = (ea0.x - cb.x) * (ea0.x - cb.x) + (ea0.z - cb.z) * (ea0.z - cb.z);
+        float da1 = (ea1.x - cb.x) * (ea1.x - cb.x) + (ea1.z - cb.z) * (ea1.z - cb.z);
+        float db0 = (eb0.x - ca.x) * (eb0.x - ca.x) + (eb0.z - ca.z) * (eb0.z - ca.z);
+        float db1 = (eb1.x - ca.x) * (eb1.x - ca.x) + (eb1.z - ca.z) * (eb1.z - ca.z);
+        Vector3 s0 = da0 < da1 ? ea0 : ea1, s1 = db0 < db1 ? eb0 : eb1;
+        /* walk round the centre (polar interpolation, counter-clockwise from a to b) */
+        float a0 = atan2f(s0.z, s0.x), a1 = atan2f(s1.z, s1.x);
+        while (a1 <= a0)
+            a1 += 6.283185f;
+        float r0 = sqrtf(s0.x * s0.x + s0.z * s0.z), r1 = sqrtf(s1.x * s1.x + s1.z * s1.z);
+        float arc = (a1 - a0) * (r0 + r1) * 0.5f;
+        int steps = (int)(arc / (rad * 0.85f));
+        if (steps < 1)
+            steps = 1;
+        for (int k = 0; k <= steps; k++) {
+            float t = (float)k / (float)steps;
+            float an = a0 + (a1 - a0) * t, rr = r0 + (r1 - r0) * t;
+            uint32_t hsh = (uint32_t)(a * 131 + k * 31 + i * 7) * 2654435761u;
+            float jr = (float)((hsh >> 8) & 255) / 255.0f, jh = (float)((hsh >> 16) & 255) / 255.0f;
+            rr += (jr - 0.5f) * rad * 0.35f;
+            Vector3 pt = {cosf(an) * rr, 0.0f, sinf(an) * rr};
+            bool clear = true;
+            for (int q = 0; q < m->n && clear; q++) {
+                Vector3 cq = castle_pos_3d(q, 0.0f);
+                float dxq = pt.x - cq.x, dzq = pt.z - cq.z;
+                if (dxq * dxq + dzq * dzq < (castle_rad_3d(q) * 1.5f) * (castle_rad_3d(q) * 1.5f))
+                    clear = false;
+                for (int e = 0; e < m->nadj[q] && clear; e++) {
+                    int o = m->adj[q][e];
+                    if (o <= q)
+                        continue;
+                    Vector3 co = castle_pos_3d(o, 0.0f);
+                    if (dist_to_seg2d(pt.x, pt.z, cq.x, cq.z, co.x, co.z) < rad * 0.62f)
+                        clear = false;
+                }
+            }
+            if (clear)
+                draw_ink_hill_3d(pt, rad * (0.62f + 0.30f * jr), 0.26f + 0.20f * jh);
+        }
+    }
+}
+
 static void draw_board_still(int active_src, Color me_c, bool with_rings)
 {
     const Map *m = &g.s.map;
@@ -3318,6 +3513,8 @@ static void draw_board_still(int active_src, Color me_c, bool with_rings)
     }
     if (with_rings)
         draw_board_rings(active_src, me_c);
+
+    draw_pass_ranges_3d();
 
     /* 3D castles */
     for (int r = 0; r < m->n; r++)
@@ -3529,73 +3726,6 @@ static void draw_castle_hud(int r, Rectangle clip)
     float pr = projected_rad(r);
     Color owner_c = gr->owner >= 0 ? player_color(gr->owner) : C_NEUTRAL;
 
-    /* 1. unit count capsule floating above castle roof */
-    float top_y = is_hq ? 1.66f : 1.06f;
-    Vector3 top3 = castle_pos_3d(r, top_y);
-    Vector2 top;
-    if (project_3d_vis(top3, &top, NULL)) {
-        float ta = (!focus && point_occluded_by_castle(top3, r)) ? 0.24f : 1.0f;
-        float fsz = fmaxf(FS(15), fminf(FS(24), pr * 0.65f));
-        float badge_r = fsz * 0.68f;
-
-        int total_vis = 0, allied_count = 0;
-        char ally_tag[32] = "";
-        if (vis) {
-            if (gr->neutral_units > 0)
-                total_vis = gr->neutral_units;
-            for (int k = 0; k < g.s.n; k++) {
-                if (gr->units[k] > 0) {
-                    total_vis += gr->units[k];
-                    allied_count++;
-                    if (strlen(ally_tag) + 6 < sizeof ally_tag)
-                        snprintf(ally_tag + strlen(ally_tag), sizeof ally_tag - strlen(ally_tag), "%s%c%d",
-                                 allied_count > 1 ? "+" : "", pletter(k), gr->units[k]);
-                }
-            }
-            char num[16];
-            snprintf(num, sizeof num, "%d", total_vis);
-            float bw = fmaxf(badge_r * 2.1f, text_size(num, fsz).x + FS(14));
-            float bh = badge_r * 1.75f;
-            Rectangle cap = {top.x - bw * 0.5f, top.y - bh * 0.5f, bw, bh};
-            if (CheckCollisionRecs(cap, clip)) {
-                float cround = theme_is_gufeng() ? 0.20f : 0.5f;
-                DrawRectangleRounded(cap, cround, 8, mul_alpha(C_INK, ta));
-                DrawRectangleRoundedLinesEx(cap, cround, 8, FS(1.6f), mul_alpha(owner_c, ta));
-                Color num_col = total_vis > 0 ? C_TEXT : C_DIM;
-                if (gr->neutral_units > 0 && total_vis == gr->neutral_units)
-                    num_col = theme_is_gufeng() ? (Color){92, 82, 68, 255} : (Color){222, 210, 188, 255};
-                text_center(num, cap, fsz, mul_alpha(num_col, ta));
-            }
-            if (allied_count >= 2) {
-                float afsz = fmaxf(FS(13), fsz * 0.56f);
-                float aw = text_size(ally_tag, afsz).x + FS(10);
-                Rectangle acap = {top.x - aw * 0.5f, cap.y + cap.height + FS(2), aw, afsz + FS(4)};
-                if (CheckCollisionRecs(acap, clip)) {
-                    DrawRectangleRounded(acap, theme_is_gufeng() ? 0.15f : 0.4f, 6, mul_alpha(C_INK, ta));
-                    if (theme_is_gufeng())
-                        DrawRectangleRoundedLinesEx(acap, 0.15f, 6, 1.0f, mul_alpha(Fade(C_BRONZE, 0.6f), ta));
-                    text_center(ally_tag, acap, afsz, mul_alpha(C_GOLD, ta));
-                }
-            }
-        } else {
-            int spot = 0;
-            for (int k = 0; k < g.s.n; k++)
-                if (gr->units[k] > 0 && g.v.spotlit[k])
-                    spot += gr->units[k];
-            char num[16];
-            snprintf(num, sizeof num, spot > 0 ? "%d" : "?", spot);
-            float bw = badge_r * 2.0f, bh = badge_r * 1.7f;
-            Rectangle cap = {top.x - bw * 0.5f, top.y - bh * 0.5f, bw, bh};
-            if (CheckCollisionRecs(cap, clip)) {
-                float cround = theme_is_gufeng() ? 0.20f : 0.5f;
-                DrawRectangleRounded(cap, cround, 8, mul_alpha(Fade(C_INK, 0.90f), ta));
-                DrawRectangleRoundedLinesEx(cap, cround, 8, 1.0f,
-                                            mul_alpha(spot > 0 ? C_GOLD : Fade(C_EDGE, 0.7f), ta));
-                text_center(num, cap, fsz * 0.92f, mul_alpha(spot > 0 ? C_GOLD : Fade(C_DIM, 0.80f), ta));
-            }
-        }
-    }
-
     /* 2. castle name plaque at front base (always faces the camera around 360 deg yaw) */
     float front_off = rad3 * (is_hq ? 1.38f : 1.18f);
     Vector3 front3 = castle_pos_3d(r, 0.02f);
@@ -3639,6 +3769,81 @@ static void draw_castle_hud(int r, Rectangle clip)
     else
         text_fit(label, plaque.x + FS(7), plaque.y + (plaque.height - lts.y) * 0.5f, nfsz, max_tw, mul_alpha(ptx, fa));
 
+    /* 2c. unit count docked to the right end of the name plaque: one label per castle, nothing floats over the roofs */
+    {
+        float ta = fa;
+        float fsz = nfsz;
+        float badge_r = fsz * 0.68f;
+
+        int total_vis = 0, allied_count = 0;
+        char ally_tag[32] = "";
+        if (vis) {
+            if (gr->neutral_units > 0)
+                total_vis = gr->neutral_units;
+            for (int k = 0; k < g.s.n; k++) {
+                if (gr->units[k] > 0) {
+                    total_vis += gr->units[k];
+                    allied_count++;
+                    if (strlen(ally_tag) + 6 < sizeof ally_tag)
+                        snprintf(ally_tag + strlen(ally_tag), sizeof ally_tag - strlen(ally_tag), "%s%c%d",
+                                 allied_count > 1 ? "+" : "", pletter(k), gr->units[k]);
+                }
+            }
+            char num[16];
+            snprintf(num, sizeof num, "%d", total_vis);
+            float bw = fmaxf(badge_r * 2.1f, text_size(num, fsz).x + FS(14));
+            Rectangle cap = {plaque.x + plaque.width - FS(1), plaque.y, bw, plaque.height};
+            if (CheckCollisionRecs(cap, clip)) {
+                float cround = theme_is_gufeng() ? 0.20f : 0.5f;
+                DrawRectangleRounded(cap, cround, 8, mul_alpha(C_INK, ta));
+                DrawRectangleRoundedLinesEx(cap, cround, 8, FS(1.6f), mul_alpha(owner_c, ta));
+                Color num_col = total_vis > 0 ? C_TEXT : C_DIM;
+                if (gr->neutral_units > 0 && total_vis == gr->neutral_units)
+                    num_col = theme_is_gufeng() ? (Color){92, 82, 68, 255} : (Color){222, 210, 188, 255};
+                text_center(num, cap, fsz, mul_alpha(num_col, ta));
+            }
+            if (allied_count >= 2) {
+                float afsz = fmaxf(FS(13), fsz * 0.56f);
+                float aw = text_size(ally_tag, afsz).x + FS(10);
+                Rectangle acap = {cap.x + cap.width * 0.5f - aw * 0.5f, cap.y + cap.height + FS(2), aw, afsz + FS(4)};
+                if (CheckCollisionRecs(acap, clip)) {
+                    DrawRectangleRounded(acap, theme_is_gufeng() ? 0.15f : 0.4f, 6, mul_alpha(C_INK, ta));
+                    if (theme_is_gufeng())
+                        DrawRectangleRoundedLinesEx(acap, 0.15f, 6, 1.0f, mul_alpha(Fade(C_BRONZE, 0.6f), ta));
+                    text_center(ally_tag, acap, afsz, mul_alpha(C_GOLD, ta));
+                }
+            }
+        } else {
+            int spot = 0;
+            for (int k = 0; k < g.s.n; k++)
+                if (gr->units[k] > 0 && g.v.spotlit[k])
+                    spot += gr->units[k];
+            char num[16];
+            snprintf(num, sizeof num, spot > 0 ? "%d" : "?", spot);
+            float bw = badge_r * 2.0f;
+            Rectangle cap = {plaque.x + plaque.width - FS(1), plaque.y, bw, plaque.height};
+            if (CheckCollisionRecs(cap, clip)) {
+                float cround = theme_is_gufeng() ? 0.20f : 0.5f;
+                DrawRectangleRounded(cap, cround, 8, mul_alpha(Fade(C_INK, 0.90f), ta));
+                DrawRectangleRoundedLinesEx(cap, cround, 8, 1.0f,
+                                            mul_alpha(spot > 0 ? C_GOLD : Fade(C_EDGE, 0.7f), ta));
+                text_center(num, cap, fsz * 0.92f, mul_alpha(spot > 0 ? C_GOLD : Fade(C_DIM, 0.80f), ta));
+            }
+        }
+    }
+
+    /* 2b. terrain seal (R2.11 關 / R2.12 城) stamped on the left end of the plaque */
+    if (!is_hq && (m->kind[r] == KIND_PASS || m->kind[r] == KIND_CITY)) {
+        const char *sg = m->kind[r] == KIND_PASS ? "關" : "城";
+        float ss = ph;
+        Rectangle seal = {plaque.x - ss + FS(2), plaque.y, ss, ss};
+        Color sc = m->kind[r] == KIND_PASS ? (theme_is_gufeng() ? C_SEAL : (Color){150, 52, 40, 255})
+                                           : (theme_is_gufeng() ? (Color){176, 122, 40, 255} : C_GOLD);
+        DrawRectangleRounded(seal, 0.12f, 4, mul_alpha(sc, fa));
+        DrawRectangleRoundedLinesEx(rect_inset(seal, FS(2)), 0.12f, 4, 1.0f, mul_alpha(Fade(WHITE, 0.7f), fa));
+        text_center(sg, seal, nfsz, mul_alpha((Color){252, 246, 236, 255}, fa));
+    }
+
     /* 3. opening protection (R2.10): seconds left under the name plaque */
     if (engine_hq_protected(&g.s.world, m, &g.s.params, r) != NO_PLAYER) {
         int left = (g.s.params.hq_protect_ticks - g.s.world.tick + TICKS_PER_SEC - 1) / TICKS_PER_SEC;
@@ -3680,14 +3885,14 @@ static void draw_marches_hud(Rectangle clip)
         Color pc = player_color(mv->player);
         char lab[24];
         snprintf(lab, sizeof lab, known ? "%d" : "%d?", grp_count[i]);
-        float brad = FS(14);
+        float brad = FS(11);
         Rectangle mbox = {sp.x - brad - FS(2), sp.y - brad - FS(2), (brad + FS(2)) * 2.0f, (brad + FS(2)) * 2.0f};
         if (!CheckCollisionRecs(mbox, clip))
             continue;
         float ma = point_occluded_by_castle(pos, -1) ? 0.35f : 1.0f;
         DrawCircleV(sp, brad, mul_alpha(C_INK, ma));
         DrawRing(sp, brad - FS(1.2f), brad + FS(1.5f), -90, -90 + 360 * (1 - p), 20, mul_alpha(pc, ma));
-        text_center(lab, (Rectangle){sp.x - brad, sp.y - brad, brad * 2, brad * 2}, FS(15), mul_alpha(C_TEXT, ma));
+        text_center(lab, (Rectangle){sp.x - brad, sp.y - brad, brad * 2, brad * 2}, FS(13), mul_alpha(C_TEXT, ma));
 
         if (mouse_in(clip) && CheckCollisionPointCircle(GetMousePosition(), sp, brad * 1.3f) && ui_live()) {
             char tipbuf[160], fr[8], de[8];

@@ -69,9 +69,10 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
             if (id > max_node_id)
                 max_node_id = id;
             uint8_t t;
-            if (sym == 'T' || sym == 'C') {
+            if (sym == 'T' || sym == 'C' || sym == 'P' || sym == 'G') {
                 t = REGION_NEUTRAL;
                 neutral_seq++;
+                m->kind[id] = sym == 'P' ? KIND_PASS : sym == 'G' ? KIND_CITY : KIND_PLAIN;
             } else if (sym >= '1' && sym <= '8') {
                 int k = sym - '1';
                 if (k < players) {

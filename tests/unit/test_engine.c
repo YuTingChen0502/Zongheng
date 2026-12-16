@@ -19,12 +19,23 @@ int main(void)
     CHECK(map_parse_grid(&m, "1 .\n. . .\n", 1, err, sizeof err) == -1);  /* ragged */
     CHECK(map_parse_grid(&m, "1 .\n. .\n", 2, err, sizeof err) == -1);    /* missing HQ */
 
-    /* Castle graph maps for 4, 6, 7, 8 players load cleanly */
-    CHECK(map_load_grid(&m, "maps/short4.txt", 4, err, sizeof err) == 0 && m.graph && m.n == 9);
-    CHECK(map_load_grid(&m, "maps/short6.txt", 6, err, sizeof err) == 0 && m.graph && m.n == 12);
-    CHECK(map_load_grid(&m, "maps/std6.txt", 6, err, sizeof err) == 0 && m.graph && m.n == 12);
-    CHECK(map_load_grid(&m, "maps/std7.txt", 7, err, sizeof err) == 0 && m.graph && m.n == 13);
-    CHECK(map_load_grid(&m, "maps/std8.txt", 8, err, sizeof err) == 0 && m.graph && m.n == 14);
+    /* Terrain castle graph maps for 2-8 players load cleanly: 3 castles per player + great cities */
+    {
+        static const int ncity[9] = {0, 0, 1, 1, 2, 1, 3, 1, 4};
+        for (int n = 2; n <= 8; n++) {
+            char path[32];
+            snprintf(path, sizeof path, "maps/short%d.txt", n);
+            CHECK(map_load_grid(&m, path, n, err, sizeof err) == 0 && m.graph && m.n == 3 * n + ncity[n]);
+            int pass = 0, city = 0;
+            for (int r = 0; r < m.n; r++) {
+                pass += m.kind[r] == KIND_PASS;
+                city += m.kind[r] == KIND_CITY;
+            }
+            CHECK(pass == n && city == ncity[n]);
+        }
+        CHECK(map_load_grid(&m, "maps/std8.txt", 8, err, sizeof err) == 0 && m.graph && m.n == 28);
+        CHECK(map_load_grid(&m, "maps/classic/std6.txt", 6, err, sizeof err) == 0 && m.graph && m.n == 12);
+    }
 
     Params p;
     params_short(&p, 6);
