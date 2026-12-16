@@ -206,7 +206,8 @@ enum Sfx {
 };
 void sfx_init(void);
 void sfx_free(void);
-void sfx_play(int id);
+void sfx_play(int id); /* asks for a sound; sfx_flush() plays the most important one */
+void sfx_flush(void);  /* once a frame */
 
 /* ---------- gui_settings.c ---------- */
 

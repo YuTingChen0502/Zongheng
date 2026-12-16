@@ -229,6 +229,16 @@ static void show_banner(const char *s, Color c)
 
 /* ---------- events ---------- */
 
+/* regions where we had units or the castle before this batch of events: a fight there is ours */
+static bool ours[MAX_R];
+
+static void mark_ours(void)
+{
+    int me = g.s.me;
+    for (int r = 0; r < g.s.map.n && r < MAX_R; r++)
+        ours[r] = me >= 0 && (g.s.world.region[r].owner == me || g.s.world.region[r].units[me] > 0);
+}
+
 static void event(const Event *e)
 {
     int me = g.s.me;
@@ -257,7 +267,8 @@ static void event(const Event *e)
         } else {
             floater(r, "同歸於盡", C_RED, 0.2f);
         }
-        sfx_play(SFX_FIGHT);
+        if (mine || ours[r]) /* only fights we are in make a sound; the rest is on screen */
+            sfx_play(SFX_FIGHT);
         break;
     case EV_CAPTURE: /* ownership is public (R6.2) */
         if (!reg)
@@ -276,14 +287,13 @@ static void event(const Event *e)
             snprintf(b, sizeof b, "%c 佔領了你的總部 %s！", pletter(e->a), rn);
             fx_toast(b, C_RED);
             sfx_play(SFX_ALERT);
-        } else {
-            sfx_play(SFX_ARRIVE);
-        }
+        } /* someone else's capture elsewhere: seen, not heard */
         break;
     case EV_ELIMINATED:
         snprintf(b, sizeof b, mine ? "你已全軍覆沒，轉為觀戰視角" : "%c 已全軍覆沒淘汰", pletter(e->a));
         fx_toast(b, C_RED);
-        sfx_play(SFX_ALERT);
+        if (mine)
+            sfx_play(SFX_ALERT);
         break;
     case EV_REFILL:
         if (!reg || !(vis || mine))
@@ -298,16 +308,14 @@ static void event(const Event *e)
         if (!(vis || mine))
             break;
         ring_at(r, pa, 0.1f, 0.55f, 0.45f, 0.04f);
-        if (mine)
-            sfx_play(SFX_ARRIVE);
+        if (mine && reg) /* no sound of its own: the fight or capture that follows is the news */
+            ours[r] = true;
         break;
     case EV_DEPART:
         if (!(vis || mine))
             break;
         burst(r, 12, pa, theme_is_gufeng() ? C_TEXT : WHITE, 0.6f, 0.5f);
-        if (mine)
-            sfx_play(SFX_DEPART);
-        break;
+        break; /* the order already sounded when it was given */
     case EV_ENDGAME:
         snprintf(b, sizeof b, "收網開始 得分 ×%d", g.s.params.endgame_mult);
         show_banner(b, C_RED);
@@ -365,9 +373,8 @@ static void event(const Event *e)
             sfx_play(SFX_ERROR);
         }
         break;
-    case EV_CARD_USED:      /* public: someone used a card, never which kind or on what */
-        sfx_play(SFX_CARD); /* someone else's card is a log line, not a toast */
-        break;
+    case EV_CARD_USED: /* public: someone used a card, never which kind or on what; a log line only, */
+        break;         /* and our own card already sounded when we played it */
     case EV_REVEAL_FAIL:
         if (mine) {
             snprintf(b, sizeof b, "揭曉失敗，人馬退回 %s", rn);
@@ -415,6 +422,7 @@ void fx_events(void)
     for (uint32_t q = from; q != g.s.ev_seq; q++)
         event(&g.s.ev[q % UI_EV_RING].e);
     seen_seq = g.s.ev_seq;
+    mark_ours();
     new_log_lines();
 }
 

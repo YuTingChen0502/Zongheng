@@ -202,7 +202,6 @@ static void select_or_send(int r)
         if (g.s.world.region[r].units[me] > 0) {
             g.src = r;
             g.count = 0;
-            sfx_play(SFX_SELECT);
         }
     } else if (r == g.src) {
         g.src = -1;
@@ -216,7 +215,6 @@ static void select_or_send(int r)
     } else if (g.s.world.region[r].units[me] > 0) {
         g.src = r; /* another of our stacks: pick that one instead */
         g.count = 0;
-        sfx_play(SFX_SELECT);
     } else {
         flash("只能派到相鄰的城池");
         sfx_play(SFX_ERROR);
