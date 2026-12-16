@@ -242,6 +242,7 @@ void settings_draw(Rectangle area);
 /* ---------- gui_host.c ---------- */
 
 bool host_launch(int seats, bool standard, const char *map, int port, char *err, size_t errlen); /* map: NULL = server picks */
+const char *host_map_path(void); /* gui_menu.c: the map file for the room's 地圖 choice (NULL = server picks) */
 bool host_alive(void);
 bool host_running(void);
 bool host_started(void);      /* 開始 was pressed */
