@@ -817,6 +817,41 @@ static void g_tri(Vector3 a, Vector3 b, Vector3 c, Color col)
     DrawTriangle3D(c, b, a, col);
 }
 
+/* A quad whose colour runs from lo (a, b: the bottom edge) to hi (c, d: the top edge), for soft gradients
+ * such as the shadow the eaves cast down a wall. Recorded per vertex; immediate mode draws both windings. */
+static void g_quad_grad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color lo, Color hi)
+{
+    if (geom_recording) {
+        int base = rec_tri_n;
+        rec_push_tri(a, b, c, lo);
+        rec_push_tri(a, c, d, lo);
+        if (rec_tri_n != base + 6)
+            return;
+        unsigned char *cp = rec_tri_c + (size_t)base * 4;
+        const int top[6] = {0, 0, 1, 0, 1, 1}; /* a b c | a c d */
+        for (int k = 0; k < 6; k++) {
+            Color col = top[k] ? hi : lo;
+            cp[k * 4 + 0] = col.r;
+            cp[k * 4 + 1] = col.g;
+            cp[k * 4 + 2] = col.b;
+            cp[k * 4 + 3] = col.a;
+        }
+        return;
+    }
+    const Vector3 v[6] = {a, b, c, a, c, d};
+    const int top[6] = {0, 0, 1, 0, 1, 1};
+    rlBegin(RL_TRIANGLES);
+    for (int pass = 0; pass < 2; pass++) {
+        for (int k = 0; k < 6; k++) {
+            int j = pass ? 5 - k : k;
+            Color col = top[j] ? hi : lo;
+            rlColor4ub(col.r, col.g, col.b, col.a);
+            rlVertex3f(v[j].x, v[j].y, v[j].z);
+        }
+    }
+    rlEnd();
+}
+
 static void g_line(Vector3 a, Vector3 b, Color col)
 {
     if (!geom_recording) {
@@ -1013,6 +1048,53 @@ static void draw_frustum_box_3d(float cx, float cz, float y0, float hw0, float h
     draw_quad_lit(t0, t1, t2, t3, top_col, edge_col);  /* top (+Y) */
 }
 
+/* The shadow under deep eaves: on the four faces of a wall block drawn with draw_frustum_box_3d (same
+ * arguments), a skin just off the face that darkens from nothing at ys to `amt` at the top y1. */
+static void draw_wall_eave_shade_3d(float cx, float cz, float y0, float hw0, float hd0, float y1, float hw1, float hd1,
+                                    float ys, Color wall_col, float amt)
+{
+    if (ys >= y1 || y1 <= y0)
+        return;
+    float t = (ys - y0) / (y1 - y0);
+    float hws = hw0 + (hw1 - hw0) * t, hds = hd0 + (hd1 - hd0) * t;
+    const float off = 0.0025f;
+    Color dark = theme_is_gufeng() ? (Color){40, 26, 22, 255} : (Color){6, 4, 3, 255};
+    for (int f = 0; f < 4; f++) {
+        float sx = f == 1 ? 1.0f : f == 3 ? -1.0f : 0.0f; /* 0 front +Z, 1 right +X, 2 back -Z, 3 left -X */
+        float sz = f == 0 ? 1.0f : f == 2 ? -1.0f : 0.0f;
+        Vector3 a, b, c, d;
+        if (sz != 0.0f) {
+            a = (Vector3){cx - sz * (hws + off), ys, cz + sz * (hds + off)};
+            b = (Vector3){cx + sz * (hws + off), ys, cz + sz * (hds + off)};
+            c = (Vector3){cx + sz * (hw1 + off), y1, cz + sz * (hd1 + off)};
+            d = (Vector3){cx - sz * (hw1 + off), y1, cz + sz * (hd1 + off)};
+        } else {
+            a = (Vector3){cx + sx * (hws + off), ys, cz + sx * (hds + off)};
+            b = (Vector3){cx + sx * (hws + off), ys, cz - sx * (hds + off)};
+            c = (Vector3){cx + sx * (hw1 + off), y1, cz - sx * (hd1 + off)};
+            d = (Vector3){cx + sx * (hw1 + off), y1, cz + sx * (hd1 + off)};
+        }
+        Color lo = shade_face(wall_col, face_normal(a, b, c));
+        g_quad_grad(a, b, c, d, lo, ColorLerp(lo, dark, amt));
+    }
+}
+
+/* The dark mass inside a roof, between its eave plate and the mid-slope ring: four upright sides and a lid,
+ * unlit. The plate under the eaves is flat while the eave corners turn up, so a low view along a diagonal
+ * looks in between them; without this the roof is hollow there and shows the sky through the far corner. */
+static void draw_roof_core_3d(float cx, float cz, float ylo, float yhi, float hw, float hd, Color col)
+{
+    Vector3 b[4] = {{cx - hw, ylo, cz + hd}, {cx + hw, ylo, cz + hd}, {cx + hw, ylo, cz - hd}, {cx - hw, ylo, cz - hd}};
+    Vector3 t[4] = {{cx - hw, yhi, cz + hd}, {cx + hw, yhi, cz + hd}, {cx + hw, yhi, cz - hd}, {cx - hw, yhi, cz - hd}};
+    for (int k = 0; k < 4; k++) {
+        int k1 = (k + 1) % 4;
+        g_tri(b[k], b[k1], t[k1], col);
+        g_tri(b[k], t[k1], t[k], col);
+    }
+    g_tri(t[0], t[1], t[2], col);
+    g_tri(t[0], t[2], t[3], col);
+}
+
 /* Curved Chinese roof (Wudian hipped or Xieshan hip-and-gable) with upturned flying eaves,
  * 3D cylindrical tile ribs, eave-end Wa-dang medallions, gable bargeboards (Bo-feng-ban),
  * 3-beast ridge procession, Chiwen dragon finials & corner wind bells. */
@@ -1020,10 +1102,8 @@ static void draw_swept_roof_3d(float cx, float cz, float y0, float hw0, float hd
                                float lift, Color tile_col, Color ridge_col, Color edge_col, int ribs, bool xieshan,
                                bool detail, bool top_roof)
 {
-    /* thin dark bracket shadow plate beneath eaves without occluding Dougong */
+    /* dark bracket shade under the eaves (the closed ceiling drawn with the soffit below) */
     Color under = ColorLerp(tile_col, (Color){18, 14, 12, 255}, 0.62f);
-    draw_frustum_box_3d(cx, cz, y0 - 0.012f, hw0 * 0.72f, hd0 * 0.72f, y0 + 0.002f, hw0 * 0.90f, hd0 * 0.90f, under,
-                        under, (Color){0, 0, 0, 0});
 
     /* projecting wooden rafter tails (Fei-chuan) tucked under the eave rim */
     if (detail) {
@@ -1098,6 +1178,45 @@ static void draw_swept_roof_3d(float cx, float cz, float y0, float hw0, float hd
     draw_quad_lit(eb, e3, m3, mb, tile_col, no_edge);
     draw_quad_lit(e3, el, ml, m3, tile_col, no_edge);
     draw_quad_lit(el, e0, m0, ml, tile_col, no_edge);
+
+    /* dark eave soffit: the same eight panels a hair lower, unlit. The mesh has no back-face culling, so
+     * without it the underside of the eaves shows the sunlit tile colour; from above the tiles hide it,
+     * from below it reads as the shadowed overhang and the eave gains a visible thickness. */
+    {
+        float sd = fmaxf(0.004f, (y1 - y0) * 0.035f);
+        Color soffit = ColorLerp(tile_col, theme_is_gufeng() ? (Color){38, 30, 26, 255} : (Color){8, 6, 5, 255},
+                                 0.62f);
+        Vector3 ring_e[8] = {e0, ef, e1, er, e2, eb, e3, el};
+        Vector3 ring_m[8] = {m0, mf, m1, mr, m2, mb, m3, ml};
+        for (int k = 0; k < 8; k++) {
+            int k1 = (k + 1) % 8;
+            Vector3 a = ring_e[k], b = ring_e[k1], cc = ring_m[k1], d = ring_m[k];
+            a.y -= sd;
+            b.y -= sd;
+            cc.y -= sd;
+            d.y -= sd;
+            g_tri(a, b, cc, soffit);
+            g_tri(a, cc, d, soffit);
+        }
+        /* closed core up to just under the mid ring (the Xieshan gable shelf sits exactly at ym); its lid also
+         * shuts the slit along the ridge, where the front and back upper slopes stop rd short of meeting */
+        draw_roof_core_3d(cx, cz, y0 - 0.004f, ym - sd * 0.5f, hwm * 0.98f, hdm * 0.98f, soffit);
+        /* eave ceiling: from the soffit's outer rim in to the bottom of the core, so the space between soffit
+         * and core is shut. A flat plate here left a slot under each upturned corner (the rim rises by `lift`
+         * there), and looking up under a corner showed the sky straight through the roof. */
+        float hwc = hwm * 0.98f, hdc = hdm * 0.98f, yc = y0 - 0.004f;
+        Vector3 ring_c[8] = {{cx - hwc, yc, cz + hdc}, {cx, yc, cz + hdc}, {cx + hwc, yc, cz + hdc},
+                             {cx + hwc, yc, cz},       {cx + hwc, yc, cz - hdc}, {cx, yc, cz - hdc},
+                             {cx - hwc, yc, cz - hdc}, {cx - hwc, yc, cz}};
+        for (int k = 0; k < 8; k++) {
+            int k1 = (k + 1) % 8;
+            Vector3 a = ring_e[k], b = ring_e[k1];
+            a.y -= sd;
+            b.y -= sd;
+            g_tri(a, b, ring_c[k1], under);
+            g_tri(a, ring_c[k1], ring_c[k], under);
+        }
+    }
 
     /* upper steeper roof slopes */
     draw_quad_lit(m0, m1, r1, r0, tile_col, no_edge);
@@ -1497,6 +1616,7 @@ static void draw_pavilion_cap_3d(float cx, float cz, float y0, float hw, float h
 
     Vector3 peak = {cx, y0 + h, cz};
     Color no_edge = {0, 0, 0, 0};
+    draw_roof_core_3d(cx, cz, y0, ym - h * 0.02f, hwm * 0.97f, hwm * 0.97f, under);
 
     draw_quad_lit(e0, ef, mf, m0, tile_col, no_edge);
     draw_quad_lit(ef, e1, m1, mf, tile_col, no_edge);
@@ -1597,12 +1717,56 @@ static void draw_masonry_courses_3d(float cx, float cz, float y0, float hw0, flo
 }
 
 /* Painted architrave frieze (He-xi Cai-hua) + two-tier stepped Dougong bracket clusters under eaves. */
-static void draw_dougong_frieze_3d(float cx, float cz, float y, float hw, float hd, Color band_col, Color bracket_col,
-                                   int n_per_side)
+static void draw_dougong_frieze_3d(float cx, float cz, float y, float hw, float hd, float bh, Color band_col,
+                                   Color bracket_col, int n_per_side)
 {
-    float bh = 0.028f;
-    draw_frustum_box_3d(cx, cz, y - bh, hw * 1.02f, hd * 1.02f, y, hw * 1.04f, hd * 1.04f, band_col, band_col,
-                        (Color){0, 0, 0, 0});
+    Color no_edge = {0, 0, 0, 0};
+    if (bh < 0.035f) {
+        draw_frustum_box_3d(cx, cz, y - bh, hw * 1.02f, hd * 1.02f, y, hw * 1.04f, hd * 1.04f, band_col, band_col,
+                            no_edge);
+    } else {
+        /* a tall frieze is two beams, the way a hall's is: the broad painted architrave (大額枋) on top and the
+         * darker, slightly recessed lesser one (小額枋) under it, gilded line between, painted medallions along
+         * the top beam, and a dark ceiling under it so a veranda behind the columns reads as shade */
+        float split = y - bh * 0.56f;
+        Color lesser = ColorLerp(band_col, (Color){30, 50, 92, 255}, 0.50f);
+        draw_frustum_box_3d(cx, cz, split, hw * 1.02f, hd * 1.02f, y, hw * 1.04f, hd * 1.04f, band_col, band_col,
+                            no_edge);
+        draw_frustum_box_3d(cx, cz, y - bh, hw * 1.00f, hd * 1.00f, split, hw * 1.01f, hd * 1.01f, lesser, lesser,
+                            no_edge);
+        Color ceil_c = ColorLerp(lesser, (Color){20, 16, 14, 255}, 0.55f);
+        Vector3 c0 = {cx - hw * 1.00f, y - bh, cz + hd * 1.00f}, c1 = {cx + hw * 1.00f, y - bh, cz + hd * 1.00f};
+        Vector3 c2 = {cx + hw * 1.00f, y - bh, cz - hd * 1.00f}, c3 = {cx - hw * 1.00f, y - bh, cz - hd * 1.00f};
+        g_tri(c0, c1, c2, ceil_c);
+        g_tri(c0, c2, c3, ceil_c);
+        /* gilded line between the two beams */
+        Vector3 s0 = {cx - hw * 1.022f, split, cz + hd * 1.022f}, s1 = {cx + hw * 1.022f, split, cz + hd * 1.022f};
+        Vector3 s2 = {cx + hw * 1.022f, split, cz - hd * 1.022f}, s3 = {cx - hw * 1.022f, split, cz - hd * 1.022f};
+        g_line(s0, s1, bracket_col);
+        g_line(s1, s2, bracket_col);
+        g_line(s2, s3, bracket_col);
+        g_line(s3, s0, bracket_col);
+        /* painted medallions (旋子) between the bracket sets, pale on the green-blue beam */
+        Color med = ColorLerp(band_col, (Color){236, 228, 206, 255}, 0.42f);
+        int nm = n_per_side > 1 ? n_per_side : 3;
+        float mh = (y - split) * 0.28f, my = (split + y) * 0.5f;
+        for (int i = 0; i <= nm; i++) {
+            float t = (float)i / (float)nm * 2.0f - 1.0f;
+            float mx = cx + t * hw * 0.86f, mw = hw * 0.05f;
+            float mz = cz + t * hd * 0.86f, md = hd * 0.05f;
+            for (int s = -1; s <= 1; s += 2) {
+                float fz = cz + (float)s * hd * 1.043f, fx = cx + (float)s * hw * 1.043f;
+                g_tri((Vector3){mx - mw, my - mh, fz}, (Vector3){mx + mw, my - mh, fz}, (Vector3){mx + mw, my + mh, fz},
+                      med);
+                g_tri((Vector3){mx - mw, my - mh, fz}, (Vector3){mx + mw, my + mh, fz}, (Vector3){mx - mw, my + mh, fz},
+                      med);
+                g_tri((Vector3){fx, my - mh, mz - md}, (Vector3){fx, my - mh, mz + md}, (Vector3){fx, my + mh, mz + md},
+                      med);
+                g_tri((Vector3){fx, my - mh, mz - md}, (Vector3){fx, my + mh, mz + md}, (Vector3){fx, my + mh, mz - md},
+                      med);
+            }
+        }
+    }
     /* gilded architrave trim line framing the painted frieze */
     Vector3 f0 = {cx - hw * 1.025f, y - bh + 0.002f, cz + hd * 1.025f};
     Vector3 f1 = {cx + hw * 1.025f, y - bh + 0.002f, cz + hd * 1.025f};
@@ -1743,20 +1907,22 @@ static void draw_brazier_3d(Vector3 base, float sc, bool lit, float phase)
     }
 }
 
-/* Fluttering castle banner planted on the parapet. */
-static void draw_castle_banner_3d(Vector3 base, float h, Color faction, float phase)
+/* Fluttering castle banner planted on the parapet. The cloth flies along x towards dir (+1 / -1) and is fw
+ * wide; it only ever billows forward (+z), away from the buildings, which all stand behind the banners.
+ * Callers size fw from the castle's radius: the buildings shrink with it, so an absolute width would reach
+ * into the next roof on maps with small castles. */
+static void draw_castle_banner_3d(Vector3 base, float h, float fw, float dir, Color faction, float phase)
 {
     DrawCylinderEx(base, (Vector3){base.x, base.y + h, base.z}, 0.011f, 0.008f, 5, C_BRONZE);
     DrawSphereEx((Vector3){base.x, base.y + h + 0.014f, base.z}, 0.018f, 5, 6, C_GOLD);
-    float w1 = sinf(phase) * 0.030f;
-    float w2 = sinf(phase - 1.1f) * 0.055f;
+    float w1 = (0.5f + 0.5f * sinf(phase)) * fw * 0.12f;
+    float w2 = (0.5f + 0.5f * sinf(phase - 1.1f)) * fw * 0.23f;
     float fh = h * 0.42f;
-    float fw = h * 0.52f;
     Vector3 a0 = {base.x, base.y + h - 0.02f, base.z};
     Vector3 a1 = {base.x, base.y + h - 0.02f - fh, base.z};
-    Vector3 m0 = {base.x + fw * 0.52f, a0.y - 0.01f, base.z + w1};
-    Vector3 m1 = {base.x + fw * 0.52f, a1.y + 0.02f, base.z + w1};
-    Vector3 tip = {base.x + fw, (a0.y + a1.y) * 0.5f, base.z + w2};
+    Vector3 m0 = {base.x + dir * fw * 0.52f, a0.y - 0.01f, base.z + w1};
+    Vector3 m1 = {base.x + dir * fw * 0.52f, a1.y + 0.02f, base.z + w1};
+    Vector3 tip = {base.x + dir * fw, (a0.y + a1.y) * 0.5f, base.z + w2};
     DrawTriangle3D(a0, a1, m1, faction);
     DrawTriangle3D(a0, m1, m0, faction);
     DrawTriangle3D(m1, a1, a0, faction);
@@ -2092,8 +2258,8 @@ static uint32_t scenery_sig(void)
             h = (h ^ (uint8_t)*c) * 16777619u;
     for (int k = 0; k < m->ntlines; k++)
         for (int i = 0; i < m->tline_n[k]; i++) {
-            h = (h ^ (uint32_t)(m->tline_x[k][i] * 1000.0f)) * 16777619u;
-            h = (h ^ (uint32_t)(m->tline_y[k][i] * 1000.0f)) * 16777619u;
+            h = (h ^ (uint32_t)(int32_t)lrintf(m->tline_x[k][i] * 1000.0f)) * 16777619u;
+            h = (h ^ (uint32_t)(int32_t)lrintf(m->tline_y[k][i] * 1000.0f)) * 16777619u;
         }
     return h;
 }
@@ -2940,6 +3106,645 @@ static void draw_terrain_extras_3d(int r, Vector3 c, float rad, bool vis, Color 
     }
 }
 
+/* ---------- every castle its own look (畫面 only: the rules never see any of this) ----------
+ * The buildings come from the castle's name, so 許昌 is built the same on every map and every screen; the
+ * surroundings come from what lies around it: by a river or the sea a jetty with a boat, under a mountain
+ * range a crag, elsewhere a village, a pine grove, a pagoda or fields, and at a pass a grove or a beacon
+ * tower. Ordinary castles, passes and great cities also differ in their tower, corner towers, wall and roof
+ * glaze; the capitals keep their palace and differ in glaze and surroundings. Nothing here hints at a rule: a castle
+ * that looks sturdier fights no better (R2.11 and R2.12 have their own marks). */
+enum {
+    LOOK_NONE = 0,
+    LOOK_DOCK,    /* 碼頭: a jetty out to the water and a moored boat */
+    LOOK_CRAG,    /* 山崖: rock spires and a pine behind the castle */
+    LOOK_VILLAGE, /* 村落: a few houses and a field */
+    LOOK_GROVE,   /* 松林 */
+    LOOK_PAGODA,  /* 寶塔 */
+    LOOK_FIELDS,  /* 田疇: a patchwork of paddies and wheat */
+    LOOK_BEACON,  /* 烽火台 (passes) */
+};
+
+typedef struct {
+    uint8_t tower;   /* 0 重簷箭樓, 1 三重樓閣, 2 雙鼓樓, 3 單簷大殿 */
+    uint8_t drums;   /* round drum towers on the corners instead of square piers */
+    uint8_t earth;   /* rammed-earth walls instead of grey brick */
+    uint8_t tile;    /* roof glaze, 0..3 */
+    uint8_t setting; /* LOOK_* */
+    uint32_t seed;
+    float sx, sz; /* the setting's centre (LOOK_DOCK: where the jetty starts), world coordinates */
+    float wx, wz; /* LOOK_DOCK: where the jetty meets the water */
+} CastleLook;
+
+static uint32_t castle_name_seed(int r)
+{
+    const Map *m = &g.s.map;
+    uint32_t h = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)m->label[r]; *p; p++)
+        h = (h ^ *p) * 16777619u;
+    if (!m->label[r][0])
+        h ^= (uint32_t)(r + 1) * 2654435761u;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    h *= 0x297A2D39u;
+    h ^= h >> 15;
+    return h;
+}
+
+/* How far (x, z) is from open water: below 0 in a river or the sea. */
+static float look_water_gap(float x, float z)
+{
+    float hw = 0.1f;
+    float d = sample_river_dist(x, z, &hw) - hw;
+    if (fmaxf(fabsf(x), fabsf(z)) > 4.6f)
+        d = fmaxf(d, 0.5f); /* rivers fade out at the cloud frame */
+    const Map *m = &g.s.map;
+    for (int k = 0; k < m->ntlines; k++) {
+        if (m->tline_kind[k] != TLINE_SEA || m->tline_n[k] < 3)
+            continue;
+        bool in = false;
+        float coast = 1e9f;
+        int n = m->tline_n[k];
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            float xi = (m->tline_x[k][i] - 0.5f) * map_span(), zi = (m->tline_y[k][i] - 0.5f) * map_span();
+            float xj = (m->tline_x[k][j] - 0.5f) * map_span(), zj = (m->tline_y[k][j] - 0.5f) * map_span();
+            if ((zi > z) != (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi)
+                in = !in;
+            coast = fminf(coast, dist_to_seg2d(x, z, xi, zi, xj, zj));
+        }
+        d = fminf(d, in ? -coast : coast);
+    }
+    return d;
+}
+
+/* Room around (x, z) before another castle, a road or a pass wall: how big a thing castle `self` may put there. */
+static float look_room(int self, float x, float z)
+{
+    const Map *m = &g.s.map;
+    float room = 1e9f;
+    for (int q = 0; q < m->n; q++) {
+        Vector3 cq = castle_pos_3d(q, 0.0f);
+        float rq = castle_rad_3d(q);
+        float dq = sqrtf((x - cq.x) * (x - cq.x) + (z - cq.z) * (z - cq.z));
+        room = fminf(room, dq - rq * (m->kind[q] == KIND_CITY ? 2.05f : q == self ? 1.25f : 1.45f));
+        for (int e = 0; e < m->nadj[q]; e++) {
+            int o = m->adj[q][e];
+            if (o <= q)
+                continue;
+            Vector3 co = castle_pos_3d(o, 0.0f);
+            room = fminf(room, dist_to_seg2d(x, z, cq.x, cq.z, co.x, co.z) - rq * 0.30f);
+        }
+        if (m->kind[q] == KIND_PASS) { /* the pass wall: see draw_terrain_extras_3d */
+            float dx = -cq.x, dz = -cq.z, dl = sqrtf(dx * dx + dz * dz);
+            if (dl < 0.001f) {
+                dx = 0.0f;
+                dz = 1.0f;
+            } else {
+                dx /= dl;
+                dz /= dl;
+            }
+            for (int sgn = -1; sgn <= 1; sgn += 2) {
+                float ax = cq.x - dz * rq * 0.92f * (float)sgn, az = cq.z + dx * rq * 0.92f * (float)sgn;
+                float bx = cq.x - dz * rq * 3.10f * (float)sgn + dx * rq * 0.18f;
+                float bz = cq.z + dx * rq * 3.10f * (float)sgn + dz * rq * 0.18f;
+                room = fminf(room, dist_to_seg2d(x, z, ax, az, bx, bz) - rq * 0.45f);
+            }
+        }
+    }
+    if (fmaxf(fabsf(x), fabsf(z)) > 4.5f)
+        room = fminf(room, 4.7f - fmaxf(fabsf(x), fabsf(z)));
+    return room;
+}
+
+static float look_range_dist(float x, float z)
+{
+    const Map *m = &g.s.map;
+    float best = 1e9f;
+    for (int k = 0; k < m->ntlines; k++) {
+        if (m->tline_kind[k] != TLINE_RANGE)
+            continue;
+        for (int i = 0; i + 1 < m->tline_n[k]; i++) {
+            float ax = (m->tline_x[k][i] - 0.5f) * map_span(), az = (m->tline_y[k][i] - 0.5f) * map_span();
+            float bx = (m->tline_x[k][i + 1] - 0.5f) * map_span(), bz = (m->tline_y[k][i + 1] - 0.5f) * map_span();
+            best = fminf(best, dist_to_seg2d(x, z, ax, az, bx, bz));
+        }
+    }
+    return best;
+}
+
+static CastleLook castle_look(int r)
+{
+    const Map *m = &g.s.map;
+    CastleLook L;
+    memset(&L, 0, sizeof L);
+    uint32_t s = castle_name_seed(r);
+    bool hq = m->type[r] == REGION_HQ;
+    int kind = m->kind[r];
+    L.seed = s;
+    L.tower = (uint8_t)(kind == KIND_PASS ? s % 3 : s % 4); /* a pass is no hall */
+    L.drums = (uint8_t)((s >> 4) & 1);
+    L.earth = (uint8_t)((s >> 5) % 3 == 0);
+    L.tile = (uint8_t)((s >> 7) % 4);
+    if (hq)
+        L.tower = 0;
+
+    Vector3 c = castle_pos_3d(r, 0.0f);
+    float rad = castle_rad_3d(r);
+    float ox = c.x, oz = c.z, ol = sqrtf(ox * ox + oz * oz); /* outwards, away from the map centre */
+    if (ol < 0.001f) {
+        ox = 0.0f;
+        oz = -1.0f;
+    } else {
+        ox /= ol;
+        oz /= ol;
+    }
+
+    /* 1. water near enough for a jetty: the shortest one that stays clear of roads */
+    float pier0 = rad * (kind == KIND_CITY ? 1.55f : hq ? 1.35f : 1.12f);
+    float best_len = 1e9f;
+    for (int i = 0; i < 16; i++) {
+        float a = (float)i * (6.2831853f / 16.0f);
+        float dx = cosf(a), dz = sinf(a);
+        if (kind == KIND_PASS && dx * ox + dz * oz < 0.30f)
+            continue;
+        if (dz > 0.80f)
+            continue; /* straight in front: the gate stair and the name plate */
+        for (float t = pier0; t < rad * 3.0f; t += rad * 0.08f) {
+            float px = c.x + dx * t, pz = c.z + dz * t;
+            if (look_water_gap(px, pz) < -rad * 0.05f) {
+                float mx = c.x + dx * (pier0 + t) * 0.5f, mz = c.z + dz * (pier0 + t) * 0.5f;
+                if (t < best_len && look_room(r, mx, mz) > rad * 0.12f &&
+                    look_room(r, c.x + dx * pier0, c.z + dz * pier0) > rad * 0.05f) {
+                    best_len = t;
+                    L.sx = c.x + dx * pier0;
+                    L.sz = c.z + dz * pier0;
+                    L.wx = px;
+                    L.wz = pz;
+                }
+                break;
+            }
+            if (look_room(r, px, pz) < -rad * 0.2f)
+                break; /* ran into a road or another castle first */
+        }
+    }
+    if (best_len < 1e8f && look_water_gap(c.x, c.z) > 0.0f) {
+        L.setting = LOOK_DOCK;
+        return L;
+    }
+
+    /* 2. otherwise the roomiest spot round the back or the sides */
+    float dist = rad * (kind == KIND_CITY ? 2.55f : hq ? 2.20f : 2.00f);
+    float best = -1e9f;
+    for (int i = 0; i < 12; i++) {
+        float a = (float)i * (6.2831853f / 12.0f) + (float)(s % 7) * 0.04f;
+        float dx = cosf(a), dz = sinf(a);
+        if (kind == KIND_PASS && dx * ox + dz * oz < 0.55f)
+            continue; /* the pass wall runs across the inward side */
+        float px = c.x + dx * dist, pz = c.z + dz * dist;
+        float score = look_room(r, px, pz) - (dz > 0.45f ? rad * 0.7f : 0.0f); /* keep the front clear */
+        if (score > best) {
+            best = score;
+            L.sx = px;
+            L.sz = pz;
+        }
+    }
+    if (best < rad * 0.55f)
+        return L; /* nowhere to put anything: the castle alone */
+
+    if (kind == KIND_PASS)
+        L.setting = (s >> 10) & 1 ? LOOK_BEACON : LOOK_GROVE;
+    else if (look_range_dist(c.x, c.z) < rad * 3.2f || look_range_dist(L.sx, L.sz) < rad * 1.6f)
+        L.setting = LOOK_CRAG;
+    else {
+        static const uint8_t pick[5] = {LOOK_VILLAGE, LOOK_GROVE, LOOK_PAGODA, LOOK_FIELDS, LOOK_VILLAGE};
+        L.setting = pick[(s >> 10) % 5];
+    }
+    return L;
+}
+
+/* castle_look() searches the land round every castle, so it runs once per map, not on every capture (the
+ * static castle mesh is rebuilt whenever an owner or the fog changes). Keyed on what it reads: castle
+ * names, places, kinds and roads, and the map's rivers, ranges and seas. */
+static CastleLook look_cache[MAX_R];
+static uint64_t look_cache_sig = 0;
+static bool look_cache_valid = false;
+
+static uint64_t look_sig(void)
+{
+    const Map *m = &g.s.map;
+    uint64_t h = 1469598103934665603ULL ^ (uint64_t)m->n ^ ((uint64_t)m->ntlines << 8);
+#define LOOK_MIX(v) (h = (h ^ (uint64_t)(v)) * 1099511628211ULL)
+    LOOK_MIX((int64_t)(map_span() * 1000.0f));
+    LOOK_MIX((int64_t)(base_rad_3d() * 100000.0f));
+    for (int r = 0; r < m->n; r++) {
+        LOOK_MIX((int64_t)floorf(m->x[r] * 1000.0f + 0.5f));
+        LOOK_MIX((int64_t)floorf(m->y[r] * 1000.0f + 0.5f));
+        LOOK_MIX(m->kind[r] | (m->type[r] << 4) | (m->nadj[r] << 8));
+        for (int e = 0; e < m->nadj[r]; e++)
+            LOOK_MIX(m->adj[r][e]);
+        for (const unsigned char *c = (const unsigned char *)m->label[r]; *c; c++)
+            LOOK_MIX(*c);
+    }
+    for (int k = 0; k < m->ntlines; k++) {
+        LOOK_MIX(m->tline_kind[k] | (m->tline_n[k] << 4));
+        for (int i = 0; i < m->tline_n[k]; i++) {
+            LOOK_MIX((int64_t)floorf(m->tline_x[k][i] * 1000.0f + 0.5f));
+            LOOK_MIX((int64_t)floorf(m->tline_y[k][i] * 1000.0f + 0.5f));
+        }
+    }
+#undef LOOK_MIX
+    return h;
+}
+
+static const CastleLook *castle_look_cached(int r)
+{
+    static CastleLook none;
+    const Map *m = &g.s.map;
+    if (r < 0 || r >= m->n)
+        return &none;
+    uint64_t sig = look_sig();
+    if (!look_cache_valid || sig != look_cache_sig) {
+        for (int q = 0; q < m->n; q++)
+            look_cache[q] = castle_look(q);
+        look_cache_sig = sig;
+        look_cache_valid = true;
+    }
+    return &look_cache[r];
+}
+
+/* Roof glaze for ordinary castles: 青灰, 黛黑, 琉璃綠, 赭紅. */
+static Color look_tile_base(int tile, bool gf)
+{
+    static const Color light[4] = {{52, 72, 78, 255}, {48, 48, 54, 255}, {44, 104, 74, 255}, {136, 66, 42, 255}};
+    static const Color dark[4] = {{46, 52, 58, 255}, {28, 28, 32, 255}, {32, 78, 56, 255}, {98, 46, 32, 255}};
+    return (gf ? light : dark)[tile & 3];
+}
+
+static Color look_tone(Color c, bool vis)
+{
+    if (vis)
+        return c;
+    return ColorLerp(c, theme_is_gufeng() ? (Color){164, 158, 148, 255} : (Color){32, 29, 26, 255}, 0.62f);
+}
+
+/* A small house with a gable roof; the ridge runs along x, or along z when along_z. */
+static void draw_house_3d(Vector3 p, float hw, float hd, float h, bool along_z, Color wall, Color roof, Color edge)
+{
+    if (along_z) {
+        float t = hw;
+        hw = hd;
+        hd = t;
+    }
+    draw_frustum_box_3d(p.x, p.z, 0.0f, hw, hd, h, hw, hd, wall, wall, edge);
+    float o = fminf(hw, hd) * 0.28f, rh = fminf(hw, hd) * 0.95f;
+    float y0 = h, y1 = h + rh;
+    if (!along_z) {
+        Vector3 a0 = {p.x - hw - o, y0 - o * 0.4f, p.z + hd + o}, a1 = {p.x + hw + o, y0 - o * 0.4f, p.z + hd + o};
+        Vector3 b0 = {p.x - hw - o, y0 - o * 0.4f, p.z - hd - o}, b1 = {p.x + hw + o, y0 - o * 0.4f, p.z - hd - o};
+        Vector3 k0 = {p.x - hw - o, y1, p.z}, k1 = {p.x + hw + o, y1, p.z};
+        draw_quad_lit(a0, a1, k1, k0, roof, edge);
+        draw_quad_lit(b1, b0, k0, k1, roof, edge);
+        draw_tri_lit((Vector3){p.x - hw, y0, p.z + hd}, (Vector3){p.x - hw, y0, p.z - hd},
+                     (Vector3){p.x - hw, y1 - o * 0.3f, p.z}, wall, edge);
+        draw_tri_lit((Vector3){p.x + hw, y0, p.z - hd}, (Vector3){p.x + hw, y0, p.z + hd},
+                     (Vector3){p.x + hw, y1 - o * 0.3f, p.z}, wall, edge);
+    } else {
+        Vector3 a0 = {p.x + hw + o, y0 - o * 0.4f, p.z - hd - o}, a1 = {p.x + hw + o, y0 - o * 0.4f, p.z + hd + o};
+        Vector3 b0 = {p.x - hw - o, y0 - o * 0.4f, p.z - hd - o}, b1 = {p.x - hw - o, y0 - o * 0.4f, p.z + hd + o};
+        Vector3 k0 = {p.x, y1, p.z - hd - o}, k1 = {p.x, y1, p.z + hd + o};
+        draw_quad_lit(a0, a1, k1, k0, roof, edge);
+        draw_quad_lit(b1, b0, k0, k1, roof, edge);
+        draw_tri_lit((Vector3){p.x - hw, y0, p.z + hd}, (Vector3){p.x + hw, y0, p.z + hd},
+                     (Vector3){p.x, y1 - o * 0.3f, p.z + hd}, wall, edge);
+        draw_tri_lit((Vector3){p.x + hw, y0, p.z - hd}, (Vector3){p.x - hw, y0, p.z - hd},
+                     (Vector3){p.x, y1 - o * 0.3f, p.z - hd}, wall, edge);
+    }
+}
+
+/* A river junk heading along yaw (radians, 0 = +x): hull, deck house and a battened sail. */
+static void draw_boat_3d(Vector3 p, float yaw, float sc, Color hull, Color sail, Color edge)
+{
+    float cs = cosf(yaw), sn = sinf(yaw);
+#define BOAT_PT(lx, ly, lz) ((Vector3){p.x + (lx) * cs - (lz) * sn, p.y + (ly), p.z + (lx) * sn + (lz) * cs})
+    float L = 0.16f * sc, W = 0.045f * sc, H = 0.030f * sc;
+    Vector3 top[6] = {BOAT_PT(L, H * 1.5f, 0), BOAT_PT(L * 0.45f, H, W), BOAT_PT(-L * 0.85f, H * 1.2f, W * 0.85f),
+                      BOAT_PT(-L, H * 1.6f, 0), BOAT_PT(-L * 0.85f, H * 1.2f, -W * 0.85f), BOAT_PT(L * 0.45f, H, -W)};
+    Vector3 bot[6];
+    for (int i = 0; i < 6; i++) {
+        bot[i] = (Vector3){p.x + (top[i].x - p.x) * 0.62f, p.y, p.z + (top[i].z - p.z) * 0.62f};
+    }
+    for (int i = 0; i < 6; i++) {
+        int j = (i + 1) % 6;
+        draw_quad_lit(bot[i], bot[j], top[j], top[i], hull, edge);
+    }
+    Color deck = ColorLerp(hull, (Color){214, 186, 140, 255}, 0.35f);
+    for (int i = 1; i + 1 < 6; i++)
+        draw_tri_lit(top[0], top[i], top[i + 1], deck, (Color){0, 0, 0, 0});
+    /* deck house aft */
+    Vector3 hc = BOAT_PT(-L * 0.45f, H, 0);
+    draw_frustum_box_3d(hc.x, hc.z, hc.y, W * 0.55f, W * 0.55f, hc.y + H * 1.3f, W * 0.5f, W * 0.5f, hull, sail, edge);
+    /* mast and a sail across the hull */
+    Vector3 m0 = BOAT_PT(L * 0.15f, H, 0), m1 = BOAT_PT(L * 0.15f, H + 0.20f * sc, 0);
+    g_cyl(m0, m1, 0.0045f * sc, 0.0030f * sc, 4, ColorLerp(hull, BLACK, 0.3f));
+    Vector3 s0 = BOAT_PT(L * 0.15f - 0.012f * sc, H + 0.045f * sc, -0.050f * sc);
+    Vector3 s1 = BOAT_PT(L * 0.15f - 0.012f * sc, H + 0.045f * sc, 0.050f * sc);
+    Vector3 s2 = BOAT_PT(L * 0.15f - 0.006f * sc, H + 0.185f * sc, 0.038f * sc);
+    Vector3 s3 = BOAT_PT(L * 0.15f - 0.006f * sc, H + 0.185f * sc, -0.042f * sc);
+    draw_quad_lit(s0, s1, s2, s3, sail, edge);
+    if (!g.sw_renderer) {
+        for (int k = 1; k < 4; k++) {
+            float t = (float)k / 4.0f;
+            g_line((Vector3){s0.x + (s3.x - s0.x) * t, s0.y + (s3.y - s0.y) * t, s0.z + (s3.z - s0.z) * t},
+                   (Vector3){s1.x + (s2.x - s1.x) * t, s1.y + (s2.y - s1.y) * t, s1.z + (s2.z - s1.z) * t},
+                   ColorLerp(sail, BLACK, 0.45f));
+        }
+    }
+#undef BOAT_PT
+}
+
+/* A slim pagoda of `tiers` storeys. */
+static void draw_pagoda_3d(Vector3 p, float sc, int tiers, Color wall, Color tile, Color ridge, Color edge)
+{
+    float w = 0.055f * sc, y = 0.0f;
+    draw_frustum_box_3d(p.x, p.z, 0.0f, w * 1.45f, w * 1.45f, 0.022f * sc, w * 1.38f, w * 1.38f, wall, wall, edge);
+    y = 0.022f * sc;
+    for (int t = 0; t < tiers; t++) {
+        float bh = (t == 0 ? 0.085f : 0.055f) * sc;
+        draw_frustum_box_3d(p.x, p.z, y, w, w, y + bh, w * 0.97f, w * 0.97f, wall, wall, edge);
+        y += bh;
+        draw_pavilion_cap_3d(p.x, p.z, y, w * 1.55f, t == tiers - 1 ? 0.085f * sc : 0.026f * sc, tile, ridge,
+                             g.sw_renderer ? (Color){0, 0, 0, 0} : edge);
+        y += 0.012f * sc;
+        w *= 0.86f;
+    }
+    if (!g.sw_renderer)
+        g_cyl((Vector3){p.x, y + 0.07f * sc, p.z}, (Vector3){p.x, y + 0.13f * sc, p.z}, 0.006f * sc, 0.001f, 4,
+              ridge);
+}
+
+/* Steep rock spires (recorded geometry: no mist ring, unlike the ink hills). */
+static void draw_crag_3d(Vector3 c, float size, float h, uint32_t seed, Color slope, Color edge)
+{
+    uint32_t x = seed * 2654435761u + 0x7F4A7C15u;
+    int n = 2 + (int)(hrnd(&x) * 2.0f);
+    for (int k = 0; k < n; k++) {
+        float a = hrnd(&x) * 6.2831853f, d = k == 0 ? 0.0f : size * (0.45f + hrnd(&x) * 0.35f);
+        Vector3 pc = {c.x + cosf(a) * d, 0.0f, c.z + sinf(a) * d * 0.7f};
+        float rr = size * (k == 0 ? 0.55f : 0.32f + hrnd(&x) * 0.15f);
+        float hh = h * (k == 0 ? 1.0f : 0.55f + hrnd(&x) * 0.30f);
+        Vector3 peak = {pc.x + rr * 0.15f, hh, pc.z - rr * 0.10f};
+        Color sl = ColorLerp(slope, (Color){255, 255, 255, 255}, k == 0 ? 0.0f : 0.10f);
+        for (int i = 0; i < 5; i++) {
+            float a0 = (float)i * 1.2566371f + a, a1 = (float)(i + 1) * 1.2566371f + a;
+            float r0 = rr * (i % 2 ? 0.80f : 1.05f), r1 = rr * ((i + 1) % 2 ? 0.80f : 1.05f);
+            Vector3 v0 = {pc.x + cosf(a0) * r0, 0.006f, pc.z + sinf(a0) * r0};
+            Vector3 v1 = {pc.x + cosf(a1) * r1, 0.006f, pc.z + sinf(a1) * r1};
+            Vector3 mid = {pc.x + (cosf(a0) * r0 + cosf(a1) * r1) * 0.22f, hh * 0.55f,
+                           pc.z + (sinf(a0) * r0 + sinf(a1) * r1) * 0.22f};
+            draw_tri_lit(v0, v1, mid, sl, (Color){0, 0, 0, 0});
+            draw_tri_lit(v0, mid, peak, sl, edge);
+            draw_tri_lit(mid, v1, peak, sl, edge);
+        }
+    }
+}
+
+/* A patch of fields: hw x hd cells, alternately paddy green and ripe wheat, with furrows and bunds. */
+static void draw_fields_3d(Vector3 c, float cell, int nx, int nz, uint32_t seed, bool vis, bool gf)
+{
+    Color green = look_tone(gf ? (Color){150, 176, 112, 255} : (Color){48, 64, 36, 255}, vis);
+    Color wheat = look_tone(gf ? (Color){214, 186, 112, 255} : (Color){84, 68, 34, 255}, vis);
+    Color bund = look_tone(gf ? (Color){150, 128, 96, 255} : (Color){58, 48, 36, 255}, vis);
+    uint32_t x = seed;
+    float y = 0.009f;
+    for (int i = 0; i < nx; i++) {
+        for (int k = 0; k < nz; k++) {
+            float x0 = c.x + ((float)i - (float)nx * 0.5f) * cell, z0 = c.z + ((float)k - (float)nz * 0.5f) * cell;
+            Color col = hrnd(&x) < 0.5f ? green : wheat;
+            Vector3 a = {x0 + cell * 0.06f, y, z0 + cell * 0.94f}, b = {x0 + cell * 0.94f, y, z0 + cell * 0.94f};
+            Vector3 d = {x0 + cell * 0.06f, y, z0 + cell * 0.06f}, e = {x0 + cell * 0.94f, y, z0 + cell * 0.06f};
+            draw_quad_lit(a, b, e, d, col, bund);
+            if (!g.sw_renderer) {
+                bool along_x = ((i + k) & 1) != 0;
+                for (int f = 1; f < 4; f++) {
+                    float t = cell * (0.06f + 0.88f * (float)f / 4.0f);
+                    Color fc = ColorLerp(col, bund, 0.55f);
+                    if (along_x)
+                        g_line((Vector3){x0 + cell * 0.08f, y + 0.001f, z0 + t},
+                               (Vector3){x0 + cell * 0.92f, y + 0.001f, z0 + t}, fc);
+                    else
+                        g_line((Vector3){x0 + t, y + 0.001f, z0 + cell * 0.08f},
+                               (Vector3){x0 + t, y + 0.001f, z0 + cell * 0.92f}, fc);
+                }
+            }
+        }
+    }
+}
+
+/* What stands round castle r besides the castle itself (recorded with the static castles). */
+static void draw_castle_setting_3d(int r, const CastleLook *L, Vector3 c, float rad, bool vis, Color owner_c,
+                                   Color ink_edge)
+{
+    const Map *m = &g.s.map;
+    bool gf = theme_is_gufeng();
+    Color sub_edge = g.sw_renderer ? (Color){0, 0, 0, 0} : ink_edge;
+    Color whitewash = look_tone(gf ? (Color){230, 222, 204, 255} : (Color){76, 68, 56, 255}, vis);
+    Color roof_c = look_tone(gf ? (Color){74, 78, 80, 255} : (Color){34, 32, 30, 255}, vis);
+    Color thatch = look_tone(gf ? (Color){176, 146, 96, 255} : (Color){70, 56, 36, 255}, vis);
+    Color timber = look_tone(gf ? (Color){120, 84, 56, 255} : (Color){66, 46, 32, 255}, vis);
+    Color sail = look_tone(gf ? (Color){214, 196, 160, 255} : (Color){96, 84, 66, 255}, vis);
+    if (vis && g.s.world.region[r].owner >= 0)
+        sail = ColorLerp(sail, owner_c, 0.30f);
+    uint32_t x = L->seed ^ 0xA5A5A5A5u;
+    float sc = rad / 0.45f;
+
+    /* a great city: houses in the yards between the castle and its outer wall */
+    if (m->kind[r] == KIND_CITY && m->type[r] != REGION_HQ) {
+        const float hx[4] = {-1.10f, 1.10f, -1.18f, 1.18f}, hz[4] = {-1.10f, -1.10f, -0.42f, 0.38f};
+        for (int i = 0; i < 4; i++) {
+            float w = rad * (0.10f + hrnd(&x) * 0.04f);
+            draw_house_3d((Vector3){c.x + hx[i] * rad, 0.0f, c.z + hz[i] * rad}, w * 1.3f, w, rad * 0.16f, i >= 2,
+                          whitewash, hrnd(&x) < 0.75f ? roof_c : thatch, sub_edge);
+        }
+    }
+
+    /* the surroundings are drawn a size up: at castle scale a house or a boat is lost on the board */
+    float rs = rad * 1.7f, ss = sc * 1.7f;
+    Vector3 s = {L->sx, 0.0f, L->sz};
+    switch (L->setting) {
+    case LOOK_DOCK: {
+        float dx = L->wx - L->sx, dz = L->wz - L->sz, dl = sqrtf(dx * dx + dz * dz);
+        if (dl < 0.001f)
+            break;
+        dx /= dl;
+        dz /= dl;
+        float px = -dz, pz = dx, w = rs * 0.075f, end = dl + rs * 0.32f;
+        /* planks on piles */
+        Vector3 a0 = {L->sx + px * w, 0.034f, L->sz + pz * w}, a1 = {L->sx - px * w, 0.034f, L->sz - pz * w};
+        Vector3 b0 = {L->sx + dx * end + px * w, 0.034f, L->sz + dz * end + pz * w};
+        Vector3 b1 = {L->sx + dx * end - px * w, 0.034f, L->sz + dz * end - pz * w};
+        draw_quad_lit(a1, a0, b0, b1, timber, sub_edge);
+        int np = (int)(end / (rs * 0.22f)) + 1;
+        for (int i = 0; i <= np; i++) {
+            float t = end * (float)i / (float)np;
+            for (int sg = -1; sg <= 1; sg += 2) {
+                Vector3 p0 = {L->sx + dx * t + px * w * (float)sg, 0.0f, L->sz + dz * t + pz * w * (float)sg};
+                g_cyl(p0, (Vector3){p0.x, 0.046f, p0.z}, rs * 0.016f, rs * 0.014f, 4, ColorLerp(timber, BLACK, 0.25f));
+            }
+        }
+        /* a boat moored alongside the end, and a little warehouse at the landward end */
+        float side = (L->seed & 1) ? 1.0f : -1.0f;
+        Vector3 bp = {L->sx + dx * (end - rs * 0.18f) + px * side * rs * 0.24f, 0.004f,
+                      L->sz + dz * (end - rs * 0.18f) + pz * side * rs * 0.24f};
+        draw_boat_3d(bp, atan2f(dz, dx), ss, look_tone(gf ? (Color){128, 88, 56, 255} : (Color){70, 48, 32, 255}, vis),
+                     sail, sub_edge);
+        Vector3 hp = {L->sx - px * side * rs * 0.34f + dx * rs * 0.10f, 0.0f,
+                      L->sz - pz * side * rs * 0.34f + dz * rs * 0.10f};
+        if (look_room(r, hp.x, hp.z) > rs * 0.10f && look_water_gap(hp.x, hp.z) > rs * 0.1f)
+            draw_house_3d(hp, rs * 0.13f, rs * 0.09f, rs * 0.15f, fabsf(dz) > fabsf(dx), whitewash, roof_c, sub_edge);
+        break;
+    }
+    case LOOK_CRAG: {
+        Color slope = look_tone(gf ? (Color){138, 150, 132, 255} : (Color){66, 57, 43, 255}, vis);
+        Color edge = gf ? Fade((Color){68, 76, 68, 255}, 0.55f) : Fade((Color){206, 168, 96, 255}, 0.55f);
+        draw_crag_3d(s, rs * 0.62f, 0.46f + hrnd(&x) * 0.14f, L->seed, slope, g.sw_renderer ? (Color){0} : edge);
+        draw_pine_tree_3d((Vector3){s.x + rs * 0.48f, 0.01f, s.z + rs * 0.30f}, ss * 0.85f, vis);
+        break;
+    }
+    case LOOK_VILLAGE: {
+        int n = 3 + (int)(hrnd(&x) * 2.0f);
+        for (int i = 0; i < n; i++) {
+            float a = (float)i * 6.2831853f / (float)n + hrnd(&x) * 0.6f, d = rs * (0.22f + hrnd(&x) * 0.18f);
+            Vector3 hp = {s.x + cosf(a) * d, 0.0f, s.z + sinf(a) * d * 0.8f};
+            float w = rs * (0.08f + hrnd(&x) * 0.04f);
+            draw_house_3d(hp, w * 1.35f, w, rs * (0.11f + hrnd(&x) * 0.04f), hrnd(&x) < 0.5f, whitewash,
+                          hrnd(&x) < 0.55f ? roof_c : thatch, sub_edge);
+        }
+        if (!g.sw_renderer)
+            draw_pine_tree_3d((Vector3){s.x, 0.01f, s.z}, ss * 0.55f, vis);
+        break;
+    }
+    case LOOK_GROVE: {
+        int n = 3 + (int)(hrnd(&x) * 3.0f);
+        for (int i = 0; i < n; i++) {
+            float a = hrnd(&x) * 6.2831853f, d = rs * hrnd(&x) * 0.40f;
+            draw_pine_tree_3d((Vector3){s.x + cosf(a) * d, 0.01f, s.z + sinf(a) * d}, ss * (0.65f + hrnd(&x) * 0.45f),
+                              vis);
+        }
+        break;
+    }
+    case LOOK_PAGODA: {
+        Color wall = look_tone(gf ? (Color){226, 214, 190, 255} : (Color){86, 74, 58, 255}, vis);
+        Color tile = look_tone(look_tile_base((L->tile + 1) & 3, gf), vis);
+        Color ridge = vis ? (gf ? (Color){188, 126, 38, 255} : C_GOLD) : C_EDGE;
+        draw_pagoda_3d(s, ss * 1.05f, 5 + (int)(hrnd(&x) * 3.0f), wall, tile, ridge, sub_edge);
+        draw_pine_tree_3d((Vector3){s.x - rs * 0.30f, 0.01f, s.z + rs * 0.18f}, ss * 0.70f, vis);
+        break;
+    }
+    case LOOK_FIELDS: {
+        draw_fields_3d(s, rs * 0.30f, 3, 2, L->seed, vis, gf);
+        draw_house_3d((Vector3){s.x + rs * 0.55f, 0.0f, s.z - rs * 0.12f}, rs * 0.10f, rs * 0.07f, rs * 0.12f,
+                      true, whitewash, thatch, sub_edge);
+        break;
+    }
+    case LOOK_BEACON: {
+        Color earth = look_tone(gf ? (Color){196, 168, 124, 255} : (Color){78, 62, 42, 255}, vis);
+        Color top = ColorLerp(earth, gf ? WHITE : (Color){120, 100, 70, 255}, 0.25f);
+        float b = rs * 0.20f, h = 0.30f;
+        draw_frustum_box_3d(s.x, s.z, 0.0f, b, b, h, b * 0.62f, b * 0.62f, earth, top, sub_edge);
+        if (!g.sw_renderer)
+            draw_masonry_courses_3d(s.x, s.z, 0.0f, b, b, h, b * 0.62f, b * 0.62f, 4, Fade(ink_edge, 0.45f));
+        for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2)
+                draw_frustum_box_3d(s.x + (float)sx * b * 0.52f, s.z + (float)sz * b * 0.52f, h, b * 0.10f, b * 0.10f,
+                                    h + 0.035f, b * 0.09f, b * 0.09f, earth, top, sub_edge);
+        /* the brazier on top (drawn cold: its smoke would say nothing about the rules) */
+        g_cyl((Vector3){s.x, h, s.z}, (Vector3){s.x, h + 0.03f, s.z}, b * 0.22f, b * 0.30f, 6,
+              look_tone(gf ? (Color){70, 60, 52, 255} : (Color){30, 26, 22, 255}, vis));
+        draw_pine_tree_3d((Vector3){s.x + rs * 0.38f, 0.01f, s.z + rs * 0.12f}, ss * 0.70f, vis);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+/* The other towers an ordinary castle, pass or great city may carry on its bastion (look.tower 1..3; 0 is the
+ * double-eave arrow tower drawn inline in emit_castle_static_3d). */
+static void draw_alt_tower_3d(int style, Vector3 c, float rad, float tz, float tw, float td, Color base_stone,
+                              Color deck_c, Color timber, Color frieze_c, Color tile_c, Color ridge_c, Color gold_trim,
+                              Color gate_void, Color gate_door, Color ink_edge, bool roof_det)
+{
+    if (style == 1) { /* 三重樓閣: a tall square tower of three storeys under pyramid roofs */
+        float s0 = tw * 0.80f;
+        draw_frustum_box_3d(c.x, tz, 0.36f, s0 * 1.14f, s0 * 1.14f, 0.395f, s0 * 1.10f, s0 * 1.10f, base_stone, deck_c,
+                            ink_edge);
+        draw_frustum_box_3d(c.x, tz, 0.395f, s0, s0, 0.53f, s0 * 0.97f, s0 * 0.97f, timber, timber, ink_edge);
+        for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2) {
+                Vector3 p0 = {c.x + (float)sx * s0 * 1.0f, 0.395f, tz + (float)sz * s0 * 1.0f};
+                g_cyl(p0, (Vector3){p0.x, 0.535f, p0.z}, rad * 0.034f, rad * 0.032f, 5, gold_trim);
+            }
+        draw_frustum_box_3d(c.x, tz + s0 * 0.99f, 0.395f, s0 * 0.24f, 0.014f, 0.505f, s0 * 0.24f, 0.014f, gate_door,
+                            gate_door, gold_trim);
+        for (int sx = -1; sx <= 1; sx += 2)
+            draw_lattice_window_3d((Vector3){c.x + (float)sx * s0 * 0.98f, 0.465f, tz}, s0 * 0.36f, 0.042f, true,
+                                   gate_void, gold_trim);
+        draw_dougong_frieze_3d(c.x, tz, 0.527f, s0 * 0.98f, s0 * 0.98f, 0.024f, frieze_c, gold_trim, 3);
+        draw_pavilion_cap_3d(c.x, tz, 0.55f, s0 * 1.40f, 0.10f, tile_c, ridge_c, ink_edge);
+        float s1 = s0 * 0.68f;
+        draw_frustum_box_3d(c.x, tz, 0.59f, s1, s1, 0.70f, s1 * 0.97f, s1 * 0.97f, timber, timber, ink_edge);
+        draw_lattice_window_3d((Vector3){c.x, 0.65f, tz + s1 * 0.98f}, s1 * 0.42f, 0.036f, false, gate_void, gold_trim);
+        draw_lattice_window_3d((Vector3){c.x, 0.65f, tz - s1 * 0.98f}, s1 * 0.42f, 0.036f, false, gate_void, gold_trim);
+        draw_pavilion_cap_3d(c.x, tz, 0.715f, s1 * 1.48f, 0.10f, tile_c, ridge_c, ink_edge);
+        float s2 = s0 * 0.45f;
+        draw_frustum_box_3d(c.x, tz, 0.755f, s2, s2, 0.85f, s2 * 0.97f, s2 * 0.97f, timber, timber, ink_edge);
+        draw_lattice_window_3d((Vector3){c.x, 0.80f, tz + s2 * 0.98f}, s2 * 0.45f, 0.030f, false, gate_void, gold_trim);
+        draw_pavilion_cap_3d(c.x, tz, 0.86f, s2 * 1.80f, 0.19f, tile_c, ridge_c, ink_edge);
+    } else if (style == 2) { /* 雙鼓樓: twin drum towers joined by a gallery over the gate */
+        float q = tw * 0.36f;
+        for (int sx = -1; sx <= 1; sx += 2) {
+            float bx = c.x + (float)sx * tw * 0.62f;
+            draw_frustum_box_3d(bx, tz, 0.36f, q * 1.16f, q * 1.16f, 0.40f, q * 1.10f, q * 1.10f, base_stone, deck_c,
+                                ink_edge);
+            draw_frustum_box_3d(bx, tz, 0.40f, q, q, 0.71f, q * 0.95f, q * 0.95f, timber, timber, ink_edge);
+            draw_lattice_window_3d((Vector3){bx, 0.62f, tz + q * 0.96f}, q * 0.42f, 0.040f, false, gate_void,
+                                   gold_trim);
+            draw_lattice_window_3d((Vector3){bx + (float)sx * q * 0.96f, 0.62f, tz}, q * 0.42f, 0.040f, true, gate_void,
+                                   gold_trim);
+            draw_dougong_frieze_3d(bx, tz, 0.705f, q * 0.97f, q * 0.97f, 0.022f, frieze_c, gold_trim, 2);
+            draw_pavilion_cap_3d(bx, tz, 0.73f, q * 1.62f, 0.20f, tile_c, ridge_c, ink_edge);
+        }
+        float gw2 = tw * 0.30f, gd2 = td * 0.62f;
+        draw_frustum_box_3d(c.x, tz, 0.36f, gw2, gd2, 0.55f, gw2 * 0.97f, gd2 * 0.97f, timber, timber, ink_edge);
+        draw_frustum_box_3d(c.x, tz + gd2 * 0.99f, 0.36f, gw2 * 0.45f, 0.014f, 0.50f, gw2 * 0.45f, 0.014f, gate_door,
+                            gate_door, gold_trim);
+        draw_swept_roof_3d(c.x, tz, 0.545f, gw2 * 1.55f, gd2 * 1.55f, 0.665f, gw2 * 0.55f, 0.02f, 0.030f, tile_c,
+                           ridge_c, ink_edge, 2, false, roof_det, true);
+    } else { /* 單簷大殿: a broad hall with a colonnade under one hipped roof */
+        float hw3 = tw * 1.10f, hd3 = td * 0.95f;
+        draw_frustum_box_3d(c.x, tz, 0.36f, hw3 * 1.06f, hd3 * 1.10f, 0.40f, hw3 * 1.03f, hd3 * 1.07f, base_stone,
+                            deck_c, ink_edge);
+        float wiw = hw3 * 0.90f, wid = hd3 * 0.84f;
+        draw_frustum_box_3d(c.x, tz, 0.40f, wiw, wid, 0.60f, wiw * 0.98f, wid * 0.98f, timber, timber, ink_edge);
+        draw_wall_eave_shade_3d(c.x, tz, 0.40f, wiw, wid, 0.60f, wiw * 0.98f, wid * 0.98f, 0.50f, timber, 0.45f);
+        for (int i = 0; i < 6; i++) {
+            float t = (float)i / 5.0f * 2.0f - 1.0f;
+            for (int sz = -1; sz <= 1; sz += 2) {
+                Vector3 p0 = {c.x + t * hw3 * 0.98f, 0.40f, tz + (float)sz * hd3 * 1.0f};
+                g_cyl(p0, (Vector3){p0.x, 0.605f, p0.z}, rad * 0.030f, rad * 0.028f, 5, gold_trim);
+            }
+        }
+        draw_frustum_box_3d(c.x, tz + wid * 0.99f, 0.40f, wiw * 0.20f, 0.014f, 0.56f, wiw * 0.20f, 0.014f, gate_door,
+                            gate_door, gold_trim);
+        for (int sx = -1; sx <= 1; sx += 2)
+            draw_lattice_window_3d((Vector3){c.x + (float)sx * wiw * 0.58f, 0.50f, tz + wid * 0.98f}, wiw * 0.18f,
+                                   0.050f, false, gate_void, gold_trim);
+        draw_dougong_frieze_3d(c.x, tz, 0.595f, hw3 * 1.0f, hd3 * 1.02f, 0.030f, frieze_c, gold_trim, 5);
+        draw_swept_roof_3d(c.x, tz, 0.60f, hw3 * 1.34f, hd3 * 1.48f, 0.84f, hw3 * 0.60f, 0.02f, 0.060f, tile_c,
+                           ridge_c, ink_edge, 5, false, roof_det, true);
+    }
+}
+
 static void emit_castle_static_3d(int r)
 {
     bool gf = theme_is_gufeng();
@@ -2949,10 +3754,13 @@ static void emit_castle_static_3d(int r)
     float rad = castle_rad_3d(r);
     bool vis = region_visible(r);
     bool is_hq = m->type[r] == REGION_HQ;
+    CastleLook look = *castle_look_cached(r);
 
     Color owner_c = gr->owner >= 0 ? player_color(gr->owner) : C_NEUTRAL;
     Color ink_edge = gf ? Fade((Color){48, 40, 32, 255}, vis ? 0.52f : 0.28f)
                         : Fade(C_BRONZE, vis ? 0.34f : 0.16f);
+
+    draw_castle_setting_3d(r, &look, c, rad, vis, owner_c, ink_edge);
 
     /* ground contact shadow */
     g_cyl((Vector3){c.x + 0.08f, 0.014f, c.z + 0.10f}, (Vector3){c.x + 0.08f, 0.016f, c.z + 0.10f},
@@ -2962,9 +3770,14 @@ static void emit_castle_static_3d(int r)
         /* ---------- Fortress Pass: barbican walls + voussoir stone arch gate + double-eave Xieshan arrow tower ---------- */
         Color base_stone = gf ? (vis ? (Color){150, 140, 122, 255} : (Color){166, 160, 148, 255})
                               : (vis ? (Color){64, 54, 44, 255} : (Color){34, 30, 25, 255});
-        Color wall_c = gf ? ColorLerp(vis ? (Color){186, 176, 156, 255} : (Color){168, 160, 146, 255}, owner_c,
+        /* grey brick, or warm rammed earth (look.earth) */
+        Color wall_lit = gf ? (look.earth ? (Color){204, 176, 132, 255} : (Color){186, 176, 156, 255})
+                            : (look.earth ? (Color){74, 58, 40, 255} : (Color){54, 46, 38, 255});
+        Color wall_dim = gf ? (look.earth ? (Color){176, 164, 142, 255} : (Color){168, 160, 146, 255})
+                            : (look.earth ? (Color){34, 28, 22, 255} : (Color){28, 24, 20, 255});
+        Color wall_c = gf ? ColorLerp(vis ? wall_lit : wall_dim, owner_c,
                                       vis ? (gr->owner >= 0 ? 0.24f : 0.10f) : 0.10f)
-                          : ColorLerp(vis ? (Color){54, 46, 38, 255} : (Color){28, 24, 20, 255}, owner_c,
+                          : ColorLerp(vis ? wall_lit : wall_dim, owner_c,
                                       vis ? (gr->owner >= 0 ? 0.28f : 0.14f) : 0.10f);
         Color deck_c = ColorLerp(wall_c, gf ? (Color){240, 232, 214, 255} : (Color){112, 98, 80, 255}, 0.26f);
         Color gold_trim = vis ? (gf ? (Color){188, 126, 38, 255} : C_GOLD) : C_EDGE;
@@ -2981,7 +3794,7 @@ static void emit_castle_static_3d(int r)
 
         /* staggered ashlar corner quoins along all 4 battered wall edges (capped below parapet) */
         Color sub_edge = g.sw_renderer ? (Color){0, 0, 0, 0} : ink_edge;
-        if (!g.sw_renderer) {
+        if (!g.sw_renderer && !look.drums) { /* drum towers stand on the corners instead */
             for (int q = 0; q < 3; q++) {
                 float qt0 = (float)q / 3.0f;
                 float qt1 = (float)(q + 1) / 3.0f;
@@ -3065,10 +3878,24 @@ static void emit_castle_static_3d(int r)
                                         vis ? owner_c : batt_c, vis ? owner_c : batt_c, sub_edge);
             }
         }
+        /* roof glaze from the castle's look (青灰, 黛黑, 琉璃綠, 赭紅) */
+        Color tile_base = look_tile_base(look.tile, gf);
+        Color corner_ridge = vis ? (gr->owner >= 0 ? ColorLerp(owner_c, gold_trim, 0.55f) : C_BRONZE) : C_EDGE;
         for (int sx = -1; sx <= 1; sx += 2) {
             for (int sz = -1; sz <= 1; sz += 2) {
                 float cxp = c.x + (float)sx * pw;
                 float czp = c.z + (float)sz * pw;
+                if (look.drums) {
+                    /* round drum tower rising from the ground at the corner, with a small pyramid roof */
+                    float dxp = c.x + (float)sx * hw * 0.97f, dzp = c.z + (float)sz * hw * 0.97f;
+                    float dr = bsz * 1.05f;
+                    g_cyl((Vector3){dxp, 0.0f, dzp}, (Vector3){dxp, 0.47f, dzp}, dr * 1.08f, dr * 0.94f, 10, wall_c);
+                    g_cyl((Vector3){dxp, 0.47f, dzp}, (Vector3){dxp, 0.495f, dzp}, dr * 1.00f, dr * 1.00f, 10,
+                          vis ? owner_c : batt_c);
+                    draw_pavilion_cap_3d(dxp, dzp, 0.51f, dr * 1.05f, 0.11f,
+                                         vis ? ColorLerp(tile_base, owner_c, 0.30f) : C_EDGE, corner_ridge, sub_edge);
+                    continue;
+                }
                 draw_frustum_box_3d(cxp, czp, 0.36f, bsz * 0.65f, bsz * 0.65f, 0.450f, bsz * 0.58f, bsz * 0.58f,
                                     base_stone, deck_c, sub_edge);
                 draw_frustum_box_3d(cxp, czp, 0.450f, bsz * 0.64f, bsz * 0.64f, 0.468f, bsz * 0.52f, bsz * 0.52f,
@@ -3084,65 +3911,70 @@ static void emit_castle_static_3d(int r)
                           : (vis ? ColorLerp((Color){78, 42, 32, 255}, owner_c, 0.32f) : (Color){38, 32, 28, 255});
         Color frieze_c = gf ? (vis ? (Color){44, 108, 92, 255} : (Color){114, 118, 112, 255})
                             : (vis ? ColorLerp(C_CYAN, C_BRONZE, 0.48f) : (Color){42, 40, 36, 255});
-        Color tile_c = gf ? (vis ? ColorLerp((Color){52, 72, 78, 255}, owner_c, 0.36f) : (Color){124, 126, 122, 255})
-                          : (vis ? ColorLerp((Color){46, 52, 58, 255}, owner_c, 0.45f) : (Color){34, 32, 30, 255});
+        Color tile_c = gf ? (vis ? ColorLerp(tile_base, owner_c, 0.36f) : (Color){124, 126, 122, 255})
+                          : (vis ? ColorLerp(tile_base, owner_c, 0.45f) : (Color){34, 32, 30, 255});
         Color ridge_c = vis ? (gr->owner >= 0 ? ColorLerp(owner_c, gold_trim, 0.55f) : C_BRONZE) : C_EDGE;
 
-        /* stone sill + lower timber hall */
-        draw_frustum_box_3d(c.x, tz, 0.36f, tw * 1.08f, td * 1.08f, 0.395f, tw * 1.04f, td * 1.04f, base_stone, deck_c,
-                            ink_edge);
-        draw_frustum_box_3d(c.x, tz, 0.395f, tw, td, 0.555f, tw * 0.97f, td * 0.97f, timber, timber, ink_edge);
-        /* 6 timber pillars with stone column plinths */
-        for (int sx = -1; sx <= 1; sx += 2) {
-            for (int sz = -1; sz <= 1; sz += 2) {
-                Vector3 p0 = {c.x + (float)sx * tw * 0.96f, 0.395f, tz + (float)sz * td * 0.96f};
-                g_cyl(p0, (Vector3){p0.x, 0.42f, p0.z}, rad * 0.050f, rad * 0.042f, 6, deck_c);
-                g_cyl((Vector3){p0.x, 0.42f, p0.z}, (Vector3){p0.x, 0.56f, p0.z}, rad * 0.036f, rad * 0.034f,
-                      5, gold_trim);
+        if (look.tower != 0) {
+            draw_alt_tower_3d(look.tower, c, rad, tz, tw, td, base_stone, deck_c, timber, frieze_c, tile_c, ridge_c,
+                              gold_trim, gate_void, gate_door, ink_edge, vis && !g.sw_renderer);
+        } else {
+            /* stone sill + lower timber hall */
+            draw_frustum_box_3d(c.x, tz, 0.36f, tw * 1.08f, td * 1.08f, 0.395f, tw * 1.04f, td * 1.04f, base_stone,
+                                deck_c, ink_edge);
+            draw_frustum_box_3d(c.x, tz, 0.395f, tw, td, 0.555f, tw * 0.97f, td * 0.97f, timber, timber, ink_edge);
+            /* 6 timber pillars with stone column plinths */
+            for (int sx = -1; sx <= 1; sx += 2) {
+                for (int sz = -1; sz <= 1; sz += 2) {
+                    Vector3 p0 = {c.x + (float)sx * tw * 0.96f, 0.395f, tz + (float)sz * td * 0.96f};
+                    g_cyl(p0, (Vector3){p0.x, 0.42f, p0.z}, rad * 0.050f, rad * 0.042f, 6, deck_c);
+                    g_cyl((Vector3){p0.x, 0.42f, p0.z}, (Vector3){p0.x, 0.56f, p0.z}, rad * 0.036f, rad * 0.034f,
+                          5, gold_trim);
+                }
             }
-        }
-        draw_dougong_frieze_3d(c.x, tz, 0.552f, tw * 0.98f, td * 0.98f, frieze_c, gold_trim, 4);
-        /* 4-sided lattice windows + central double doors on lower floor */
-        draw_frustum_box_3d(c.x, tz + td * 0.99f, 0.395f, tw * 0.19f, 0.014f, 0.520f, tw * 0.19f, 0.014f, gate_door,
-                            gate_door, gold_trim);
-        g_line((Vector3){c.x, 0.400f, tz + td * 1.008f}, (Vector3){c.x, 0.518f, tz + td * 1.008f}, gold_trim);
-        for (int wx = -1; wx <= 1; wx++) {
-            float xw = c.x + (float)wx * tw * 0.54f;
-            if (wx != 0) {
-                draw_lattice_window_3d((Vector3){xw, 0.475f, tz + td * 0.98f}, tw * 0.13f, 0.046f, false, gate_void,
+            draw_dougong_frieze_3d(c.x, tz, 0.552f, tw * 0.98f, td * 0.98f, 0.028f, frieze_c, gold_trim, 4);
+            /* 4-sided lattice windows + central double doors on lower floor */
+            draw_frustum_box_3d(c.x, tz + td * 0.99f, 0.395f, tw * 0.19f, 0.014f, 0.520f, tw * 0.19f, 0.014f, gate_door,
+                                gate_door, gold_trim);
+            g_line((Vector3){c.x, 0.400f, tz + td * 1.008f}, (Vector3){c.x, 0.518f, tz + td * 1.008f}, gold_trim);
+            for (int wx = -1; wx <= 1; wx++) {
+                float xw = c.x + (float)wx * tw * 0.54f;
+                if (wx != 0) {
+                    draw_lattice_window_3d((Vector3){xw, 0.475f, tz + td * 0.98f}, tw * 0.13f, 0.046f, false, gate_void,
+                                           gold_trim);
+                }
+                draw_lattice_window_3d((Vector3){xw, 0.475f, tz - td * 0.98f}, tw * 0.13f, 0.046f, false, gate_void,
                                        gold_trim);
             }
-            draw_lattice_window_3d((Vector3){xw, 0.475f, tz - td * 0.98f}, tw * 0.13f, 0.046f, false, gate_void,
-                                   gold_trim);
-        }
-        for (int sx = -1; sx <= 1; sx += 2) {
-            draw_lattice_window_3d((Vector3){c.x + (float)sx * tw * 0.98f, 0.475f, tz}, td * 0.25f, 0.046f, true,
-                                   gate_void, gold_trim);
-        }
-        /* lower waist sweeping eave skirt (Yao-yan, tucked cleanly inside upper floor walls) */
-        bool roof_det = vis && !g.sw_renderer;
-        draw_swept_roof_3d(c.x, tz, 0.555f, tw * 1.40f, td * 1.46f, 0.695f, tw * 0.58f, td * 0.54f, 0.050f, tile_c,
-                           ridge_c, ink_edge, 4, false, roof_det, false);
+            for (int sx = -1; sx <= 1; sx += 2) {
+                draw_lattice_window_3d((Vector3){c.x + (float)sx * tw * 0.98f, 0.475f, tz}, td * 0.25f, 0.046f, true,
+                                       gate_void, gold_trim);
+            }
+            /* lower waist sweeping eave skirt (Yao-yan, tucked cleanly inside upper floor walls) */
+            bool roof_det = vis && !g.sw_renderer;
+            draw_swept_roof_3d(c.x, tz, 0.555f, tw * 1.40f, td * 1.46f, 0.695f, tw * 0.58f, td * 0.54f, 0.050f, tile_c,
+                               ridge_c, ink_edge, 4, false, roof_det, false);
 
-        /* upper watch gallery + Dougong + 4-sided lattice arrow slits */
-        float uw = tw * 0.66f;
-        float ud = td * 0.62f;
-        draw_frustum_box_3d(c.x, tz, 0.68f, uw, ud, 0.80f, uw * 0.96f, ud * 0.96f, timber, timber, ink_edge);
-        draw_dougong_frieze_3d(c.x, tz, 0.795f, uw * 0.99f, ud * 0.99f, frieze_c, gold_trim, 3);
-        for (int wx = -1; wx <= 1; wx++) {
-            float xw = c.x + (float)wx * uw * 0.52f;
-            draw_lattice_window_3d((Vector3){xw, 0.74f, tz + ud * 0.98f}, uw * 0.13f, 0.036f, false, gate_void,
-                                   gold_trim);
-            draw_lattice_window_3d((Vector3){xw, 0.74f, tz - ud * 0.98f}, uw * 0.13f, 0.036f, false, gate_void,
-                                   gold_trim);
+            /* upper watch gallery + Dougong + 4-sided lattice arrow slits */
+            float uw = tw * 0.66f;
+            float ud = td * 0.62f;
+            draw_frustum_box_3d(c.x, tz, 0.68f, uw, ud, 0.80f, uw * 0.96f, ud * 0.96f, timber, timber, ink_edge);
+            draw_dougong_frieze_3d(c.x, tz, 0.795f, uw * 0.99f, ud * 0.99f, 0.028f, frieze_c, gold_trim, 3);
+            for (int wx = -1; wx <= 1; wx++) {
+                float xw = c.x + (float)wx * uw * 0.52f;
+                draw_lattice_window_3d((Vector3){xw, 0.74f, tz + ud * 0.98f}, uw * 0.13f, 0.036f, false, gate_void,
+                                       gold_trim);
+                draw_lattice_window_3d((Vector3){xw, 0.74f, tz - ud * 0.98f}, uw * 0.13f, 0.036f, false, gate_void,
+                                       gold_trim);
+            }
+            for (int sx = -1; sx <= 1; sx += 2) {
+                draw_lattice_window_3d((Vector3){c.x + (float)sx * uw * 0.98f, 0.74f, tz}, ud * 0.26f, 0.036f, true,
+                                       gate_void, gold_trim);
+            }
+            /* upper Xieshan (hip-and-gable) sweeping roof with gable bargeboards, Xuan-yu & 3D tiles */
+            draw_swept_roof_3d(c.x, tz, 0.795f, uw * 1.54f, ud * 1.58f, 0.965f, uw * 0.68f, 0.02f, 0.056f, tile_c,
+                               ridge_c, ink_edge, 4, true, roof_det, true);
         }
-        for (int sx = -1; sx <= 1; sx += 2) {
-            draw_lattice_window_3d((Vector3){c.x + (float)sx * uw * 0.98f, 0.74f, tz}, ud * 0.26f, 0.036f, true,
-                                   gate_void, gold_trim);
-        }
-        /* upper Xieshan (hip-and-gable) sweeping roof with gable bargeboards, Xuan-yu & 3D tiles */
-        draw_swept_roof_3d(c.x, tz, 0.795f, uw * 1.54f, ud * 1.58f, 0.965f, uw * 0.68f, 0.02f, 0.056f, tile_c, ridge_c,
-                           ink_edge, 4, true, roof_det, true);
 
         /* 5. gnarled frontier pine beside gate (brazier & fluttering banner are drawn dynamically) */
         if (vis || !g.sw_renderer) {
@@ -3158,7 +3990,9 @@ static void emit_castle_static_3d(int r)
         Color marble_top = ColorLerp(plinth2, gf ? WHITE : (Color){182, 158, 120, 255}, 0.30f);
         Color vermilion = gf ? (vis ? ColorLerp(C_SEAL, owner_c, 0.28f) : (Color){142, 134, 124, 255})
                              : (vis ? ColorLerp((Color){128, 38, 30, 255}, owner_c, 0.38f) : (Color){44, 34, 28, 255});
-        Color pillar_c = gf ? (vis ? C_SEAL : ColorLerp(vermilion, C_EDGE, 0.35f))
+        /* columns in a deeper lacquer than the owner-tinted wall, so the bays read */
+        Color pillar_c = gf ? (vis ? ColorLerp(C_SEAL, (Color){66, 14, 12, 255}, 0.38f)
+                                   : ColorLerp(vermilion, C_EDGE, 0.55f))
                             : (vis ? C_GOLD : ColorLerp(C_GOLD, C_EDGE, 0.60f));
         Color gold_c = vis ? (gf ? (Color){196, 136, 42, 255} : C_GOLD) : ColorLerp(C_GOLD, C_EDGE, 0.55f);
         Color frieze_c = gf ? (vis ? (Color){38, 108, 92, 255} : (Color){114, 118, 112, 255})
@@ -3232,6 +4066,13 @@ static void emit_castle_static_3d(int r)
                 float tx = c.x + (float)sx * hw * 0.84f;
                 float tz = c.z + (float)sz * hw * 0.84f;
                 float cw = rad * 0.155f;
+                /* the pavilion reaches past the middle terrace (top 0.90 hw): a stone corner pier carries it
+                 * down to the lowest one (top 1.05 hw at y 0.11), or its outer half hangs in the air */
+                draw_frustum_box_3d(tx, tz, 0.11f, cw * 1.20f, cw * 1.20f, 0.20f, cw * 1.14f, cw * 1.14f, plinth1,
+                                    plinth2, sub_edge);
+                if (!g.sw_renderer)
+                    draw_masonry_courses_3d(tx, tz, 0.11f, cw * 1.20f, cw * 1.20f, 0.20f, cw * 1.14f, cw * 1.14f, 1,
+                                            mortar_c);
                 draw_frustum_box_3d(tx, tz, 0.20f, cw * 1.14f, cw * 1.14f, 0.23f, cw * 1.08f, cw * 1.08f, plinth2,
                                     marble_top, sub_edge);
                 draw_frustum_box_3d(tx, tz, 0.23f, cw * 0.88f, cw * 0.88f, 0.37f, cw * 0.84f, cw * 0.84f, vermilion,
@@ -3258,16 +4099,20 @@ static void emit_castle_static_3d(int r)
         /* blue-stone lower dado wainscot + vermilion hall body */
         draw_frustum_box_3d(c.x, c.z, 0.28f, pw * 1.01f, pd * 1.01f, 0.34f, pw * 1.00f, pd * 1.00f, plinth1, plinth2,
                             ink_edge);
-        draw_frustum_box_3d(c.x, c.z, 0.34f, pw, pd, 0.64f, pw * 0.97f, pd * 0.97f, vermilion, vermilion, ink_edge);
+        /* the wall stands back behind the colonnade (a shallow veranda), so the columns read as columns */
+        float wpw = pw * 0.93f, wpd = pd * 0.91f;
+        draw_frustum_box_3d(c.x, c.z, 0.34f, wpw, wpd, 0.64f, wpw * 0.98f, wpd * 0.98f, vermilion, vermilion,
+                            ink_edge);
+        draw_wall_eave_shade_3d(c.x, c.z, 0.34f, wpw, wpd, 0.64f, wpw * 0.98f, wpd * 0.98f, 0.47f, vermilion, 0.55f);
         /* 12 colonnade pillars (4 front, 4 back, 2 left, 2 right) with white marble bases */
         for (int i = 0; i < 4; i++) {
             float t = (float)i / 3.0f * 2.0f - 1.0f;
             float px = c.x + t * pw * 0.98f;
             for (int sz = -1; sz <= 1; sz += 2) {
                 float pz = c.z + (float)sz * pd * 1.03f;
-                g_cyl((Vector3){px, 0.28f, pz}, (Vector3){px, 0.315f, pz}, rad * 0.056f, rad * 0.045f, 6,
+                g_cyl((Vector3){px, 0.28f, pz}, (Vector3){px, 0.318f, pz}, rad * 0.068f, rad * 0.056f, 6,
                       marble_top);
-                g_cyl((Vector3){px, 0.315f, pz}, (Vector3){px, 0.642f, pz}, rad * 0.038f, rad * 0.036f, 6,
+                g_cyl((Vector3){px, 0.318f, pz}, (Vector3){px, 0.642f, pz}, rad * 0.048f, rad * 0.045f, 6,
                       pillar_c);
             }
         }
@@ -3275,46 +4120,46 @@ static void emit_castle_static_3d(int r)
             float px = c.x + (float)sx * pw * 1.03f;
             for (int sz = -1; sz <= 1; sz += 2) {
                 float pz = c.z + (float)sz * pd * 0.36f;
-                g_cyl((Vector3){px, 0.28f, pz}, (Vector3){px, 0.315f, pz}, rad * 0.056f, rad * 0.045f, 6,
+                g_cyl((Vector3){px, 0.28f, pz}, (Vector3){px, 0.318f, pz}, rad * 0.068f, rad * 0.056f, 6,
                       marble_top);
-                g_cyl((Vector3){px, 0.315f, pz}, (Vector3){px, 0.642f, pz}, rad * 0.038f, rad * 0.036f, 6,
+                g_cyl((Vector3){px, 0.318f, pz}, (Vector3){px, 0.642f, pz}, rad * 0.048f, rad * 0.045f, 6,
                       pillar_c);
             }
         }
-        draw_dougong_frieze_3d(c.x, c.z, 0.635f, pw * 1.01f, pd * 1.01f, frieze_c, gold_c, 7);
+        draw_dougong_frieze_3d(c.x, c.z, 0.635f, pw * 1.04f, pd * 1.05f, 0.05f, frieze_c, gold_c, 7);
 
-        /* front imperial triple-bay doorway + framed blue-gold imperial plaque */
+        /* front imperial triple-bay doorway (in the set-back wall) + framed blue-gold plaque hung in the middle bay */
         Color door_c = gf ? (Color){48, 22, 18, 255} : (Color){18, 12, 10, 255};
-        draw_frustum_box_3d(c.x, c.z + pd * 0.99f, 0.28f, pw * 0.26f, 0.026f, 0.52f, pw * 0.26f, 0.026f, door_c, door_c,
-                            ink_edge);
-        g_line((Vector3){c.x, 0.285f, c.z + pd * 1.022f}, (Vector3){c.x, 0.518f, c.z + pd * 1.022f}, gold_c);
+        float dz = c.z + wpd * 0.99f;
+        draw_frustum_box_3d(c.x, dz, 0.28f, pw * 0.24f, 0.026f, 0.52f, pw * 0.24f, 0.026f, door_c, door_c, ink_edge);
+        g_line((Vector3){c.x, 0.285f, dz + pd * 0.032f}, (Vector3){c.x, 0.518f, dz + pd * 0.032f}, gold_c);
         if (vis && !g.sw_renderer) {
             for (int sx = -1; sx <= 1; sx += 2) {
                 for (int dy = 0; dy < 3; dy++) {
-                    g_sphere((Vector3){c.x + (float)sx * pw * 0.14f, 0.33f + (float)dy * 0.05f, c.z + pd * 1.026f},
+                    g_sphere((Vector3){c.x + (float)sx * pw * 0.14f, 0.33f + (float)dy * 0.05f, dz + pd * 0.036f},
                              rad * 0.015f, gold_c);
                 }
-                g_sphere((Vector3){c.x + (float)sx * pw * 0.07f, 0.40f, c.z + pd * 1.032f}, rad * 0.024f, gold_c);
+                g_sphere((Vector3){c.x + (float)sx * pw * 0.07f, 0.40f, dz + pd * 0.042f}, rad * 0.024f, gold_c);
             }
         }
-        draw_frustum_box_3d(c.x, c.z + pd * 1.04f, 0.53f, pw * 0.35f, 0.026f, 0.608f, pw * 0.35f, 0.026f, gold_c,
+        draw_frustum_box_3d(c.x, c.z + pd * 1.04f, 0.524f, pw * 0.23f, 0.026f, 0.580f, pw * 0.23f, 0.026f, gold_c,
                             gold_c, ink_edge);
-        draw_frustum_box_3d(c.x, c.z + pd * 1.055f, 0.538f, pw * 0.29f, 0.018f, 0.598f, pw * 0.29f, 0.018f, plaque_bg,
+        draw_frustum_box_3d(c.x, c.z + pd * 1.055f, 0.531f, pw * 0.19f, 0.018f, 0.573f, pw * 0.19f, 0.018f, plaque_bg,
                             plaque_bg, (Color){0, 0, 0, 0});
         if (vis) {
             for (int px = -1; px <= 1; px++) {
-                g_line((Vector3){c.x + (float)px * pw * 0.12f, 0.548f, c.z + pd * 1.076f},
-                       (Vector3){c.x + (float)px * pw * 0.12f, 0.588f, c.z + pd * 1.076f}, gold_c);
+                g_line((Vector3){c.x + (float)px * pw * 0.08f, 0.538f, c.z + pd * 1.076f},
+                       (Vector3){c.x + (float)px * pw * 0.08f, 0.566f, c.z + pd * 1.076f}, gold_c);
             }
         }
 
-        /* carved lattice screen windows on front, rear & both sides */
+        /* carved lattice screen windows on front, rear & both sides, in the set-back wall */
         for (int sx = -1; sx <= 1; sx += 2) {
-            draw_lattice_window_3d((Vector3){c.x + (float)sx * pw * 0.62f, 0.44f, c.z + pd * 0.99f}, pw * 0.16f,
+            draw_lattice_window_3d((Vector3){c.x + (float)sx * pw * 0.62f, 0.44f, c.z + wpd * 0.99f}, pw * 0.16f,
                                    0.085f, false, door_c, gold_c);
-            draw_lattice_window_3d((Vector3){c.x + (float)sx * pw * 0.52f, 0.44f, c.z - pd * 0.99f}, pw * 0.18f,
+            draw_lattice_window_3d((Vector3){c.x + (float)sx * pw * 0.52f, 0.44f, c.z - wpd * 0.99f}, pw * 0.18f,
                                    0.085f, false, door_c, gold_c);
-            draw_lattice_window_3d((Vector3){c.x + (float)sx * pw * 0.99f, 0.44f, c.z}, pd * 0.32f, 0.085f, true,
+            draw_lattice_window_3d((Vector3){c.x + (float)sx * wpw * 0.99f, 0.44f, c.z}, pd * 0.30f, 0.085f, true,
                                    door_c, gold_c);
         }
 
@@ -3327,27 +4172,38 @@ static void emit_castle_static_3d(int r)
         float uw = pw * 0.66f;
         float ud = pd * 0.58f;
         draw_balustrade_3d(c.x, c.z, 0.895f, uw * 1.19f, ud * 1.19f, 3, 0.046f, false, gold_c, vermilion);
-        draw_frustum_box_3d(c.x, c.z, 0.89f, uw, ud, 1.12f, uw * 0.96f, ud * 0.96f, vermilion, vermilion, ink_edge);
-        for (int sx = -1; sx <= 1; sx += 2) {
-            for (int sz = -1; sz <= 1; sz += 2) {
-                Vector3 up0 = {c.x + (float)sx * uw * 0.98f, 0.89f, c.z + (float)sz * ud * 0.98f};
-                g_cyl(up0, (Vector3){up0.x, 1.12f, up0.z}, rad * 0.030f, rad * 0.028f, 5, gold_c);
+        float uwi = uw * 0.93f, udi = ud * 0.88f; /* set back behind its columns like the hall below */
+        draw_frustum_box_3d(c.x, c.z, 0.89f, uwi, udi, 1.12f, uwi * 0.97f, udi * 0.97f, vermilion, vermilion, ink_edge);
+        draw_wall_eave_shade_3d(c.x, c.z, 0.89f, uwi, udi, 1.12f, uwi * 0.97f, udi * 0.97f, 1.02f, vermilion, 0.50f);
+        /* 4 corner columns + 2 more on the front and back, one bay per window */
+        for (int sz = -1; sz <= 1; sz += 2) {
+            for (int i = 0; i < 4; i++) {
+                float t = i == 0 ? -0.98f : i == 1 ? -0.26f : i == 2 ? 0.26f : 0.98f;
+                Vector3 up0 = {c.x + t * uw, 0.89f, c.z + (float)sz * ud * 0.98f};
+                g_cyl(up0, (Vector3){up0.x, 1.12f, up0.z}, rad * 0.036f, rad * 0.034f, 5, pillar_c);
             }
         }
-        draw_dougong_frieze_3d(c.x, c.z, 1.115f, uw * 0.99f, ud * 0.99f, frieze_c, gold_c, 5);
+        draw_dougong_frieze_3d(c.x, c.z, 1.115f, uw * 1.00f, ud * 1.00f, 0.04f, frieze_c, gold_c, 5);
         for (int wx = -1; wx <= 1; wx++) {
             float xw = c.x + (float)wx * uw * 0.52f;
-            draw_lattice_window_3d((Vector3){xw, 1.005f, c.z + ud * 0.98f}, uw * 0.14f, 0.056f, false, door_c, gold_c);
-            draw_lattice_window_3d((Vector3){xw, 1.005f, c.z - ud * 0.98f}, uw * 0.14f, 0.056f, false, door_c, gold_c);
+            draw_lattice_window_3d((Vector3){xw, 1.005f, c.z + udi * 0.985f}, uw * 0.14f, 0.056f, false, door_c,
+                                   gold_c);
+            draw_lattice_window_3d((Vector3){xw, 1.005f, c.z - udi * 0.985f}, uw * 0.14f, 0.056f, false, door_c,
+                                   gold_c);
         }
         for (int sx = -1; sx <= 1; sx += 2) {
-            draw_lattice_window_3d((Vector3){c.x + (float)sx * uw * 0.98f, 1.005f, c.z}, ud * 0.28f, 0.056f, true,
+            draw_lattice_window_3d((Vector3){c.x + (float)sx * uwi * 0.985f, 1.005f, c.z}, ud * 0.28f, 0.056f, true,
                                    door_c, gold_c);
         }
 
         /* 6. upper gilded Xieshan sweeping roof (with gable bargeboards & Xuan-yu) + lotus golden gourd spire */
-        Color upper_tile = gf ? (vis ? ColorLerp((Color){186, 130, 38, 255}, owner_c, 0.26f) : (Color){146, 134, 114, 255})
-                              : gold_c;
+        /* the palace's top glaze from its look: 金, 琉璃綠, 琉璃藍 or 黛 */
+        static const Color hq_glaze[4] = {
+            {186, 130, 38, 255}, {58, 124, 80, 255}, {50, 92, 140, 255}, {66, 64, 72, 255}};
+        Color glaze = hq_glaze[look.tile & 3];
+        Color upper_tile = gf ? (vis ? ColorLerp(glaze, owner_c, 0.26f) : (Color){146, 134, 114, 255})
+                         : (look.tile & 3) == 0 ? gold_c
+                                                : ColorLerp(gold_c, glaze, vis ? 0.55f : 0.30f);
         draw_swept_roof_3d(c.x, c.z, 1.11f, uw * 1.58f, ud * 1.62f, 1.40f, uw * 0.66f, 0.02f, 0.076f, upper_tile, gold_c,
                            ink_edge, 5, true, roof_det, true);
         /* lotus pedestal + twin gourd spheres + golden spire needle */
@@ -3460,12 +4316,16 @@ static void draw_castle_dynamic_3d(int r)
         draw_brazier_3d((Vector3){c.x - pw * 0.78f, 0.36f, c.z + pw * 0.62f}, b_sc * 0.85f,
                         vis && (gr->owner >= 0 || gr->neutral_units > 0), (float)g.now * 7.5f + (float)r);
         if (vis && gr->owner >= 0) {
-            Vector3 fb = {c.x + pw * 0.82f, 0.36f, c.z + pw * 0.62f};
-            draw_castle_banner_3d(fb, 0.46f, owner_c, (float)g.now * 5.2f + (float)r * 1.3f);
+            /* front-right corner of the wall walk: in front of the gatehouse's lower eave (which reaches
+             * z = +0.52 rad), behind the front merlons and clear of the corner pier; the cloth flies out
+             * over the wall, where nothing stands as high */
+            Vector3 fb = {c.x + pw * 0.82f, 0.36f, c.z + pw * 0.81f};
+            /* with round drum towers on the corners the cloth flies inwards, clear of the drum's roof */
+            float fdir = castle_look_cached(r)->drums ? -1.0f : 1.0f;
+            draw_castle_banner_3d(fb, 0.46f, rad * 0.50f, fdir, owner_c, (float)g.now * 5.2f + (float)r * 1.3f);
         }
     } else {
         float hw = rad * 0.94f;
-        float sw = hw * 0.34f;
         float pw = rad * 0.65f;
         float pd = rad * 0.55f;
         draw_moat_shimmer_3d(c.x, c.z, hw, vis);
@@ -3487,9 +4347,13 @@ static void draw_castle_dynamic_3d(int r)
                 }
             }
             if (gr->owner >= 0) {
+                /* a pair flanking the grand stair on the lowest terrace, in front of the hall's lower eave
+                 * (z = 0.85 rad, y 0.63) and short enough to stay under it; the cloths fly inwards towards
+                 * the stair, because outwards they would run into the front corner pavilions */
                 for (int sx = -1; sx <= 1; sx += 2) {
-                    Vector3 fb = {c.x + (float)sx * sw * 1.44f, 0.11f, c.z + hw * 0.96f};
-                    draw_castle_banner_3d(fb, 0.56f, owner_c, (float)g.now * 4.6f + (float)r + (float)sx * 0.7f);
+                    Vector3 fb = {c.x + (float)sx * rad * 0.42f, 0.11f, c.z + hw * 0.99f};
+                    draw_castle_banner_3d(fb, 0.44f, rad * 0.32f, -(float)sx, owner_c,
+                                          (float)g.now * 4.6f + (float)r + (float)sx * 0.7f);
                 }
             }
         }
