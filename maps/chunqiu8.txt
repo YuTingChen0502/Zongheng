@@ -9,12 +9,12 @@ node 4 5 840 692 吳
 node 5 6 819 875 越
 node 6 7 596 315 宋
 node 7 8 445 355 鄭
-node 8 P 259 413 崤函
+node 8 P 259 413 崤關
 node 9 P 184 563 武關
-node 10 P 375 87 太行
-node 11 P 313 605 方城
+node 10 P 375 87 太行關
+node 11 P 313 605 方城關
 node 12 P 708 712 昭關
-node 13 P 622 97 平陰
+node 13 P 622 97 平陰關
 node 14 G 332 260 洛邑
 node 15 T 497 157 衛
 node 16 T 715 235 魯

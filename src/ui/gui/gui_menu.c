@@ -364,7 +364,7 @@ static void play_screen(void)
         y += FS(74);
         text("地圖", x, y + FS(15), FS(M_BODY), C_TEXT);
         /* two rows of three; cfg.host_map keeps its old numbers (0 逐鹿, 1 戰國七雄, 2 舊版) for saved settings */
-        static const char *maps1[] = {"逐鹿", "合縱", "赤壁"}, *maps2[] = {"會盟", "鴻門", "舊版"};
+        static const char *maps1[] = {"問鼎", "合縱", "赤壁"}, *maps2[] = {"會盟", "鴻門", "棋枰"};
         static const int id1[] = {0, 1, 3}, id2[] = {4, 5, 2};
         int s1 = -1, s2 = -1;
         for (int i = 0; i < 3; i++) {
@@ -388,7 +388,7 @@ static void play_screen(void)
                            : cfg.host_map == 3 ? "赤壁（三國鼎立）：赤壁前夕，曹、孫、劉與四方諸侯，最多 7 人；3 人就是三國。房間裡可選勢力。"
                            : cfg.host_map == 4 ? "會盟（春秋爭霸）：晉楚爭霸，八國剛好 8 人；鄭、宋夾在晉楚之間。房間裡可選國家。"
                            : cfg.host_map == 5 ? "鴻門（楚漢相爭）：項羽分封天下後，2 人就是楚漢對決，最多 8 人。房間裡可選國家。"
-                           : cfg.host_map == 2 && !host_map_path() ? "舊版地圖沒有這個人數，會改用逐鹿。"
+                           : cfg.host_map == 2 && !host_map_path() ? "棋枰（舊版方格圖）沒有這個人數，會改用問鼎。"
                                                                    : "空位由電腦玩家補上。建立後，其他人在「加入房間」輸入你畫面上的位址。";
         text_wrap(hint, x, y, FS(M_HINT), w, mhint(), true);
     } else {

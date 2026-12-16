@@ -198,10 +198,12 @@ static void match_draw(void)
     map_draw();
     fx_draw_board();
     overlays_draw();
+    splitter_input();
     input_board();
     header_draw();
     side_draw();
     log_draw();
+    splitter_draw();
     bar_draw();
     transport_draw();
     map_draw_hover_card();

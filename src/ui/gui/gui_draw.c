@@ -170,6 +170,16 @@ void gui_region_name(int r, char out[REGION_NAME_LEN])
 
 Rectangle rect_inset(Rectangle r, float d) { return (Rectangle){r.x + d, r.y + d, r.width - 2 * d, r.height - 2 * d}; }
 
+/* The right-hand panel's width in pixels, kept where the panel's buttons still fit (min) and the board
+ * keeps at least 45% of the window (max). */
+static float splitter_clamp(float sw, float W, float pad)
+{
+    float lo = FS(360), hi = W * 0.55f - pad * 2.5f;
+    if (hi < lo)
+        hi = lo;
+    return fminf(hi, fmaxf(lo, sw));
+}
+
 void layout_compute(void)
 {
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
@@ -189,7 +199,14 @@ void layout_compute(void)
     float mapsize = fminf(avail_h, W - side_min - 3 * pad);
     if (mapsize < FS(300))
         mapsize = FS(300);
-    if (g.s.map.graph || g.s.map.w <= 0) {
+    if ((g.s.map.graph || g.s.map.w <= 0) && cfg.side_w > 0) {
+        /* the player dragged the divider: the panel keeps that width, the board takes the rest of the
+         * height and width (the 3D view follows any aspect, so nothing is cut or stretched) */
+        float sw = splitter_clamp(cfg.side_w * g.sc, W, pad);
+        float mw = W - sw - pad * 2.5f;
+        g.cell = floorf(fminf(mw, avail_h) / 7.0f);
+        g.map = (Rectangle){pad, top, mw, avail_h};
+    } else if (g.s.map.graph || g.s.map.w <= 0) {
         g.cell = floorf(mapsize / 7.0f);
         g.map = (Rectangle){pad, top + (avail_h - mapsize) / 2, mapsize, mapsize};
     } else {
@@ -204,6 +221,85 @@ void layout_compute(void)
     float log_h = fmaxf(FS(150), avail_h * 0.24f);
     g.side = (Rectangle){sx, top, sw, avail_h - log_h - pad * 0.6f};
     g.log = (Rectangle){sx, g.side.y + g.side.height + pad * 0.6f, sw, log_h};
+}
+
+/* ---------- the board | panel divider ---------- */
+
+static bool split_drag, split_hot;
+static float split_grab; /* mouse x minus the divider's x when the drag began */
+static double split_last_click;
+
+/* the gap between the board and the panel (a few pixels wider, so it is easy to hit) */
+static Rectangle split_zone(void)
+{
+    float x0 = g.map.x + g.map.width, x1 = g.side.x;
+    return (Rectangle){x0 - FS(3), g.side.y, x1 - x0 + FS(6), g.log.y + g.log.height - g.side.y};
+}
+
+void splitter_input(void)
+{
+    split_hot = false;
+    if (g.s.map.w > 0 && !g.s.map.graph)
+        return; /* the old grid board keeps its square layout */
+    if (g.modal != MODAL_NONE || g.in_modal || g.blocked) {
+        split_drag = false;
+        return;
+    }
+    Vector2 mp = GetMousePosition();
+    float W = (float)GetScreenWidth(), pad = FS(14);
+    float divider = g.map.x + g.map.width + pad * 0.75f; /* middle of the gap */
+    if (split_drag) {
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            split_drag = false;
+        } else {
+            float x = mp.x - split_grab;                    /* where the divider should be */
+            float sw = splitter_clamp(W - x - pad * 1.75f, W, pad); /* the panel right of it */
+            cfg.side_w = sw / g.sc;
+            layout_compute(); /* this very frame, so the board never lags behind the mouse */
+        }
+        split_hot = true;
+        g.mouse_taken = true;
+        cursor_resize();
+        return;
+    }
+    if (CheckCollisionPointRec(mp, split_zone())) {
+        split_hot = true;
+        g.mouse_taken = true;
+        cursor_resize();
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            if (g.now - split_last_click < 0.35) { /* double-click: back to the default layout */
+                cfg.side_w = 0;
+                layout_compute();
+                split_last_click = 0;
+                return;
+            }
+            split_last_click = g.now;
+            split_drag = true;
+            split_grab = mp.x - divider;
+        }
+    }
+}
+
+void splitter_draw(void)
+{
+    if (!split_hot && !split_drag)
+        return;
+    Rectangle z = split_zone();
+    float cx = g.map.x + g.map.width + FS(14) * 0.75f;
+    float y0 = z.y + FS(10), y1 = z.y + z.height - FS(10);
+    Color line = theme_is_gufeng() ? C_SEAL : C_GOLD;
+    float a = split_drag ? 0.95f : 0.65f;
+    /* a thin rule the full height, and a grip in the middle: three short bars in a rounded pill */
+    DrawLineEx((Vector2){cx, y0}, (Vector2){cx, y1}, FS(1.4f), Fade(line, a * 0.55f));
+    float gh = FS(54), gw = FS(10);
+    Rectangle grip = {cx - gw / 2, (y0 + y1) / 2 - gh / 2, gw, gh};
+    DrawRectangleRounded(grip, 1.0f, 8, Fade(theme_is_gufeng() ? C_PANEL : C_INK, 0.96f));
+    DrawRectangleRoundedLinesEx(grip, 1.0f, 8, FS(1.2f), Fade(line, a));
+    for (int i = -1; i <= 1; i++)
+        DrawLineEx((Vector2){cx - FS(2.5f), grip.y + gh / 2 + i * FS(7)}, (Vector2){cx + FS(2.5f), grip.y + gh / 2 + i * FS(7)},
+                   FS(1.4f), Fade(line, a));
+    if (split_hot && !split_drag && ui_live())
+        tooltip("拖曳調整右側欄寬度；雙擊恢復預設");
 }
 
 static Texture2D sand_tex;
@@ -462,7 +558,9 @@ bool mouse_in(Rectangle r) { return CheckCollisionPointRec(GetMousePosition(), r
 
 bool ui_live(void) { return g.modal == MODAL_NONE && !g.blocked && !(g.extra.width > 0 && mouse_in(g.extra)); }
 
-static bool want_pointer;
+static bool want_pointer, want_resize;
+
+void cursor_resize(void) { want_resize = true; }
 static char tip[512];
 static Rectangle tip_bounds;
 static bool tip_has_bounds;
@@ -577,6 +675,6 @@ void widgets_frame_end(void)
         tip[0] = '\0';
         tip_has_bounds = false;
     }
-    SetMouseCursor(want_pointer ? MOUSE_CURSOR_POINTING_HAND : MOUSE_CURSOR_DEFAULT);
-    want_pointer = false;
+    SetMouseCursor(want_resize ? MOUSE_CURSOR_RESIZE_EW : want_pointer ? MOUSE_CURSOR_POINTING_HAND : MOUSE_CURSOR_DEFAULT);
+    want_pointer = want_resize = false;
 }

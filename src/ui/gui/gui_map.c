@@ -105,6 +105,18 @@ static float cam_target_y(float dist)
     return 0.05f + 0.35f * zoom_t;
 }
 
+/* 38 degrees up and down on a square or wide board. A board narrower than it is tall (the player
+ * widened the side panel) keeps the same view across instead, so the table is never cut at the sides. */
+static float cam_fovy(void)
+{
+    float aspect = g.map.height > 1.0f ? g.map.width / g.map.height : 1.0f;
+    if (aspect >= 1.0f)
+        return 38.0f;
+    /* a little extra margin: the table's near corners spread wider than its middle */
+    float widen = 1.0f + 0.10f * (1.0f - aspect) / 0.25f;
+    return 2.0f * atanf(tanf(19.0f * DEG2RAD) * fminf(widen, 1.12f) / aspect) * RAD2DEG;
+}
+
 static Camera3D make_camera(void)
 {
     float cp = cosf(cam_pitch), sp = sinf(cam_pitch);
@@ -121,7 +133,7 @@ static Camera3D make_camera(void)
         .position = pos,
         .target = target,
         .up = {0.0f, 1.0f, 0.0f},
-        .fovy = 38.0f,
+        .fovy = cam_fovy(),
         .projection = CAMERA_PERSPECTIVE,
     };
 }
