@@ -214,11 +214,21 @@ typedef struct {
     bool fullscreen;
     int win;                  /* window size preset */
     int theme;                /* THEME_*, -1 until read from the file */
+    int quality;              /* QUALITY_* (畫質) */
     int host_seats;           /* 建立房間 */
     bool host_standard;
     int host_port;
 } GuiConfig;
 extern GuiConfig cfg;
+/* 畫質. Low keeps what does not move on the board in a cached picture, draws the fog of war as flat ink wash
+ * instead of the volumetric clouds and uses fewer polygons: for machines that draw with the CPU (WSL's
+ * llvmpipe), where the full board runs at a few frames a second. Auto picks low on such a renderer. */
+enum { QUALITY_AUTO, QUALITY_HIGH, QUALITY_LOW };
+bool gfx_low(void);
+bool gfx_software(void);      /* the GL renderer draws with the CPU */
+const char *gfx_renderer(void);
+void gfx_detect_begin(void);  /* around InitWindow: catches raylib's "Renderer:" line */
+void gfx_detect_end(void);
 void config_load(void);
 void config_save(void);
 void config_apply(void);      /* once the window is open */

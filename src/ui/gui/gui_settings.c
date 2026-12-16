@@ -5,6 +5,7 @@
  * The same page is drawn from the main menu and from the in-match pause menu (Esc).
  */
 #include <errno.h>
+#include <stdarg.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,7 @@ GuiConfig cfg = {
     .volume = 80,
     .win = 0,
     .theme = -1,
+    .quality = QUALITY_AUTO,
     .host_seats = 4,
     .host_standard = false,
     .host_port = 7700,
@@ -83,6 +85,8 @@ void config_load(void)
             cfg.theme = strcmp(v, "classic") == 0 ? THEME_CLASSIC : THEME_GUFENG;
         else if (strcmp(k, "window") == 0)
             cfg.win = clampi(atoi(v), 0, NWIN - 1);
+        else if (strcmp(k, "quality") == 0)
+            cfg.quality = strcmp(v, "high") == 0 ? QUALITY_HIGH : strcmp(v, "low") == 0 ? QUALITY_LOW : QUALITY_AUTO;
         else if (strcmp(k, "host_seats") == 0)
             cfg.host_seats = clampi(atoi(v), 2, MAX_P);
         else if (strcmp(k, "host_standard") == 0)
@@ -104,7 +108,72 @@ void config_save(void)
     fprintf(f, "name=%s\nserver=%s\nvolume=%d\nmuted=%d\nfullscreen=%d\nwindow=%d\ntheme=%s\n", cfg.name, cfg.server,
             cfg.volume, g.muted, cfg.fullscreen, cfg.win, g.theme == THEME_CLASSIC ? "classic" : "gufeng");
     fprintf(f, "host_seats=%d\nhost_standard=%d\nhost_port=%d\n", cfg.host_seats, cfg.host_standard, cfg.host_port);
+    static const char *const qname[] = {"auto", "high", "low"};
+    fprintf(f, "quality=%s\n", qname[cfg.quality]);
     fclose(f);
+}
+
+/* ---------- 畫質 ---------- */
+
+static char renderer[128];
+static TraceLogCallback prev_log;
+static int prev_level = LOG_WARNING;
+
+/* raylib names the GL renderer only in an INFO line while the window opens; catch it there and print the
+ * rest as the default logger would at the level we normally run with */
+static void catch_renderer(int level, const char *fmt, va_list ap)
+{
+    if (level == LOG_INFO && strstr(fmt, "Renderer:")) {
+        va_list cp;
+        va_copy(cp, ap);
+        char line[160];
+        vsnprintf(line, sizeof line, fmt, cp);
+        va_end(cp);
+        const char *v = strstr(line, "Renderer:") + strlen("Renderer:");
+        while (*v == ' ')
+            v++;
+        snprintf(renderer, sizeof renderer, "%s", v);
+    }
+    if (level < prev_level)
+        return;
+    static const char *const tag[] = {"", "TRACE", "DEBUG", "INFO", "WARNING", "ERROR", "FATAL"};
+    fprintf(stderr, "%s: ", level >= 0 && level <= LOG_FATAL ? tag[level] : "LOG");
+    vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+}
+
+void gfx_detect_begin(void)
+{
+    prev_level = LOG_WARNING;
+    SetTraceLogCallback(catch_renderer);
+    SetTraceLogLevel(LOG_INFO);
+}
+
+void gfx_detect_end(void)
+{
+    SetTraceLogLevel(prev_level);
+    SetTraceLogCallback(prev_log);
+}
+
+const char *gfx_renderer(void) { return renderer; }
+
+bool gfx_software(void)
+{
+    static const char *const soft[] = {"llvmpipe", "softpipe", "SwiftShader", "Software Rasterizer", "GDI Generic"};
+    for (size_t i = 0; i < sizeof soft / sizeof soft[0]; i++)
+        if (strstr(renderer, soft[i]))
+            return true;
+    return false;
+}
+
+bool gfx_low(void)
+{
+    const char *e = getenv("ZH_QUALITY"); /* high | low: wins over the setting (tests, screenshots) */
+    if (e && strcmp(e, "low") == 0)
+        return true;
+    if (e && strcmp(e, "high") == 0)
+        return false;
+    return cfg.quality == QUALITY_LOW || (cfg.quality == QUALITY_AUTO && gfx_software());
 }
 
 static void apply_window(void)
@@ -209,6 +278,23 @@ static void page_display(Rectangle a)
         config_save();
     }
     hint_at(c.x, y - FS(12), cfg.fullscreen ? "全螢幕時不能調整視窗大小。" : "也可以直接拖曳視窗邊框，畫面會跟著縮放。");
+
+    y += FS(16);
+    c = row(a, &y, "畫質", FS(52));
+    static const char *levels[] = {"自動", "高畫質", "低畫質"};
+    int q = msegment((Rectangle){c.x, c.y, fminf(c.width, FS(480)), c.height}, levels, 3, cfg.quality, true);
+    if (q != cfg.quality) {
+        cfg.quality = q;
+        config_save();
+    }
+    char h[200];
+    snprintf(h, sizeof h, "目前：%s%s · %d FPS", gfx_low() ? "低" : "高",
+             cfg.quality != QUALITY_AUTO ? ""
+             : gfx_software()            ? "（這台電腦用 CPU 畫圖，自動選低）"
+                                         : "（有用到顯示卡，自動選高）",
+             GetFPS());
+    hint_at(c.x, y - FS(12), h);
+    hint_at(c.x, y + FS(14), "低畫質：雲霧改成平面水墨、城池旗幟不飄動，畫面會順很多。");
 }
 
 static void page_audio(Rectangle a)
