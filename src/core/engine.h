@@ -132,6 +132,17 @@ bool engine_match_over(const World *w, const Params *p);
 /* R2.10: the HQ's original owner while region r is a protected HQ (early in the match, still
  * held by that owner), else NO_PLAYER. */
 int engine_hq_protected(const World *w, const Map *m, const Params *p, int r);
+/* What a castle's terrain (R2.11, R2.12) and specialty (R2.13) do; the rules and the computer player both read
+ * these, so a 要塞 or 富庶 is never judged differently from how it fights or pays.
+ * engine_garrison: the neutral garrison castle r starts with (0 for an HQ); engine_hold_pct: the effective
+ * strength % its holder fights at (100 = no bonus; the HQ bonus of R5.6 is separate); engine_score_mult:
+ * x territory points per second; engine_spawn_mult: spawn speed multiplier (before R2.9's last-castle boost);
+ * engine_unit_cap: auto-spawn stops at this many of the owner's units. */
+int engine_garrison(const Map *m, const Params *p, int r);
+int engine_hold_pct(const Map *m, const Params *p, int r);
+int engine_score_mult(const Map *m, const Params *p, int r);
+int engine_spawn_mult(const Map *m, const Params *p, int r);
+int engine_unit_cap(const Map *m, const Params *p, int r);
 /* R4.8: is k's request to leader `to` open right now (not yet allowed)? */
 bool engine_asking(const World *w, int k, int to);
 uint64_t world_fingerprint(const World *w); /* public state only (5.8) */

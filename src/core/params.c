@@ -35,6 +35,10 @@ void params_standard(Params *p, int players)
     p->city_garrison = 8;
     p->city_score_mult = 3;
     p->city_spawn_mult = 2;
+    p->barracks_cap = 40;
+    p->fort_defense_pct = 125;
+    p->rich_score_mult = 2;
+    p->rich_garrison = 6;
     p->ask_ticks = SEC(30);
     p->idle_ticks = SEC(30);
     p->hand_max = 2;
@@ -66,6 +70,10 @@ void params_short(Params *p, int players)
     p->city_garrison = 8;
     p->city_score_mult = 3;
     p->city_spawn_mult = 2;
+    p->barracks_cap = 40;
+    p->fort_defense_pct = 125;
+    p->rich_score_mult = 2;
+    p->rich_garrison = 6;
     p->ask_ticks = SEC(30);
     p->idle_ticks = SEC(30);
     p->hand_max = 2;
@@ -92,9 +100,13 @@ const ParamField params_fields[] = {
     F(hq_defense_pct, "主城防禦加成", PF_PCT, 100, 300, 10, false),
     F(last_castle_mult, "單城產兵倍率", PF_COUNT, 1, 4, 1, false),
     F(pass_defense_pct, "關隘防禦加成", PF_PCT, 100, 300, 10, false),
-    F(city_garrison, "大城守軍數", PF_COUNT, 0, 50, 1, true),
-    F(city_score_mult, "大城得分倍率", PF_COUNT, 1, 10, 1, false),
-    F(city_spawn_mult, "大城產兵倍率", PF_COUNT, 1, 4, 1, false),
+    F(city_garrison, "重鎮守軍數", PF_COUNT, 0, 50, 1, true),
+    F(city_score_mult, "重鎮得分倍率", PF_COUNT, 1, 10, 1, false),
+    F(city_spawn_mult, "重鎮產兵倍率", PF_COUNT, 1, 4, 1, false),
+    F(barracks_cap, "兵營駐軍上限", PF_COUNT, 1, 100, 1, false),
+    F(fort_defense_pct, "要塞防禦加成", PF_PCT, 100, 300, 5, false),
+    F(rich_score_mult, "富庶得分倍率", PF_COUNT, 1, 10, 1, false),
+    F(rich_garrison, "富庶守軍數", PF_COUNT, 0, 50, 1, true),
     F(territory_centi, "城池每秒得分", PF_CENTI, 0, 100 * CENTI, 25, false),
     F(match_ticks, "對局長度", PF_TICKS, SEC(10), SEC(3600), SEC(30), false),
     F(endgame_ticks, "收網時長", PF_TICKS, 0, SEC(3600), SEC(10), false),

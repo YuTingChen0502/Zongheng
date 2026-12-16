@@ -20,6 +20,11 @@ static int fail(char *err, size_t errlen, const char *msg, int line)
     return -1;
 }
 
+static const char *const trait_names[TRAITS] = {"", "兵營", "要塞", "富庶"};
+static const char *const trait_words[TRAITS] = {"", "barracks", "fort", "rich"};
+
+const char *map_trait_name(int trait) { return trait > 0 && trait < TRAITS ? trait_names[trait] : ""; }
+
 int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errlen)
 {
     memset(m, 0, sizeof *m);
@@ -34,6 +39,8 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
     int max_node_id = -1, neutral_seq = 0;
     int8_t count_bonus[MAX_R] = {0}; /* "bonus <id> <n> <players>" lines for this many players */
     bool have_count_bonus = false;
+    int traits[MAX_R][3], ntraits = 0; /* id, enum CastleTrait, source line: checked once the nodes are known */
+    bool capital[MAX_R] = {false};     /* a digit node, even one left neutral for a smaller match */
     const char *p = text;
     while (*p) {
         line++;
@@ -87,6 +94,22 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
                 count_bonus[id] = (int8_t)v;
                 have_count_bonus = true;
             }
+        } else if (len >= 6 && strncmp(p, "trait ", 6) == 0) {
+            char tmp[64], word[24], tail;
+            size_t n = len < sizeof tmp - 1 ? len : sizeof tmp - 1;
+            memcpy(tmp, p, n);
+            tmp[n] = '\0';
+            int id, t = TRAIT_NONE;
+            if (sscanf(tmp, "trait %d %23s %c", &id, word, &tail) == 2 && id >= 0 && id < MAX_R && ntraits < MAX_R)
+                for (int k = 1; k < TRAITS; k++)
+                    if (strcmp(word, map_trait_name(k)) == 0 || strcmp(word, trait_words[k]) == 0)
+                        t = k;
+            if (t == TRAIT_NONE)
+                return fail(err, errlen, "trait needs a node id and 兵營, 要塞 or 富庶 (barracks, fort, rich)", line);
+            traits[ntraits][0] = id;
+            traits[ntraits][1] = t;
+            traits[ntraits][2] = line;
+            ntraits++;
         } else if (len >= 6 && strncmp(p, "label ", 6) == 0) {
             if (m->nlabels >= MAX_TLABELS)
                 return fail(err, errlen, "too many label lines", line);
@@ -151,6 +174,7 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
                 m->kind[id] = sym == 'P' ? KIND_PASS : sym == 'G' ? KIND_CITY : KIND_PLAIN;
             } else if (sym >= '1' && sym <= '8') {
                 int k = sym - '1';
+                capital[id] = true;
                 if (k < players) {
                     if (seen_hq[k])
                         return fail(err, errlen, "duplicate HQ digit", line);
@@ -257,6 +281,13 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
             return fail(err, errlen, "bad edge (unknown id, self-loop or region full)", edges[i][2]);
     if (have_count_bonus) /* tuned for exactly this many players: replaces the plain bonus lines */
         memcpy(m->bonus, count_bonus, sizeof m->bonus);
+    for (int i = 0; i < ntraits; i++) { /* R2.13: only an ordinary neutral castle has a specialty */
+        int id = traits[i][0];
+        if (id >= m->n || capital[id] || m->type[id] != REGION_NEUTRAL || m->kind[id] != KIND_PLAIN)
+            return fail(err, errlen, "trait only goes on an ordinary castle (T), not an HQ, pass or great city",
+                        traits[i][2]);
+        m->trait[id] = (uint8_t)traits[i][1];
+    }
     return 0;
 }
 

@@ -4,13 +4,14 @@
  * row-major: id = row * w + col. Extra links (bridges, non-grid maps from a
  * future editor) are lines of the form "edge <id> <id>", up to MAX_ADJ per region.
  * Graph maps use "node <id> <sym> <x> <y> [label]": sym 1-8 = HQ, T/C = neutral castle,
- * P = neutral pass (關隘), G = neutral great city (大城).
+ * P = neutral pass (關隘), G = neutral great city (重鎮).
  * Scenery for the graphical interface: "river x y x y ..." and "range x y x y ..." (0..1000, up to
  * MAX_TLINE_PTS points) draw a river or a mountain range, "sea x y x y ..." fills a polygon with sea;
  * "label x y size text" writes a large place name on the ground (size in the same 0..1000 units);
  * "title <name>" names the map. "bonus <id> <n>" (-5..20) balances an asymmetric map: n more starting units
  * if that node is a player's HQ, else n more neutral garrison (never below 1 / 0). "bonus <id> <n> <players>"
- * applies only to a match of that many players; if any such line matches, the plain bonus lines are ignored. */
+ * applies only to a match of that many players; if any such line matches, the plain bonus lines are ignored.
+ * "trait <id> 兵營|要塞|富庶" (or barracks|fort|rich) gives an ordinary neutral castle a specialty (R2.13). */
 #ifndef ZH_MAP_H
 #define ZH_MAP_H
 
@@ -51,8 +52,19 @@ enum RegionType {
 enum CastleKind {
     KIND_PLAIN = 0, /* ordinary castle */
     KIND_PASS = 1,  /* 關隘: the holder (owner side or neutral garrison) fights at pass_defense_pct% */
-    KIND_CITY = 2,  /* 大城: bigger garrison, more points and faster spawn */
+    KIND_CITY = 2,  /* 重鎮: bigger garrison, more points and faster spawn */
 };
+
+/* Castle specialty (R2.13), only on an ordinary neutral castle (KIND_PLAIN, not an HQ). */
+enum CastleTrait {
+    TRAIT_NONE = 0,
+    TRAIT_BARRACKS = 1, /* 兵營: auto-spawn goes on up to barracks_cap units instead of city_cap */
+    TRAIT_FORT = 2,     /* 要塞: the holder (owner side or neutral garrison) fights at fort_defense_pct% */
+    TRAIT_RICH = 3,     /* 富庶: rich_score_mult points per second, rich_garrison neutral garrison */
+};
+#define TRAITS 4
+/* "兵營", "要塞", "富庶", or "" for TRAIT_NONE / out of range */
+const char *map_trait_name(int trait);
 
 typedef struct {
     int w, h, n;
@@ -60,6 +72,7 @@ typedef struct {
     bool graph;             /* true for node+edge castle graph maps */
     uint8_t type[MAX_R];
     uint8_t kind[MAX_R];    /* enum CastleKind */
+    uint8_t trait[MAX_R];   /* enum CastleTrait */
     int8_t hq_of[MAX_R];    /* original owner of an HQ, else -1 */
     uint8_t hq[MAX_P];      /* region id of each player's HQ */
     float x[MAX_R], y[MAX_R]; /* normalized 0..1 coordinates */

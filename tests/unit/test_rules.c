@@ -266,5 +266,84 @@ int main(void)
         CHECK(w.region[2].units[0] == 2 && w.region[0].units[0] == hq0 + ((w.tick % p.spawn_interval) == 0));
     }
 
+    /* R2.13 specialties, only on an ordinary neutral castle */
+    {
+        char err[96];
+        CHECK(map_parse_grid(&m, "1 . T . 2\ntrait 2 要塞\n", 2, err, sizeof err) == 0 && m.trait[2] == TRAIT_FORT);
+        CHECK(map_parse_grid(&m, "1 . T . 2\ntrait 2 rich\n", 2, err, sizeof err) == 0 && m.trait[2] == TRAIT_RICH);
+        CHECK(map_parse_grid(&m, "1 . T . 2\ntrait 0 兵營\n", 2, err, sizeof err) < 0);  /* an HQ */
+        CHECK(map_parse_grid(&m, "1 . T . 2\ntrait 2 糧倉\n", 2, err, sizeof err) < 0);  /* no such specialty */
+        CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 1000 0\nnode 2 P 500 0\nedge 0 2\nedge 1 2\n"
+                             "trait 2 要塞\n", 2, err, sizeof err) < 0); /* a pass */
+        CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 1000 0\nnode 2 3 500 0\nedge 0 2\nedge 1 2\n"
+                             "trait 2 要塞\n", 2, err, sizeof err) < 0); /* a capital, even left neutral */
+        CHECK(strcmp(map_trait_name(TRAIT_BARRACKS), "兵營") == 0 && map_trait_name(TRAIT_NONE)[0] == '\0');
+    }
+
+    /* 要塞: the neutral garrison holds at fort_defense_pct (4 x 125% = 5 attackers' worth) */
+    reset();
+    m.trait[2] = TRAIT_FORT;
+    w.region[1].units[0] = 5;
+    march(0, 1, 5, 50, 2, 2, 50, true);
+    CHECK(saw(EV_FIGHT) && w.region[2].owner == NO_PLAYER && w.region[2].units[0] == 0);
+    reset();
+    m.trait[2] = TRAIT_FORT;
+    w.region[1].units[0] = 6; /* 600 vs 500: the attacker loses 5 and takes the fort */
+    march(0, 1, 6, 51, 2, 2, 51, true);
+    CHECK(w.region[2].owner == 0 && w.region[2].units[0] == 1 && w.region[2].neutral_units == 0);
+    /* ... and so does a player who owns it: 5 attackers (500) against 4 holders (500), both wiped out */
+    reset();
+    m.trait[2] = TRAIT_FORT;
+    w.region[2].neutral_units = 0;
+    w.region[2].owner = 1;
+    w.region[2].units[1] = 4;
+    w.region[1].units[0] = 5;
+    march(0, 1, 5, 52, 2, 2, 52, true);
+    CHECK(w.region[2].owner == 1 && w.region[2].units[0] == 0 && w.region[2].units[1] == 0);
+
+    /* 富庶: a bigger garrison and rich_score_mult points per second */
+    {
+        char err[64];
+        map_parse_grid(&m, "1 . T . 2\ntrait 2 富庶\n", 2, err, sizeof err);
+        params_short(&p, 2);
+        p.spawn_interval = SEC(100);
+        engine_init(&w, &m, &p, 1);
+        memset(&in, 0, sizeof in);
+        CHECK(w.region[2].neutral_units == p.rich_garrison && p.rich_garrison > p.neutral_units);
+        w.region[2].neutral_units = 0;
+        w.region[2].owner = 0;
+        int64_t s0 = w.score[0], s1 = w.score[1];
+        for (int t = 0; t < TICKS_PER_SEC; t++)
+            step();
+        CHECK(w.score[1] - s1 == p.territory_centi);
+        CHECK(w.score[0] - s0 == p.territory_centi * (1 + p.rich_score_mult));
+    }
+
+    /* 兵營: spawns at the usual pace but keeps on past city_cap, up to barracks_cap */
+    {
+        char err[64];
+        map_parse_grid(&m, "1 . T . 2\ntrait 2 兵營\n", 2, err, sizeof err);
+        params_short(&p, 2);
+        p.hq_protect_ticks = 1 << 20; /* no last-castle boost */
+        engine_init(&w, &m, &p, 1);
+        memset(&in, 0, sizeof in);
+        w.region[2].neutral_units = 0;
+        w.region[2].owner = 0;
+        w.region[2].units[0] = 1;
+        while ((w.tick + 1) % p.spawn_interval != 0)
+            step();
+        step();
+        CHECK(w.region[2].units[0] == 2);
+        w.region[2].units[0] = (uint16_t)p.city_cap;
+        for (int t = 0; t < p.spawn_interval; t++)
+            step();
+        CHECK(w.region[2].units[0] > p.city_cap);
+        w.region[2].units[0] = (uint16_t)p.barracks_cap;
+        for (int t = 0; t < p.spawn_interval; t++)
+            step();
+        CHECK(w.region[2].units[0] == p.barracks_cap);
+        CHECK(engine_unit_cap(&m, &p, 0) == p.city_cap && engine_hold_pct(&m, &p, 2) == 100);
+    }
+
     CHECK_DONE("test_rules");
 }

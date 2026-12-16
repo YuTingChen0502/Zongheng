@@ -77,7 +77,7 @@ static int visible_strongest_other(const World *w, const View *view, int n, int 
     return best;
 }
 
-/* Effective strength needed to beat a defender: HQ (hq_defense_pct) or pass (pass_defense_pct) bonus. */
+/* Effective strength needed to beat a defender: HQ (hq_defense_pct), pass or 要塞 (engine_hold_pct) bonus. */
 static int effective_def(const BotView *v, int r, int enemy)
 {
     const Map *m = v->m;
@@ -85,9 +85,9 @@ static int effective_def(const BotView *v, int r, int enemy)
     int pct = v->p->hq_defense_pct > 100 ? v->p->hq_defense_pct : 100;
     if (enemy > 0 && pct > 100 && m->type[r] == REGION_HQ && m->hq_of[r] >= 0 && g->owner == m->hq_of[r])
         return (enemy * pct + 99) / 100;
-    int pp = v->p->pass_defense_pct > 100 ? v->p->pass_defense_pct : 100;
-    if (m->kind[r] == KIND_PASS && pp > 100)
-        return (enemy * pp + 99) / 100; /* R2.11: the holder of a pass fights stronger */
+    int pp = engine_hold_pct(m, v->p, r);
+    if (pp > 100)
+        return (enemy * pp + 99) / 100; /* R2.11, R2.13: the holder of a pass or 要塞 fights stronger */
     return enemy;
 }
 
@@ -111,7 +111,7 @@ static bool goal(const BotView *v, const View *view, int r, int strength)
     if (friendly_owner && enemy == 0)
         return false;
     int est = enemy > 0 ? effective_def(v, r, enemy)
-            : g->owner == NO_PLAYER ? effective_def(v, r, (v->m->kind[r] == KIND_CITY ? v->p->city_garrison : v->p->neutral_units) + v->m->bonus[r])
+            : g->owner == NO_PLAYER ? effective_def(v, r, engine_garrison(v->m, v->p, r))
             : effective_def(v, r, v->p->start_units);
     return est < strength;
 }

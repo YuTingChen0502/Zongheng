@@ -17,16 +17,59 @@ static void emit(Events *out, uint8_t type, int region, int a, int b, int32_t va
     e->value = value;
 }
 
+int engine_garrison(const Map *m, const Params *p, int r)
+{
+    if (r < 0 || r >= m->n || m->type[r] != REGION_NEUTRAL)
+        return 0;
+    int gar = m->kind[r] == KIND_CITY ? p->city_garrison : m->trait[r] == TRAIT_RICH ? p->rich_garrison
+                                                                                    : p->neutral_units;
+    gar += m->bonus[r];
+    return gar > 0 ? gar : 0;
+}
+
+int engine_hold_pct(const Map *m, const Params *p, int r)
+{
+    int pct = 100;
+    if (r >= 0 && r < m->n && m->kind[r] == KIND_PASS)
+        pct = p->pass_defense_pct; /* R2.11 */
+    else if (r >= 0 && r < m->n && m->trait[r] == TRAIT_FORT)
+        pct = p->fort_defense_pct; /* R2.13 */
+    return pct > 100 ? pct : 100;
+}
+
+int engine_score_mult(const Map *m, const Params *p, int r)
+{
+    int k = 1;
+    if (r >= 0 && r < m->n && m->kind[r] == KIND_CITY)
+        k = p->city_score_mult; /* R2.12 */
+    else if (r >= 0 && r < m->n && m->trait[r] == TRAIT_RICH)
+        k = p->rich_score_mult; /* R2.13 */
+    return k > 1 ? k : 1;
+}
+
+int engine_spawn_mult(const Map *m, const Params *p, int r)
+{
+    int k = 1;
+    if (r >= 0 && r < m->n && m->kind[r] == KIND_CITY)
+        k = p->city_spawn_mult; /* R2.12 */
+    return k > 1 ? k : 1;
+}
+
+int engine_unit_cap(const Map *m, const Params *p, int r)
+{
+    if (r >= 0 && r < m->n && m->trait[r] == TRAIT_BARRACKS)
+        return p->barracks_cap; /* R2.13 */
+    return p->city_cap;
+}
+
 void engine_init(World *w, const Map *m, const Params *p, uint64_t seed)
 {
     memset(w, 0, sizeof *w); /* also zeroes padding, keeping memcmp meaningful */
     rng_seed(&w->rng, seed);
     for (int r = 0; r < MAX_R; r++) {
         w->region[r].owner = NO_PLAYER;
-        if (r < m->n && m->type[r] == REGION_NEUTRAL) {
-            int gar = (m->kind[r] == KIND_CITY ? p->city_garrison : p->neutral_units) + m->bonus[r];
-            w->region[r].neutral_units = (uint16_t)(gar > 0 ? gar : 0);
-        }
+        if (r < m->n && m->type[r] == REGION_NEUTRAL)
+            w->region[r].neutral_units = (uint16_t)engine_garrison(m, p, r);
     }
     for (int k = 0; k < p->players; k++) {
         int hq = m->hq[k];
@@ -749,8 +792,8 @@ static int side_players(const World *w, int r, int s, int players, int *order)
 
 /* R5.3-R5.6: every side (including neutral garrison) loses effective strength equal to the
  * second-largest side. When an HQ's original owner still owns and fights in it, that side
- * fights at hq_defense_pct% effective strength (100 = no bonus). Whoever holds a pass (R2.11) -
- * the owner's side, or the neutral garrison - fights at pass_defense_pct%. */
+ * fights at hq_defense_pct% effective strength (100 = no bonus). Whoever holds a pass (R2.11) or a
+ * 要塞 (R2.13) - the owner's side, or the neutral garrison - fights at engine_hold_pct(). */
 static void resolve_fight(World *w, const Map *m, const Params *p, int r, const uint16_t peace[MAX_P],
                           uint32_t defector_mask, Events *out)
 {
@@ -765,10 +808,9 @@ static void resolve_fight(World *w, const Map *m, const Params *p, int r, const 
         if (count[o_side] > 0)
             def_side = o_side;
     }
-    int pass_pct = p->pass_defense_pct > 100 ? p->pass_defense_pct : 100;
+    int pass_pct = engine_hold_pct(m, p, r);
     int def_pct = hq_pct;
-    if (def_side == NO_PLAYER && pass_pct > 100 && m->kind[r] == KIND_PASS && g->owner >= 0 &&
-        g->owner < p->players) {
+    if (def_side == NO_PLAYER && pass_pct > 100 && g->owner >= 0 && g->owner < p->players) {
         int o_side = engine_side_of(w, r, g->owner);
         if (count[o_side] > 0) {
             def_side = o_side;
@@ -790,7 +832,7 @@ static void resolve_fight(World *w, const Map *m, const Params *p, int r, const 
         }
     }
     int neutral = g->neutral_units;
-    int nmult = m->kind[r] == KIND_PASS ? pass_pct : 100;
+    int nmult = pass_pct;
     int64_t neutral_eff = (int64_t)neutral * nmult;
     if (neutral_eff > first_eff) {
         second_eff = first_eff;
@@ -916,7 +958,7 @@ static void step_economy(World *w, const Map *m, const Params *p, Events *out)
         emit(out, EV_CAPTURE, r, side, NO_PLAYER, got_card);
     }
 
-    /* 2. per-castle auto-spawn up to city_cap when uncontested.
+    /* 2. per-castle auto-spawn up to engine_unit_cap() when uncontested.
      * After HQ opening protection ends, a player down to their last castle spawns faster. */
     if (p->spawn_interval > 0) {
         int owned[MAX_P] = {0};
@@ -935,8 +977,9 @@ static void step_economy(World *w, const Map *m, const Params *p, Events *out)
             if (o < 0 || o >= p->players || g->neutral_units > 0)
                 continue;
             int iv = (boost_active && owned[o] == 1) ? fast : p->spawn_interval;
-            if (m->kind[r] == KIND_CITY && p->city_spawn_mult > 1) {
-                int civ = p->spawn_interval / p->city_spawn_mult;
+            int smult = engine_spawn_mult(m, p, r); /* 重鎮 (R2.12) */
+            if (smult > 1) {
+                int civ = p->spawn_interval / smult;
                 if (civ < 1)
                     civ = 1;
                 if (civ < iv)
@@ -948,7 +991,7 @@ static void step_economy(World *w, const Map *m, const Params *p, Events *out)
             for (int k = 0; k < p->players; k++)
                 if (k != o && g->units[k] > 0)
                     enemy_present = true;
-            if (!enemy_present && g->units[o] < p->city_cap) {
+            if (!enemy_present && g->units[o] < engine_unit_cap(m, p, r)) {
                 g->units[o]++;
                 emit(out, EV_REFILL, r, o, NO_PLAYER, 1);
             }
@@ -961,8 +1004,7 @@ static void step_economy(World *w, const Map *m, const Params *p, Events *out)
         for (int r = 0; r < m->n; r++) {
             int o = w->region[r].owner;
             if (o != NO_PLAYER)
-                w->score[o] += (int64_t)p->territory_centi * mult *
-                               (m->kind[r] == KIND_CITY && p->city_score_mult > 1 ? p->city_score_mult : 1);
+                w->score[o] += (int64_t)p->territory_centi * mult * engine_score_mult(m, p, r);
         }
     }
 
