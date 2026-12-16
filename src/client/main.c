@@ -149,16 +149,31 @@ int missing_for(int32_t t)
 
 
 /* CONNECTING: connect and send JOIN, retrying until the server is up (5.10). Returns 0 or -1. */
-static int connect_and_join(int attempts)
+static int connect_and_join(int timeout_ms)
 {
-    for (int attempt = 0; (G.server_fd = net_connect(G.server_host, G.server_port)) < 0; attempt++) {
-        if (attempt == 0)
-            say("waiting for server %s:%u ...", G.server_host, (unsigned)G.server_port);
-        if (attempt >= attempts || ui_should_exit()) {
+    int64_t deadline = now_ms() + timeout_ms;
+    for (int attempt = 0;; attempt++) {
+        if (ui_should_exit())
+            return -1;
+        int64_t rem = deadline - now_ms();
+        if (attempt > 0 && rem <= 0) {
             say("cannot reach server");
             return -1;
         }
-        sleep_ms(200);
+        int wait_ms = rem > 0 ? (int)rem : 200;
+        G.server_fd = net_connect_timeout(G.server_host, G.server_port, wait_ms, ui_should_exit);
+        if (G.server_fd >= 0)
+            break;
+        if (attempt == 0)
+            say("waiting for server %s:%u ...", G.server_host, (unsigned)G.server_port);
+        if (ui_should_exit() || now_ms() >= deadline) {
+            say("cannot reach server");
+            return -1;
+        }
+        for (int s = 0; s < 4 && !ui_should_exit() && now_ms() < deadline; s++) {
+            int64_t left = deadline - now_ms();
+            sleep_ms(left < 50 ? left : 50);
+        }
     }
     pthread_mutex_lock(&G.mx);
     G.server_alive = true;
@@ -183,7 +198,7 @@ static int connect_and_join(int attempts)
 static void *net_connect_main(void *arg)
 {
     (void)arg;
-    if (connect_and_join(15) < 0) {
+    if (connect_and_join(3000) < 0) {
         pthread_mutex_lock(&G.mx);
         snprintf(G.conn_error, sizeof G.conn_error, "連不上 %s:%u，請確認 server 已啟動、位址正確",
                  G.server_host, (unsigned)G.server_port);
@@ -399,7 +414,7 @@ int main(int argc, char **argv)
         if (G.net_th_live)
             pthread_join(G.net_th, NULL);
     } else {
-        if (connect_and_join(50) < 0)
+        if (connect_and_join(10000) < 0)
             return 1;
         if (G.ui) {
             pthread_t net_th;

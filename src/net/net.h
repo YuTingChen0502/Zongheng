@@ -2,12 +2,17 @@
 #ifndef ZH_NET_H
 #define ZH_NET_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Listen on all interfaces. port 0 lets the OS pick; the real port goes to *bound. */
 int net_listen(uint16_t port, uint16_t *bound);
-/* Blocking TCP connect to host:port (host may be a name or dotted IPv4). Sets TCP_NODELAY. */
+/* TCP connect to host:port (host may be a name or dotted IPv4). Sets TCP_NODELAY. */
 int net_connect(const char *host, uint16_t port);
+/* TCP connect to host:port with a timeout in ms (<= 0 uses a default). If cancel is non-NULL and
+ * returns true while waiting, the attempt aborts promptly. Returns a blocking socket with
+ * TCP_NODELAY, or -1. */
+int net_connect_timeout(const char *host, uint16_t port, int timeout_ms, bool (*cancel)(void));
 /* TCP connect to a peer, giving up after timeout_ms (a dead address must not block the caller
  * for the kernel's minutes of SYN retries). Returns a blocking socket with TCP_NODELAY, or -1. */
 int net_connect_ipv4(uint32_t ip_host_order, uint16_t port, int timeout_ms);

@@ -36,55 +36,45 @@ int net_listen(uint16_t port, uint16_t *bound)
     return fd;
 }
 
-int net_connect(const char *host, uint16_t port)
+static int connect_addr_timeout(int family, int socktype, int protocol, const struct sockaddr *addr, socklen_t addrlen,
+                                int timeout_ms, bool (*cancel)(void))
 {
-    struct addrinfo hints, *res;
-    char portstr[8];
-    memset(&hints, 0, sizeof hints);
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    snprintf(portstr, sizeof portstr, "%u", (unsigned)port);
-    if (getaddrinfo(host, portstr, &hints, &res) != 0)
+    if (cancel && cancel())
         return -1;
-    int fd = -1;
-    for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {
-        fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
-        if (fd < 0)
-            continue;
-        if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0)
-            break;
-        close(fd);
-        fd = -1;
-    }
-    freeaddrinfo(res);
-    if (fd >= 0)
-        net_set_nodelay(fd);
-    return fd;
-}
-
-int net_connect_ipv4(uint32_t ip, uint16_t port, int timeout_ms)
-{
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    int fd = socket(family, socktype, protocol);
     if (fd < 0)
         return -1;
-    struct sockaddr_in a;
-    memset(&a, 0, sizeof a);
-    a.sin_family = AF_INET;
-    a.sin_addr.s_addr = htonl(ip);
-    a.sin_port = htons(port);
     int flags = fcntl(fd, F_GETFL, 0);
     int ok = flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
-    if (ok && connect(fd, (struct sockaddr *)&a, sizeof a) < 0) {
+    if (ok && connect(fd, addr, addrlen) < 0) {
         ok = errno == EINPROGRESS;
-        if (ok) { /* wait for the handshake, then ask how it went */
-            fd_set ws;
-            FD_ZERO(&ws);
-            FD_SET(fd, &ws);
-            struct timeval tv = {timeout_ms / 1000, (timeout_ms % 1000) * 1000};
-            int err = 0;
-            socklen_t len = sizeof err;
-            ok = select(fd + 1, NULL, &ws, NULL, &tv) == 1 &&
-                 getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0;
+        if (ok) { /* wait for the handshake, polling cancel so quitting never stalls */
+            int64_t deadline = now_ms() + (timeout_ms > 0 ? timeout_ms : 5000);
+            ok = 0;
+            for (;;) {
+                if (cancel && cancel())
+                    break;
+                int64_t rem = deadline - now_ms();
+                if (rem <= 0)
+                    break;
+                int64_t slice = cancel && rem > 100 ? 100 : rem;
+                fd_set ws;
+                FD_ZERO(&ws);
+                FD_SET(fd, &ws);
+                struct timeval tv = {(time_t)(slice / 1000), (suseconds_t)((slice % 1000) * 1000)};
+                int r = select(fd + 1, NULL, &ws, NULL, &tv);
+                if (r < 0) {
+                    if (errno == EINTR)
+                        continue;
+                    break;
+                }
+                if (r == 0)
+                    continue;
+                int err = 0;
+                socklen_t len = sizeof err;
+                ok = getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0;
+                break;
+            }
         }
     }
     if (!ok || fcntl(fd, F_SETFL, flags) < 0) {
@@ -93,6 +83,47 @@ int net_connect_ipv4(uint32_t ip, uint16_t port, int timeout_ms)
     }
     net_set_nodelay(fd);
     return fd;
+}
+
+int net_connect_timeout(const char *host, uint16_t port, int timeout_ms, bool (*cancel)(void))
+{
+    if (cancel && cancel())
+        return -1;
+    struct addrinfo hints, *res;
+    char portstr[8];
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    snprintf(portstr, sizeof portstr, "%u", (unsigned)port);
+    if (getaddrinfo(host, portstr, &hints, &res) != 0)
+        return -1;
+    int64_t deadline = now_ms() + (timeout_ms > 0 ? timeout_ms : 5000);
+    int fd = -1;
+    for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {
+        if (cancel && cancel())
+            break;
+        int64_t rem = deadline - now_ms();
+        if (rem <= 0)
+            break;
+        fd = connect_addr_timeout(ai->ai_family, ai->ai_socktype, ai->ai_protocol, ai->ai_addr, ai->ai_addrlen,
+                                  (int)rem, cancel);
+        if (fd >= 0)
+            break;
+    }
+    freeaddrinfo(res);
+    return fd;
+}
+
+int net_connect(const char *host, uint16_t port) { return net_connect_timeout(host, port, 5000, NULL); }
+
+int net_connect_ipv4(uint32_t ip, uint16_t port, int timeout_ms)
+{
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(ip);
+    a.sin_port = htons(port);
+    return connect_addr_timeout(AF_INET, SOCK_STREAM, 0, (const struct sockaddr *)&a, sizeof a, timeout_ms, NULL);
 }
 
 uint32_t net_peer_ipv4(int fd)
