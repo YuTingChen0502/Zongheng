@@ -15,6 +15,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "gui.h"
 
@@ -267,11 +268,32 @@ static bool name_ok(void)
     return true;
 }
 
+/* The map file for the room's 地圖 choice, relative to the repository (the server runs there), or NULL to let
+ * the server pick maps/short<n> / std<n> (逐鹿). 舊版 exists only for some player counts. */
+static const char *host_map_path(void)
+{
+    static char path[64];
+    if (cfg.host_map == 1)
+        return "maps/qixiong7.txt";
+    if (cfg.host_map == 2) {
+        const char *dir = GetApplicationDirectory();
+        const char *pre[2] = {cfg.host_standard ? "std" : "short", cfg.host_standard ? "short" : "std"};
+        for (int i = 0; i < 2; i++) {
+            char full[700];
+            snprintf(path, sizeof path, "maps/classic/%s%d.txt", pre[i], cfg.host_seats);
+            snprintf(full, sizeof full, "%s../%s", dir, path);
+            if (access(full, R_OK) == 0)
+                return path;
+        }
+    }
+    return NULL;
+}
+
 static void start_host(void)
 {
     char err[160];
     local_error[0] = '\0';
-    if (host_launch(cfg.host_seats, cfg.host_standard, cfg.host_port, err, sizeof err)) {
+    if (host_launch(cfg.host_seats, cfg.host_standard, host_map_path(), cfg.host_port, err, sizeof err)) {
         connect_at = g.now + 0.5; /* let it open its port first */
         config_save();
     } else {
@@ -282,8 +304,8 @@ static void start_host(void)
 static void play_screen(void)
 {
     /* the card grows down from a fixed top, so the tabs stay put when its height changes */
-    float ch = play_tab == 0 ? 660 : 600;
-    Rectangle card = centered(640, 660);
+    float ch = play_tab == 0 ? 734 : 600;
+    Rectangle card = centered(640, 734);
     card.height = FS(ch);
     mcard(card);
     float y = mtitle(card, "開始遊戲");
@@ -327,15 +349,24 @@ static void play_screen(void)
         snprintf(seats, sizeof seats, "%d 人", cfg.host_seats);
         text_center(seats, (Rectangle){minus.x + minus.width, y, plus.x - minus.x - minus.width, FS(54)}, FS(26),
                     C_TEXT);
-        if (mbutton(plus, "+", MB_SECONDARY, !waiting && cfg.host_seats < MAX_P))
+        int max_seats = cfg.host_map == 1 ? 7 : MAX_P; /* 戰國七雄 has seven capitals */
+        if (mbutton(plus, "+", MB_SECONDARY, !waiting && cfg.host_seats < max_seats))
             cfg.host_seats++;
+        if (cfg.host_seats > max_seats)
+            cfg.host_seats = max_seats;
+        y += FS(74);
+        text("地圖", x, y + FS(15), FS(M_BODY), C_TEXT);
+        static const char *maps[] = {"逐鹿", "戰國七雄", "舊版"};
+        cfg.host_map = msegment((Rectangle){cx, y, w - FS(110), FS(54)}, maps, 3, cfg.host_map, !waiting);
         y += FS(74);
         text("時長", x, y + FS(15), FS(M_BODY), C_TEXT);
         static const char *len[] = {"短局 5 分鐘", "標準 15 分鐘"};
         cfg.host_standard = msegment((Rectangle){cx, y, w - FS(110), FS(54)}, len, 2, cfg.host_standard, !waiting) == 1;
         y += FS(74);
-        text_wrap("空位由電腦玩家補上。建立後，其他人在「加入房間」輸入你畫面上的位址。", x, y, FS(M_HINT), w,
-                  mhint(), true);
+        const char *hint = cfg.host_map == 1   ? "戰國七雄：七國照歷史位置，最多 7 人，空位由電腦玩家扮演；不對稱，秦有函谷關天險。"
+                           : cfg.host_map == 2 && !host_map_path() ? "舊版地圖沒有這個人數，會改用逐鹿。"
+                                                                   : "空位由電腦玩家補上。建立後，其他人在「加入房間」輸入你畫面上的位址。";
+        text_wrap(hint, x, y, FS(M_HINT), w, mhint(), true);
     } else {
         y += FS(M_LABEL + 10);
         Rectangle fsrv = {x, y, w, FS(56)};

@@ -4,7 +4,9 @@
  * row-major: id = row * w + col. Extra links (bridges, non-grid maps from a
  * future editor) are lines of the form "edge <id> <id>", up to MAX_ADJ per region.
  * Graph maps use "node <id> <sym> <x> <y> [label]": sym 1-8 = HQ, T/C = neutral castle,
- * P = neutral pass (關隘), G = neutral great city (大城). */
+ * P = neutral pass (關隘), G = neutral great city (大城).
+ * Scenery for the graphical interface: "river x y x y ..." and "range x y x y ..." (0..1000, up to
+ * MAX_TLINE_PTS points) draw a river or a mountain range; "title <name>" names the map. */
 #ifndef ZH_MAP_H
 #define ZH_MAP_H
 
@@ -15,6 +17,11 @@
 #define MAX_P 8
 #define MAX_R 64
 #define MAX_ADJ 8 /* neighbours per region: 4 from the grid + room for extra edges */
+#define MAX_TLINES 12   /* scenery polylines per map (rivers, mountain ranges) */
+#define MAX_TLINE_PTS 24
+
+/* Scenery drawn by the graphical interface only; the rules never look at it. */
+enum TerrainLine { TLINE_RIVER = 0, TLINE_RANGE = 1 };
 
 enum RegionType {
     REGION_GENERAL = 0, /* legacy grid general region */
@@ -41,6 +48,11 @@ typedef struct {
     char label[MAX_R][8];   /* short display name */
     uint8_t adj[MAX_R][MAX_ADJ];
     uint8_t nadj[MAX_R];
+    char title[24];               /* "title <name>": the map's display name, e.g. 戰國七雄 */
+    uint8_t ntlines;
+    uint8_t tline_kind[MAX_TLINES];  /* enum TerrainLine */
+    uint8_t tline_n[MAX_TLINES];
+    float tline_x[MAX_TLINES][MAX_TLINE_PTS], tline_y[MAX_TLINES][MAX_TLINE_PTS]; /* 0..1 like x, y */
 } Map;
 
 /* Parse a grid or node+edge graph from text. Returns 0, or -1 with a message in err. */

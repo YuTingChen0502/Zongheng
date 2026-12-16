@@ -217,6 +217,7 @@ typedef struct {
     int quality;              /* QUALITY_* (畫質) */
     int host_seats;           /* 建立房間 */
     bool host_standard;
+    int host_map; /* 0 逐鹿 (maps/short<n>, std<n>), 1 戰國七雄 (maps/qixiong7.txt), 2 舊版 (maps/classic/) */
     int host_port;
 } GuiConfig;
 extern GuiConfig cfg;
@@ -237,7 +238,7 @@ void settings_draw(Rectangle area);
 
 /* ---------- gui_host.c ---------- */
 
-bool host_launch(int seats, bool standard, int port, char *err, size_t errlen);
+bool host_launch(int seats, bool standard, const char *map, int port, char *err, size_t errlen); /* map: NULL = server picks */
 bool host_alive(void);
 bool host_running(void);
 bool host_started(void);      /* 開始 was pressed */

@@ -31,7 +31,39 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
         while (len > 0 && (p[len - 1] == '\r' || p[len - 1] == ' ' || p[len - 1] == '\t'))
             len--;
         int col = 0;
-        if (len >= 5 && strncmp(p, "edge ", 5) == 0) {
+        if ((len >= 6 && strncmp(p, "river ", 6) == 0) || (len >= 6 && strncmp(p, "range ", 6) == 0)) {
+            if (m->ntlines >= MAX_TLINES)
+                return fail(err, errlen, "too many river/range lines", line);
+            int k = m->ntlines;
+            m->tline_kind[k] = p[1] == 'i' ? TLINE_RIVER : TLINE_RANGE;
+            const char *q = p + 6, *end = p + len;
+            int n = 0, vals[2 * MAX_TLINE_PTS], nv = 0;
+            while (q < end && nv < 2 * MAX_TLINE_PTS) {
+                while (q < end && (*q == ' ' || *q == '\t'))
+                    q++;
+                if (q >= end)
+                    break;
+                char *after;
+                long v = strtol(q, &after, 10);
+                if (after == q || v < 0 || v > 1000)
+                    return fail(err, errlen, "river/range points must be numbers 0..1000", line);
+                vals[nv++] = (int)v;
+                q = after;
+            }
+            n = nv / 2;
+            if (n < 2 || nv % 2)
+                return fail(err, errlen, "river/range needs at least two x y points", line);
+            for (int i = 0; i < n; i++) {
+                m->tline_x[k][i] = (float)vals[2 * i] / 1000.0f;
+                m->tline_y[k][i] = (float)vals[2 * i + 1] / 1000.0f;
+            }
+            m->tline_n[k] = (uint8_t)n;
+            m->ntlines++;
+        } else if (len >= 6 && strncmp(p, "title ", 6) == 0) {
+            size_t n = len - 6 < sizeof m->title - 1 ? len - 6 : sizeof m->title - 1;
+            memcpy(m->title, p + 6, n);
+            m->title[n] = '\0';
+        } else if (len >= 5 && strncmp(p, "edge ", 5) == 0) {
             int a, b;
             char tail;
             char tmp[64];

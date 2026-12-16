@@ -1554,6 +1554,33 @@ static float dist_to_seg2d(float px, float py, float ax, float ay, float bx, flo
 /* Winding river distance + channel half-width in world coordinates [-5, 5]^2 */
 static float sample_river_dist(float wx, float wz, float *out_hw)
 {
+    /* Maps that draw their own rivers ("river" lines, e.g. 黃河 and 長江 on 戰國七雄) replace the default pair:
+     * the first river is the widest, later ones are tributaries. */
+    {
+        const Map *m = &g.s.map;
+        float best = 1e9f, best_ratio = 1e9f, best_hw = 0.1f;
+        int seen = 0;
+        for (int k = 0; k < m->ntlines; k++) {
+            if (m->tline_kind[k] != TLINE_RIVER)
+                continue;
+            float hw = seen == 0 ? 0.11f : seen == 2 ? 0.13f : 0.065f;
+            seen++;
+            for (int i = 0; i + 1 < m->tline_n[k]; i++) {
+                float ax = (m->tline_x[k][i] - 0.5f) * 8.0f, az = (m->tline_y[k][i] - 0.5f) * 8.0f;
+                float bx = (m->tline_x[k][i + 1] - 0.5f) * 8.0f, bz = (m->tline_y[k][i + 1] - 0.5f) * 8.0f;
+                float d = dist_to_seg2d(wx, wz, ax, az, bx, bz);
+                if (d / hw < best_ratio) {
+                    best_ratio = d / hw;
+                    best = d;
+                    best_hw = hw;
+                }
+            }
+        }
+        if (seen > 0) {
+            *out_hw = best_hw;
+            return best;
+        }
+    }
     /* Main river: winds from NW (-4.9, -1.65) curving south of the center compass to SE (4.9, 2.25) */
     float mz = 0.40f * wx + 1.18f * sinf(wx * 0.56f + 0.55f) + 0.34f * sinf(wx * 1.32f - 0.85f) + 0.42f;
     float dmz = 0.40f + 1.18f * 0.56f * cosf(wx * 0.56f + 0.55f) + 0.34f * 1.32f * cosf(wx * 1.32f - 0.85f);
@@ -1620,9 +1647,32 @@ static float corner_huiwen_alpha(float u, float v, float px_w)
     return 1.0f - smoothstepf(0.008f, 0.008f + px_w * 1.4f, d);
 }
 
+static uint32_t ground_sig[2];
+
+static uint32_t scenery_sig(void)
+{
+    const Map *m = &g.s.map;
+    uint32_t h = 2166136261u ^ m->ntlines;
+    for (int k = 0; k < m->ntlines; k++)
+        for (int i = 0; i < m->tline_n[k]; i++) {
+            h = (h ^ (uint32_t)(m->tline_x[k][i] * 1000.0f)) * 16777619u;
+            h = (h ^ (uint32_t)(m->tline_y[k][i] * 1000.0f)) * 16777619u;
+        }
+    return h;
+}
+
 static void ensure_ground_tex(bool gf)
 {
     int idx = gf ? 1 : 0;
+    {
+        int gi = gf ? 1 : 0;
+        uint32_t sig = scenery_sig();
+        if (ground_tex[gi].id != 0 && ground_sig[gi] != sig) {
+            UnloadTexture(ground_tex[gi]);
+            ground_tex[gi].id = 0;
+        }
+        ground_sig[gi] = sig;
+    }
     if (ground_tex[idx].id != 0)
         return;
 
@@ -3409,9 +3459,64 @@ static Vector3 pass_wall_end(int r, int sgn)
 
 /* A ring of ink mountains from one pass's wall to the next, all the way round: the middle of the map is
  * walled in by ranges and the passes are the gates. Hills are left out wherever a road or castle would be. */
+/* One ink hill every so often along polyline pts (world coordinates), skipping roads and castles. */
+static bool hill_spot_clear(Vector3 pt, float rad)
+{
+    const Map *m = &g.s.map;
+    for (int q = 0; q < m->n; q++) {
+        Vector3 cq = castle_pos_3d(q, 0.0f);
+        float dxq = pt.x - cq.x, dzq = pt.z - cq.z;
+        if (dxq * dxq + dzq * dzq < (castle_rad_3d(q) * 1.5f) * (castle_rad_3d(q) * 1.5f))
+            return false;
+        for (int e = 0; e < m->nadj[q]; e++) {
+            int o = m->adj[q][e];
+            if (o <= q)
+                continue;
+            Vector3 co = castle_pos_3d(o, 0.0f);
+            if (dist_to_seg2d(pt.x, pt.z, cq.x, cq.z, co.x, co.z) < rad * 0.62f)
+                return false;
+        }
+    }
+    return true;
+}
+
+/* Mountain ranges written in the map file ("range" lines): a chain of ink hills along each one. */
+static bool draw_map_ranges_3d(void)
+{
+    const Map *m = &g.s.map;
+    bool any = false;
+    float rad = base_rad_3d();
+    for (int k = 0; k < m->ntlines; k++) {
+        if (m->tline_kind[k] != TLINE_RANGE)
+            continue;
+        any = true;
+        for (int i = 0; i + 1 < m->tline_n[k]; i++) {
+            float ax = (m->tline_x[k][i] - 0.5f) * 8.0f, az = (m->tline_y[k][i] - 0.5f) * 8.0f;
+            float bx = (m->tline_x[k][i + 1] - 0.5f) * 8.0f, bz = (m->tline_y[k][i + 1] - 0.5f) * 8.0f;
+            float len = sqrtf((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+            int steps = (int)(len / (rad * 0.75f));
+            if (steps < 1)
+                steps = 1;
+            for (int s2 = 0; s2 < steps; s2++) {
+                float t = (float)s2 / (float)steps;
+                uint32_t hsh = (uint32_t)(k * 977 + i * 131 + s2 * 31 + 7) * 2654435761u;
+                float jr = (float)((hsh >> 8) & 255) / 255.0f, jh = (float)((hsh >> 16) & 255) / 255.0f;
+                float jo = ((float)((hsh >> 24) & 255) / 255.0f - 0.5f) * rad * 0.6f;
+                float nx = -(bz - az) / len, nz = (bx - ax) / len;
+                Vector3 pt = {ax + (bx - ax) * t + nx * jo, 0.0f, az + (bz - az) * t + nz * jo};
+                if (hill_spot_clear(pt, rad))
+                    draw_ink_hill_3d(pt, rad * (0.70f + 0.35f * jr), 0.30f + 0.24f * jh);
+            }
+        }
+    }
+    return any;
+}
+
 static void draw_pass_ranges_3d(void)
 {
     const Map *m = &g.s.map;
+    if (draw_map_ranges_3d())
+        return; /* the map draws its own mountains */
     int ps[MAX_R], np = 0;
     for (int r = 0; r < m->n; r++)
         if (m->kind[r] == KIND_PASS)
@@ -3737,8 +3842,14 @@ static void draw_castle_hud(int r, Rectangle clip)
     float fa = (!focus && point_occluded_by_castle(front3, r)) ? 0.24f : 1.0f;
     char rn[8];
     const char *label = rn;
-    if (is_hq && m->hq_of[r] >= 0 && m->hq_of[r] < g.s.n && g.s.name[m->hq_of[r]][0])
+    char hq_lab[40];
+    if (is_hq && m->hq_of[r] >= 0 && m->hq_of[r] < g.s.n && g.s.name[m->hq_of[r]][0]) {
         label = g.s.name[m->hq_of[r]];
+        if ((unsigned char)m->label[r][0] >= 0x80) { /* a named capital (戰國七雄): show the state too */
+            snprintf(hq_lab, sizeof hq_lab, "%s %s", m->label[r], g.s.name[m->hq_of[r]]);
+            label = hq_lab;
+        }
+    }
     else
         gui_region_name(r, rn);
     float nfsz = fmaxf(FS(15), fminf(FS(17), pr * 0.42f));
