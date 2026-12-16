@@ -41,6 +41,12 @@ int main(void)
         CHECK(m.tline_kind[9] == TLINE_SEA && m.nlabels == 11 && strcmp(m.label_text[0], "秦") == 0);
         CHECK(map_load_grid(&m, "maps/qixiong7.txt", 4, err, sizeof err) == 0 && m.type[4] == REGION_NEUTRAL);
         CHECK(map_load_grid(&m, "maps/qixiong7.txt", 8, err, sizeof err) == -1); /* only seven capitals */
+        /* 三國鼎立 (7 seats), 春秋爭霸 and 楚漢相爭 (8 seats) */
+        CHECK(map_load_grid(&m, "maps/sanguo7.txt", 7, err, sizeof err) == 0 && m.n == 21 && strcmp(m.title, "三國鼎立") == 0);
+        CHECK(map_load_grid(&m, "maps/sanguo7.txt", 3, err, sizeof err) == 0 && m.type[3] == REGION_NEUTRAL);
+        CHECK(map_load_grid(&m, "maps/chunqiu8.txt", 8, err, sizeof err) == 0 && m.n == 20 && m.nlabels > 0);
+        CHECK(map_load_grid(&m, "maps/chuhan8.txt", 8, err, sizeof err) == 0 && m.n == 20);
+        CHECK(map_load_grid(&m, "maps/chuhan8.txt", 2, err, sizeof err) == 0 && m.type[2] == REGION_NEUTRAL);
         CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nriver 1 2\n", 2, err, sizeof err) == -1);
         CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nlabel 5 5 50\n", 2, err, sizeof err) == -1); /* no text */
         CHECK(map_parse_grid(&m, "node 0 1 0 0\nnode 1 2 9 9\nsea -200 0 1200 0 1200 900\n", 2, err, sizeof err) == 0);

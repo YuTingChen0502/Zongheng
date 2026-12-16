@@ -276,6 +276,12 @@ static const char *host_map_path(void)
     static char path[64];
     if (cfg.host_map == 1)
         return "maps/qixiong7.txt";
+    if (cfg.host_map == 3)
+        return "maps/sanguo7.txt";
+    if (cfg.host_map == 4)
+        return "maps/chunqiu8.txt";
+    if (cfg.host_map == 5)
+        return "maps/chuhan8.txt";
     if (cfg.host_map == 2) {
         const char *dir = GetApplicationDirectory();
         const char *pre[2] = {cfg.host_standard ? "std" : "short", cfg.host_standard ? "short" : "std"};
@@ -305,8 +311,8 @@ static void start_host(void)
 static void play_screen(void)
 {
     /* the card grows down from a fixed top, so the tabs stay put when its height changes */
-    float ch = play_tab == 0 ? 734 : 680;
-    Rectangle card = centered(640, 734);
+    float ch = play_tab == 0 ? 798 : 680;
+    Rectangle card = centered(640, 798);
     card.height = FS(ch);
     mcard(card);
     float y = mtitle(card, "開始遊戲");
@@ -350,21 +356,38 @@ static void play_screen(void)
         snprintf(seats, sizeof seats, "%d 人", cfg.host_seats);
         text_center(seats, (Rectangle){minus.x + minus.width, y, plus.x - minus.x - minus.width, FS(54)}, FS(26),
                     C_TEXT);
-        int max_seats = cfg.host_map == 1 ? 7 : MAX_P; /* 戰國七雄 has seven capitals */
+        int max_seats = cfg.host_map == 1 || cfg.host_map == 3 ? 7 : MAX_P; /* 戰國七雄, 三國鼎立: seven capitals */
         if (mbutton(plus, "+", MB_SECONDARY, !waiting && cfg.host_seats < max_seats))
             cfg.host_seats++;
         if (cfg.host_seats > max_seats)
             cfg.host_seats = max_seats;
         y += FS(74);
         text("地圖", x, y + FS(15), FS(M_BODY), C_TEXT);
-        static const char *maps[] = {"逐鹿", "戰國七雄", "舊版"};
-        cfg.host_map = msegment((Rectangle){cx, y, w - FS(110), FS(54)}, maps, 3, cfg.host_map, !waiting);
-        y += FS(74);
+        /* two rows of three; cfg.host_map keeps its old numbers (0 逐鹿, 1 戰國七雄, 2 舊版) for saved settings */
+        static const char *maps1[] = {"逐鹿", "戰國七雄", "三國鼎立"}, *maps2[] = {"春秋爭霸", "楚漢相爭", "舊版"};
+        static const int id1[] = {0, 1, 3}, id2[] = {4, 5, 2};
+        int s1 = -1, s2 = -1;
+        for (int i = 0; i < 3; i++) {
+            if (cfg.host_map == id1[i])
+                s1 = i;
+            if (cfg.host_map == id2[i])
+                s2 = i;
+        }
+        int n1 = msegment((Rectangle){cx, y, w - FS(110), FS(54)}, maps1, 3, s1, !waiting);
+        int n2 = msegment((Rectangle){cx, y + FS(64), w - FS(110), FS(54)}, maps2, 3, s2, !waiting);
+        if (n1 != s1 && n1 >= 0)
+            cfg.host_map = id1[n1];
+        else if (n2 != s2 && n2 >= 0)
+            cfg.host_map = id2[n2];
+        y += FS(74 + 64);
         text("時長", x, y + FS(15), FS(M_BODY), C_TEXT);
         static const char *len[] = {"短局 5 分鐘", "標準 15 分鐘"};
         cfg.host_standard = msegment((Rectangle){cx, y, w - FS(110), FS(54)}, len, 2, cfg.host_standard, !waiting) == 1;
         y += FS(74);
-        const char *hint = cfg.host_map == 1   ? "戰國七雄：七國照歷史位置，最多 7 人，空位由電腦玩家扮演；不對稱，秦有函谷關天險。"
+        const char *hint = cfg.host_map == 1   ? "戰國七雄：七國照歷史位置，最多 7 人，房間裡可選國家；不對稱，秦有函谷關天險。"
+                           : cfg.host_map == 3 ? "三國鼎立：赤壁前夕，曹、孫、劉與四方諸侯，最多 7 人；3 人就是三國。房間裡可選勢力。"
+                           : cfg.host_map == 4 ? "春秋爭霸：晉楚爭霸，八國剛好 8 人；鄭、宋夾在晉楚之間。房間裡可選國家。"
+                           : cfg.host_map == 5 ? "楚漢相爭：項羽分封天下後，2 人就是楚漢對決，最多 8 人。房間裡可選國家。"
                            : cfg.host_map == 2 && !host_map_path() ? "舊版地圖沒有這個人數，會改用逐鹿。"
                                                                    : "空位由電腦玩家補上。建立後，其他人在「加入房間」輸入你畫面上的位址。";
         text_wrap(hint, x, y, FS(M_HINT), w, mhint(), true);

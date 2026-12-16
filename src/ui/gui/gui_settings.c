@@ -92,7 +92,7 @@ void config_load(void)
         else if (strcmp(k, "host_standard") == 0)
             cfg.host_standard = atoi(v) != 0;
         else if (strcmp(k, "host_map") == 0)
-            cfg.host_map = clampi(atoi(v), 0, 2);
+            cfg.host_map = clampi(atoi(v), 0, 5);
         else if (strcmp(k, "host_port") == 0)
             cfg.host_port = clampi(atoi(v), 1024, 65535);
     }

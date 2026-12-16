@@ -218,7 +218,8 @@ typedef struct {
     int quality;              /* QUALITY_* (畫質) */
     int host_seats;           /* 建立房間 */
     bool host_standard;
-    int host_map; /* 0 逐鹿 (maps/short<n>, std<n>), 1 戰國七雄 (maps/qixiong7.txt), 2 舊版 (maps/classic/) */
+    int host_map; /* 0 逐鹿 (maps/short<n>, std<n>), 1 戰國七雄, 2 舊版 (maps/classic/), 3 三國鼎立, 4 春秋爭霸,
+                   * 5 楚漢相爭 (maps/qixiong7, sanguo7, chunqiu8, chuhan8) */
     int host_port;
 } GuiConfig;
 extern GuiConfig cfg;
