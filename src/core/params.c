@@ -29,6 +29,8 @@ void params_standard(Params *p, int players)
     p->merit_coeff = 30;
     p->defect_expose_ticks = SEC(20);
     p->hq_protect_ticks = SEC(60);
+    p->hq_defense_pct = 150;
+    p->last_castle_mult = 2;
     p->idle_ticks = SEC(30);
     p->hand_max = 2;
     p->watch_ticks = SEC(20);
@@ -47,12 +49,14 @@ void params_short(Params *p, int players)
     p->endgame_ticks = SEC(90);
     p->endgame_mult = 2;
     p->territory_centi = 1 * CENTI;
-    p->spawn_interval = SEC(4);
+    p->spawn_interval = SEC(6);
     p->city_cap = 20;
-    p->march_ticks = SEC(4);
+    p->march_ticks = SEC(7);
     p->merit_coeff = 30;
     p->defect_expose_ticks = SEC(15);
     p->hq_protect_ticks = SEC(60);
+    p->hq_defense_pct = 150;
+    p->last_castle_mult = 2;
     p->idle_ticks = SEC(30);
     p->hand_max = 2;
     p->watch_ticks = SEC(15);
@@ -75,6 +79,8 @@ const ParamField params_fields[] = {
     F(merit_coeff, "戰功係數", PF_COUNT, 0, 500, 5, false),
     F(defect_expose_ticks, "倒戈曝光時長", PF_TICKS, 0, SEC(120), SEC(1), false),
     F(hq_protect_ticks, "主城開局保護", PF_TICKS, 0, SEC(600), SEC(5), false),
+    F(hq_defense_pct, "主城防禦加成", PF_PCT, 100, 300, 10, false),
+    F(last_castle_mult, "單城產兵倍率", PF_COUNT, 1, 4, 1, false),
     F(territory_centi, "城池每秒得分", PF_CENTI, 0, 100 * CENTI, 25, false),
     F(match_ticks, "對局長度", PF_TICKS, SEC(10), SEC(3600), SEC(30), false),
     F(endgame_ticks, "收網時長", PF_TICKS, 0, SEC(3600), SEC(10), false),

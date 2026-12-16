@@ -11,12 +11,6 @@ node 8 T 595 665 N3
 node 9 T 405 665 N4
 node 10 T 310 500 N5
 node 11 T 405 335 N6
-edge 0 1
-edge 1 2
-edge 2 3
-edge 3 4
-edge 4 5
-edge 5 0
 edge 0 11
 edge 0 6
 edge 1 6

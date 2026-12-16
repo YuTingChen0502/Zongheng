@@ -54,22 +54,67 @@ static bool closed(const BotView *v, int r)
            v->w->tick + v->p->cmd_delay + v->p->march_ticks < v->p->hq_protect_ticks;
 }
 
-/* Is region r worth walking to for me standing with `strength` units? */
-static bool goal(const BotView *v, int r, int strength)
+/* Strongest visible enemy side in r (full info if visible, otherwise only spotlit players per R6.2). */
+static int visible_strongest_other(const World *w, const View *view, int n, int r, int me, int *size)
+{
+    int count[MAX_P] = {0}, best = NO_PLAYER;
+    int mine = engine_side_of(w, r, me);
+    bool vis = view->visible[r];
+    for (int k = 0; k < n; k++) {
+        if (!vis && !view->spotlit[k])
+            continue;
+        int u = w->region[r].units[k];
+        int s = engine_side_of(w, r, k);
+        if (u && s != mine && !bot_allied(w, k, me))
+            count[s] += u;
+    }
+    *size = 0;
+    for (int s = 0; s < n; s++)
+        if (count[s] > *size) {
+            *size = count[s];
+            best = s;
+        }
+    return best;
+}
+
+/* Effective strength needed to beat an HQ defender with hq_defense_pct bonus. */
+static int effective_def(const BotView *v, int r, int enemy)
+{
+    const Map *m = v->m;
+    const Region *g = &v->w->region[r];
+    int pct = v->p->hq_defense_pct > 100 ? v->p->hq_defense_pct : 100;
+    if (enemy > 0 && pct > 100 && m->type[r] == REGION_HQ && m->hq_of[r] >= 0 && g->owner == m->hq_of[r])
+        return (enemy * pct + 99) / 100;
+    return enemy;
+}
+
+/* Is region r worth walking to for me standing with `strength` units? Obeys fog of war (R6.1/R6.2). */
+static bool goal(const BotView *v, const View *view, int r, int strength)
 {
     const Region *g = &v->w->region[r];
     if (closed(v, r))
         return false;
-    int enemy;
-    bot_strongest_other(v->w, v->n, r, v->me, &enemy);
-    int def = enemy + g->neutral_units;
-    if (def > 0)
-        return def < strength;         /* only pick fights we win */
-    return g->owner != v->me && !(g->owner >= 0 && bot_allied(v->w, g->owner, v->me));
+    bool friendly_owner = g->owner == v->me || (g->owner >= 0 && bot_allied(v->w, g->owner, v->me));
+    int enemy = 0;
+    visible_strongest_other(v->w, view, v->n, r, v->me, &enemy);
+    if (view->visible[r]) {
+        int def = effective_def(v, r, enemy) + g->neutral_units;
+        if (def > 0)
+            return def < strength;         /* only pick fights we win */
+        return !friendly_owner;
+    }
+    /* Fogged region: only ownership and spotlit units are public (R6.2).
+     * Never peek at hidden garrisons; assume unspotted regions still hold a garrison. */
+    if (friendly_owner && enemy == 0)
+        return false;
+    int est = enemy > 0 ? effective_def(v, r, enemy)
+            : g->owner == NO_PLAYER ? v->p->neutral_units
+            : effective_def(v, r, v->p->start_units);
+    return est < strength;
 }
 
 /* First step from `from` toward the nearest goal (BFS over the map), or -1. */
-static int next_step(const BotView *v, int from, int strength)
+static int next_step(const BotView *v, const View *view, int from, int strength)
 {
     int prev[MAX_R], queue[MAX_R], head = 0, tail = 0;
     for (int r = 0; r < v->m->n; r++)
@@ -78,7 +123,7 @@ static int next_step(const BotView *v, int from, int strength)
     queue[tail++] = from;
     while (head < tail) {
         int r = queue[head++];
-        if (r != from && goal(v, r, strength)) {
+        if (r != from && goal(v, view, r, strength)) {
             while (prev[r] != from)
                 r = prev[r];
             return r;
@@ -121,9 +166,8 @@ static void simple(const BotIO *io, uint8_t op, int a, int b)
 }
 
 /* A deliberately simple strategy (P0): about every 2 seconds (at a random tick) each stack walks toward the nearest
- * object, unowned territory, or weaker enemy. Bots let anyone join them; a bot facing a
- * stronger side asks to join it instead of dying, and in the endgame it may defect
- * (R1.3 pushes alliances apart). It reads the full world (no fog) for now. */
+ * unowned territory or weaker enemy using only its fog-of-war View (R6.1/R6.2). Bots let anyone join them; a bot
+ * facing a stronger side asks to join it instead of dying, and in the endgame it may defect (R1.3). */
 void bot_decide(const BotView *v, const BotIO *io)
 {
     const World *w = v->w;
@@ -143,21 +187,24 @@ void bot_decide(const BotView *v, const BotIO *io)
     if (rng_below(v->rng, 2 * TICKS_PER_SEC) != 0)
         return;
 
-    if (v->nhand > 0 && io->card) { /* use cards as they come: watch the biggest foreign stack, tap whoever is talking */
+    View view;
+    make_view(w, m, me, &view);
+
+    if (v->nhand > 0 && io->card) { /* watch a fogged enemy castle (no peeking), or tap an active secret line */
         int kind = v->hand[0], a = -1, b = -1;
         if (kind == CARD_WATCH) {
-            int best = 0;
-            a = m->hq[me];
+            int cand[MAX_R], nc = 0;
             for (int r = 0; r < m->n; r++) {
-                int units = 0;
-                for (int k = 0; k < n; k++)
-                    if (k != me && !bot_allied(w, k, me))
-                        units += w->region[r].units[k];
-                if (units > best) {
-                    best = units;
-                    a = r;
-                }
+                int o = w->region[r].owner;
+                if (!view.visible[r] && o >= 0 && o != me && !bot_allied(w, o, me))
+                    cand[nc++] = r;
             }
+            if (nc == 0) {
+                for (int r = 0; r < m->n; r++)
+                    if (!view.visible[r])
+                        cand[nc++] = r;
+            }
+            a = nc > 0 ? cand[rng_below(v->rng, (uint32_t)nc)] : m->hq[me];
         } else {
             for (int k = 0; k < n && a < 0; k++)
                 if (k != me && w->line[k] > k && w->line[k] != me) {
@@ -219,7 +266,7 @@ void bot_decide(const BotView *v, const BotIO *io)
                 continue;
             }
         }
-        int step = next_step(v, r, mine - keep);
+        int step = next_step(v, &view, r, mine - keep);
         if (step < 0)
             continue;
         io->move(io->ctx, r, units - keep, step);

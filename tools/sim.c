@@ -142,6 +142,7 @@ int main(int argc, char **argv)
     rng_seed(&shuffle, seed0 ^ 0x5EA75EA7ULL);
     double score[MAX_P] = {0}, wins[MAX_P] = {0}, rank[MAX_P] = {0}, merit[MAX_P] = {0}, units[MAX_P] = {0};
     double fights = 0, captures = 0, joins = 0, defects = 0, merit_all = 0, score_all = 0;
+    double elim_total = 0, early_end = 0;
     static World w;
     static TickInput in;
     static Seat seat[MAX_P];
@@ -234,6 +235,11 @@ int main(int argc, char **argv)
             score_all += w.score[k] / 100.0;
         }
         fights += st.fights;
+        int el = 0;
+        for (int k = 0; k < n; k++)
+            el += w.eliminated[k];
+        elim_total += el;
+        early_end += w.tick < p.match_ticks;
         if (verbose)
             printf("game %d: winner %c with %.2f\n", g, 'A' + order[0], w.score[order[0]] / 100.0);
     }
@@ -259,5 +265,7 @@ int main(int argc, char **argv)
     printf("per match: fights %.1f, captures %.1f, joins %.1f, defects %.1f; merit is %.0f%% of all points\n",
            fights / games, captures / games, joins / games, defects / games,
            score_all > 0 ? 100.0 * merit_all / score_all : 0);
+    printf("eliminated %.2f/%d per match, early end %.0f%%\n",
+           elim_total / games, n, 100.0 * early_end / games);
     return 0;
 }

@@ -693,28 +693,44 @@ static int side_players(const World *w, int r, int s, int players, int *order)
     return n;
 }
 
-/* R5.3-R5.5: every side (including neutral garrison) loses as many units as the second-largest side has. */
-static void resolve_fight(World *w, const Params *p, int r, const uint16_t peace[MAX_P], uint32_t defector_mask,
-                          Events *out)
+/* R5.3-R5.6: every side (including neutral garrison) loses effective strength equal to the
+ * second-largest side. When an HQ's original owner still owns and fights in it, that side
+ * fights at hq_defense_pct% effective strength (100 = no bonus). */
+static void resolve_fight(World *w, const Map *m, const Params *p, int r, const uint16_t peace[MAX_P],
+                          uint32_t defector_mask, Events *out)
 {
     Region *g = &w->region[r];
     int count[MAX_P];
     side_counts(w, r, p->players, peace, count);
-    int first = 0, second = 0;
+
+    int hq_pct = p->hq_defense_pct > 100 ? p->hq_defense_pct : 100;
+    int def_side = NO_PLAYER;
+    if (hq_pct > 100 && m->type[r] == REGION_HQ && m->hq_of[r] >= 0 && g->owner == m->hq_of[r]) {
+        int o_side = engine_side_of(w, r, g->owner);
+        if (count[o_side] > 0)
+            def_side = o_side;
+    }
+
+    int mult[MAX_P];
+    int64_t eff[MAX_P];
+    int64_t first_eff = 0, second_eff = 0;
     for (int s = 0; s < p->players; s++) {
-        if (count[s] > first) {
-            second = first;
-            first = count[s];
-        } else if (count[s] > second) {
-            second = count[s];
+        mult[s] = (s == def_side) ? hq_pct : 100;
+        eff[s] = (int64_t)count[s] * mult[s];
+        if (eff[s] > first_eff) {
+            second_eff = first_eff;
+            first_eff = eff[s];
+        } else if (eff[s] > second_eff) {
+            second_eff = eff[s];
         }
     }
     int neutral = g->neutral_units;
-    if (neutral > first) {
-        second = first;
-        first = neutral;
-    } else if (neutral > second) {
-        second = neutral;
+    int64_t neutral_eff = (int64_t)neutral * 100;
+    if (neutral_eff > first_eff) {
+        second_eff = first_eff;
+        first_eff = neutral_eff;
+    } else if (neutral_eff > second_eff) {
+        second_eff = neutral_eff;
     }
 
     int survivor = NO_PLAYER;
@@ -726,7 +742,15 @@ static void resolve_fight(World *w, const Params *p, int r, const uint16_t peace
     for (int s = 0; s < p->players; s++) {
         if (!count[s])
             continue;
-        int loss = count[s] < second ? count[s] : second;
+        int loss;
+        if (eff[s] <= second_eff) {
+            loss = count[s];
+        } else {
+            int64_t l = (second_eff + mult[s] - 1) / mult[s];
+            if (l >= count[s])
+                l = count[s] - 1;
+            loss = (int)l;
+        }
         if (count[s] - loss > 0)
             survivor = s;
         /* R5.4 share the loss by fighting units, remainder from the leader in join order */
@@ -739,7 +763,15 @@ static void resolve_fight(World *w, const Params *p, int r, const uint16_t peace
             w->region[r].units[order[i]] = (uint16_t)(w->region[r].units[order[i]] - share[i]);
     }
     if (neutral > 0) {
-        int nloss = neutral < second ? neutral : second;
+        int nloss;
+        if (neutral_eff <= second_eff) {
+            nloss = neutral;
+        } else {
+            int64_t l = (second_eff + 99) / 100;
+            if (l >= neutral)
+                l = neutral - 1;
+            nloss = (int)l;
+        }
         g->neutral_units = (uint16_t)(neutral - nloss);
     }
 
@@ -783,11 +815,11 @@ static void step_fights(World *w, const Map *m, const Params *p, Scratch *sc, Ev
         int count[MAX_P];
         int fighting = side_counts(w, r, p->players, sc->peace[r], count) + (g->neutral_units > 0 ? 1 : 0);
         if (sc->fight[r] && fighting >= 2)
-            resolve_fight(w, p, r, sc->peace[r], sc->defector_mask[r], out);
+            resolve_fight(w, m, p, r, sc->peace[r], sc->defector_mask[r], out);
         int only;
         int total_sides = sides_in(w, r, p->players, &only) + (g->neutral_units > 0 ? 1 : 0);
         if (total_sides >= 2)
-            resolve_fight(w, p, r, zero_peace, sc->defector_mask[r], out);
+            resolve_fight(w, m, p, r, zero_peace, sc->defector_mask[r], out);
     }
 }
 
@@ -812,12 +844,26 @@ static void step_economy(World *w, const Map *m, const Params *p, Events *out)
         emit(out, EV_CAPTURE, r, side, NO_PLAYER, got_card);
     }
 
-    /* 2. per-castle auto-spawn up to city_cap when uncontested */
-    if (p->spawn_interval > 0 && (w->tick + 1) % p->spawn_interval == 0) {
+    /* 2. per-castle auto-spawn up to city_cap when uncontested.
+     * After HQ opening protection ends, a player down to their last castle spawns faster. */
+    if (p->spawn_interval > 0) {
+        int owned[MAX_P] = {0};
+        for (int r = 0; r < m->n; r++) {
+            int o = w->region[r].owner;
+            if (o >= 0 && o < p->players)
+                owned[o]++;
+        }
+        int fast = p->last_castle_mult > 1 ? p->spawn_interval / p->last_castle_mult : p->spawn_interval;
+        if (fast < 1)
+            fast = 1;
+        bool boost_active = w->tick >= p->hq_protect_ticks;
         for (int r = 0; r < m->n; r++) {
             Region *g = &w->region[r];
             int o = g->owner;
             if (o < 0 || o >= p->players || g->neutral_units > 0)
+                continue;
+            int iv = (boost_active && owned[o] == 1) ? fast : p->spawn_interval;
+            if ((w->tick + 1) % iv != 0)
                 continue;
             bool enemy_present = false;
             for (int k = 0; k < p->players; k++)
