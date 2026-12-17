@@ -1,14 +1,15 @@
 highlights:
-  tick    89  fight in 雁門關, winner A
-  tick    93  fight in 龍門關, winner D
-  tick    94  fight in 玉門關, winner C
-  tick   104  fight in 劍門關, winner B
-  tick   206  fight in 柳營, winner D
-  tick   207  fight in 松岡, winner A
-  tick   207  fight in 柳營, winner C
-  tick   236  fight in 桃渡, winner B
-replay: 4 players, seed c5507e7606db8a22, 952 records, tick 240/240, fingerprint 1140226eab0a12a6
-  A score 214.00 units 15
-  B score 190.00 units 13
-  C score 224.00 units 18
-  D score 194.00 units 12
+  tick    87  fight in 龍門關, winner D
+  tick    90  fight in 玉門關, winner C
+  tick    91  fight in 劍門關, winner B
+  tick    93  fight in 雁門關, winner A
+  tick   206  fight in 松岡, winner A
+  tick   210  fight in 桃渡, winner B
+  tick   210  fight in 柳營, winner D
+  tick   212  fight in 柳營, winner C
+  tick   229  D joins C in 柳營
+replay: 4 players, seed 0800cbc2879044b0, 952 records, tick 240/240, fingerprint a96fe98d672ac99f
+  A score 212.00 units 15
+  B score 212.00 units 15
+  C score 222.00 units 18
+  D score 200.00 units 12

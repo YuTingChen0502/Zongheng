@@ -30,6 +30,12 @@ static Cmd *add(int k, uint8_t op)
     return c;
 }
 static void allow(int k, int who) { Cmd *c = add(k, CMD_ALLOW); c->u.allow.add = 1; c->u.allow.player = (uint8_t)who; }
+/* set a pact up directly (R4.1): a camp of two */
+static void pact(int a, int b)
+{
+    w.allow[a] |= 1u << b;
+    w.allow[b] |= 1u << a;
+}
 static void join(int k, int leader, int r) { Cmd *c = add(k, CMD_JOIN); c->u.join.leader = (uint8_t)leader; c->u.join.region = (uint8_t)r; }
 static void line(int k, int peer, int open) { Cmd *c = add(k, CMD_LINE); c->u.line.peer = (uint8_t)peer; c->u.line.open = (uint8_t)open; }
 static void depart(int k, int from, int count, uint16_t id, int dest)
@@ -90,7 +96,7 @@ int main(void)
     CHECK(count_events(EV_ASK) == 1 && engine_asking(&w, 1, 0) && w.intent[1].leader == 0);
     allow(0, 1);
     step();
-    CHECK(!engine_asking(&w, 1, 0) && ((w.allow[0] >> 1) & 1) && w.intent[1].leader == 0);
+    CHECK(!engine_asking(&w, 1, 0) && engine_allied(&w, 0, 1) && engine_allied(&w, 1, 0));
     depart(1, 2, 3, 21, 3);
     step();
     run_until(w.tick + p.march_ticks - 1);
@@ -120,42 +126,57 @@ int main(void)
     step();
     CHECK(((w.allow[0] >> 1) & 1) && ((w.allow[1] >> 0) & 1) && !engine_asking(&w, 1, 0) && !engine_asking(&w, 0, 1));
 
-    /* R4.8 a permission holds until the one it was given to defects */
+    /* R4.8 granting without a request changes nothing */
     reset();
     allow(0, 1);
-    allow(2, 1);
     step();
+    CHECK(!engine_allied(&w, 0, 1));
+
+    /* R4.1 one camp: 0+1 and then 1+2 makes 0 and 2 allies too; a defector leaves the whole camp */
+    reset();
+    pact(0, 1);
+    w.region[3].units[2] = 1;
+    w.region[2].units[1] = 1;
+    join(2, 1, 2);
+    step();
+    allow(1, 2);
+    step();
+    CHECK(engine_allied(&w, 0, 2) && engine_allied(&w, 2, 0) && engine_allied(&w, 1, 2));
     add(1, CMD_DEFECT);
     step();
-    CHECK(!((w.allow[0] >> 1) & 1) && !((w.allow[2] >> 1) & 1));
+    CHECK(!engine_allied(&w, 0, 1) && !engine_allied(&w, 2, 1) && engine_allied(&w, 0, 2));
 
-    /* With permission, same-region join succeeds and captures for leader */
+    /* R6.1 allies share sight: p1's castle and its neighbours show for p0 */
+    reset();
+    View sv;
+    make_view(&w, &m, 0, &sv);
+    CHECK(!sv.visible[6]);
+    pact(0, 1);
+    make_view(&w, &m, 0, &sv);
+    CHECK(sv.visible[6] && sv.visible[5]);
+
+    /* R4.2 allies in one castle are one side; the castle's owner leads it, and keeps it */
     reset();
     w.region[3].neutral_units = 0;
-    w.region[3].units[0] = 2;
-    w.region[3].units[1] = 3;
-    allow(0, 1);
-    join(1, 0, 3);
-    step();
-    int a = engine_alliance_at(&w, 3, 1);
-    CHECK(a >= 0 && w.alliance[a].leader == 0 && engine_side_of(&w, 3, 1) == 0);
-    CHECK(w.region[3].owner == 0);
-
-    /* a teammate's territory never re-captures */
     w.region[3].owner = 1;
+    w.region[3].units[0] = 3;
+    w.region[3].units[1] = 2;
+    pact(0, 1);
     step();
+    int a = engine_alliance_at(&w, 3, 0);
+    CHECK(a >= 0 && w.alliance[a].leader == 1 && engine_side_of(&w, 3, 0) == 1 && count_events(EV_FIGHT) == 0);
     CHECK(w.region[3].owner == 1);
 
-    /* R4.4 the leader moves 1 of 2; the member's units all go along; 1 stays behind alone */
-    depart(0, 3, 1, 9, 2);
+    /* R4.4 everyone moves only their own units; an ally guarding a castle does not take it */
+    depart(1, 3, 2, 9, 2);
     step();
-    CHECK(w.region[3].units[0] == 1 && w.region[3].units[1] == 0);
-    CHECK(w.alliance[a].region == MARCHING);
-    run_until(w.tick + p.march_ticks - 1);
-    reveal(0, 9, 2);
+    CHECK(w.region[3].units[0] == 3 && w.region[3].units[1] == 0);
     step();
-    CHECK(w.region[2].units[0] == 1 && w.region[2].units[1] == 3);
-    CHECK(engine_side_of(&w, 2, 1) == 0 && engine_alliance_at(&w, 3, 0) < 0);
+    CHECK(w.region[3].owner == 1 && engine_alliance_at(&w, 3, 0) < 0);
+    run_until(w.tick + p.march_ticks - 2);
+    reveal(1, 9, 2);
+    step();
+    CHECK(w.region[2].units[1] == 2);
 
     /* R5.3 + R5.4 + R5.5: alliance (p0 2, p1 3) against p2's 4. The alliance loses 4:
      * by units 4*2/5=1 and 4*3/5=2, the leftover 1 to the leader -> p0 0, p1 1.
@@ -185,8 +206,7 @@ int main(void)
     w.region[3].neutral_units = 0;
     w.region[3].units[0] = 4;
     w.region[3].units[1] = 2;
-    allow(0, 1);
-    join(1, 0, 3);
+    pact(0, 1);
     step();
     CHECK(engine_alliance_at(&w, 3, 1) >= 0);
     int64_t s0_before = w.score[0];
@@ -201,13 +221,12 @@ int main(void)
     make_view(&w, &m, 2, &dv);
     CHECK(dv.spotlit[1]);
 
-    /* R4.2 join on arrival: intent first, then march in peacefully; no fight */
+    /* R4.2 allies march into each other's castles peacefully; no fight */
     reset();
     w.region[3].neutral_units = 0;
     w.region[3].units[0] = 2;
     w.region[2].units[1] = 2;
-    allow(0, 1);
-    join(1, 0, 3);
+    pact(0, 1);
     depart(1, 2, 2, 4, 3);
     step();
     run_until(p.march_ticks);

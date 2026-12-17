@@ -1,305 +1,231 @@
 highlights:
-  tick    89  fight in 玉門關, winner C
-  tick    90  fight in 雁門關, winner A
-  tick    91  fight in 劍門關, winner B
-  tick    92  fight in 虎牢關, winner E
-  tick   106  fight in 龍門關, winner D
-  tick   108  fight in 潼關, winner F
-  tick   206  fight in 松岡, winner A
-  tick   210  fight in 竹溪, winner E
-  tick   224  fight in 柳營, winner C
-  tick   229  fight in 桃渡, winner B
-  tick   243  fight in 竹溪, winner F
-  tick   250  fight in 鳳都, winner -
-  tick   272  fight in 桃渡, winner -
-  tick   272  fight in 楓林, winner A
-  tick   275  fight in 柳營, winner -
-  tick   279  fight in 天京, winner -
-  tick   287  fight in 楓林, winner F
-  tick   294  fight in 竹溪, winner E
-  tick   303  fight in 龍門關, winner D
-  tick   304  B joins C in 玉門關
-  tick   304  fight in 龍城, winner -
-  tick   325  A joins B in 劍門關
-  tick   325  fight in 楓林, winner F
-  tick   329  D joins C in 玉門關
-  tick   329  fight in 梅嶺, winner D
-  tick   332  C joins B in 劍門關
-  tick   332  fight in 柳營, winner C
-  tick   334  fight in 楓林, winner F
-  tick   336  fight in 玉門關, winner C
-  tick   343  fight in 松岡, winner B
-  tick   350  fight in 玉門關, winner C
-  tick   353  E joins F in 潼關
-  tick   353  fight in 梅嶺, winner E
-  tick   353  fight in 劍門關, winner B
-  tick   356  fight in 桃渡, winner -
-  tick   368  fight in 鳳都, winner -
-  tick   370  A joins F in 楓林
-  tick   371  fight in 鳳都, winner -
-  tick   377  fight in 梅嶺, winner E
-  tick   382  fight in 楓林, winner F
-  tick   383  fight in 虎牢關, winner E
-  tick   384  fight in 天京, winner B
-  tick   388  fight in 竹溪, winner -
-  tick   397  fight in 天京, winner -
-  tick   403  fight in 柳營, winner D
-  tick   410  fight in 鳳都, winner C
-  tick   416  fight in 天京, winner A
-  tick   422  E joins D in 龍門關
-  tick   426  C joins D in 龍門關
-  tick   426  fight in 龍城, winner F
-  tick   427  fight in 龍城, winner F
-  tick   446  B joins A in 天京
-  tick   446  fight in 雁門關, winner A
-  tick   446  fight in 龍城, winner E
-  tick   447  D joins C in 玉門關
-  tick   447  fight in 梅嶺, winner D
-  tick   458  fight in 龍城, winner F
-  tick   460  A joins B in 劍門關
-  tick   460  fight in 楓林, winner F
-  tick   462  fight in 雁門關, winner A
-  tick   462  fight in 天京, winner A
-  tick   464  fight in 天京, winner B
-  tick   482  fight in 雁門關, winner A
-  tick   493  fight in 龍城, winner A
-  tick   496  F joins E in 竹溪
-  tick   509  fight in 龍城, winner B
-  tick   511  fight in 龍城, winner E
-  tick   514  fight in 虎牢關, winner E
-  tick   514  fight in 龍城, winner F
-  tick   515  C joins F in 龍城
-  tick   515  fight in 潼關, winner F
-  tick   515  fight in 龍城, winner F
-  tick   518  fight in 龍城, winner C
-  tick   539  fight in 玉門關, winner C
-  tick   539  fight in 鳳都, winner C
-  tick   543  B joins E in 虎牢關
-  tick   543  fight in 雁門關, winner A
-  tick   547  fight in 雁門關, winner C
-  tick   558  fight in 鳳都, winner -
-  tick   559  fight in 雁門關, winner -
-  tick   563  fight in 龍城, winner F
-  tick   564  fight in 潼關, winner D
-  tick   577  fight in 龍城, winner -
-  tick   587  F joins D in 潼關
-  tick   587  fight in 虎牢關, winner E
-  tick   590  fight in 虎牢關, winner -
-  tick   598  fight in 雁門關, winner A
-  tick   600  C joins B in 劍門關
-  tick   600  fight in 雁門關, winner A
+  tick    86  fight in 劍門關, winner B
+  tick    89  fight in 虎牢關, winner E
+  tick    92  fight in 潼關, winner F
+  tick   107  fight in 雁門關, winner A
+  tick   118  fight in 龍門關, winner D
+  tick   124  fight in 玉門關, winner C
+  tick   206  fight in 梅嶺, winner D
+  tick   209  fight in 松岡, winner B
+  tick   209  fight in 梅嶺, winner E
+  tick   214  fight in 楓林, winner F
+  tick   231  fight in 楓林, winner A
+  tick   233  D joins E in 梅嶺
+  tick   238  fight in 桃渡, winner C
+  tick   273  fight in 松岡, winner B
+  tick   275  fight in 柳營, winner D
+  tick   287  fight in 竹溪, winner E
+  tick   291  fight in 柳營, winner C
+  tick   293  F joins E in 竹溪
+  tick   294  C joins B in 劍門關
+  tick   318  fight in 楓林, winner A
+  tick   320  fight in 楓林, winner F
+  tick   321  fight in 松岡, winner -
+  tick   327  fight in 松岡, winner -
+  tick   351  fight in 柳營, winner C
+  tick   359  fight in 柳營, winner D
+  tick   367  fight in 楓林, winner A
+  tick   390  fight in 龍城, winner -
+  tick   391  fight in 龍城, winner -
+  tick   400  fight in 龍城, winner E
+  tick   409  fight in 潼關, winner F
+  tick   410  fight in 潼關, winner F
+  tick   418  fight in 玉門關, winner C
+  tick   419  fight in 柳營, winner D
+  tick   426  fight in 鳳都, winner -
+  tick   433  fight in 雁門關, winner A
+  tick   436  fight in 鳳都, winner -
+  tick   441  fight in 雁門關, winner A
+  tick   445  fight in 鳳都, winner -
+  tick   447  fight in 楓林, winner A
+  tick   447  fight in 雁門關, winner A
+  tick   447  fight in 天京, winner -
+  tick   458  fight in 雁門關, winner A
+  tick   458  fight in 天京, winner B
+  tick   460  fight in 天京, winner E
+  tick   463  fight in 鳳都, winner -
+  tick   464  fight in 柳營, winner D
+  tick   465  fight in 柳營, winner C
+  tick   465  fight in 鳳都, winner -
+  tick   478  fight in 天京, winner E
+  tick   485  fight in 天京, winner E
+  tick   513  fight in 鳳都, winner C
+  tick   517  fight in 玉門關, winner C
+  tick   524  fight in 玉門關, winner E
+  tick   524  fight in 鳳都, winner C
+  tick   532  fight in 天京, winner E
+  tick   540  fight in 鳳都, winner C
+  tick   555  fight in 柳營, winner C
+  tick   555  fight in 鳳都, winner C
+  tick   564  fight in 楓林, winner A
+  tick   567  fight in 楓林, winner A
+  tick   570  fight in 天京, winner E
+  tick   574  fight in 天京, winner -
+  tick   577  fight in 潼關, winner F
+  tick   577  fight in 天京, winner A
+  tick   578  fight in 天京, winner C
+  tick   580  fight in 天京, winner C
+  tick   591  fight in 鳳都, winner C
+  tick   593  fight in 桃渡, winner C
   tick   600  fight in 鳳都, winner C
-  tick   606  fight in 桃渡, winner -
-  tick   606  fight in 雁門關, winner B
-  tick   607  fight in 雁門關, winner A
-  tick   609  fight in 玉門關, winner C
-  tick   610  fight in 龍城, winner C
-  tick   614  fight in 龍城, winner -
-  tick   638  B joins C in 鳳都
-  tick   638  F joins B in 天京
-  tick   663  A joins B in 松岡
-  tick   670  fight in 虎牢關, winner D
-  tick   671  B defects in 鳳都
-  tick   671  B defects in 天京
-  tick   671  B defects in 天京
-  tick   671  fight in 雁門關, winner B
-  tick   671  fight in 天京, winner B
-  tick   671  fight in 鳳都, winner C
-  tick   676  fight in 雁門關, winner B
-  tick   679  fight in 玉門關, winner C
-  tick   679  fight in 鳳都, winner C
-  tick   681  fight in 鳳都, winner C
-  tick   698  fight in 松岡, winner B
-  tick   707  B defects in 雁門關
-  tick   707  fight in 雁門關, winner B
-  tick   719  fight in 鳳都, winner C
-  tick   731  fight in 鳳都, winner D
-  tick   746  E defects in 潼關
-  tick   746  E defects in 潼關
-  tick   746  F defects in 潼關
-  tick   746  F defects in 潼關
-  tick   746  fight in 虎牢關, winner D
-  tick   746  fight in 潼關, winner D
-  tick   746  fight in 潼關, winner E
-  tick   756  A joins B in 雁門關
-  tick   757  F is refused by B in 雁門關
-  tick   757  fight in 雁門關, winner B
-  tick   757  fight in 虎牢關, winner -
-  tick   764  fight in 虎牢關, winner B
-  tick   779  F is refused by B in 雁門關
-  tick   779  fight in 雁門關, winner B
-  tick   782  fight in 雁門關, winner A
-  tick   784  fight in 雁門關, winner F
-  tick   785  fight in 龍城, winner B
-  tick   794  fight in 劍門關, winner B
-  tick   794  fight in 鳳都, winner -
-  tick   797  D joins B in 虎牢關
-  tick   797  fight in 玉門關, winner C
-  tick   797  fight in 龍城, winner D
-  tick   799  fight in 鳳都, winner -
-  tick   805  fight in 龍城, winner D
-  tick   810  C joins F in 潼關
-  tick   810  fight in 鳳都, winner C
-  tick   812  fight in 楓林, winner B
-  tick   812  fight in 雁門關, winner B
-  tick   825  fight in 鳳都, winner -
-  tick   836  fight in 雁門關, winner B
+  tick   602  A joins B in 松岡
+  tick   631  fight in 柳營, winner C
+  tick   635  fight in 天京, winner C
+  tick   636  fight in 楓林, winner A
+  tick   636  fight in 鳳都, winner C
+  tick   638  fight in 楓林, winner A
+  tick   639  fight in 楓林, winner A
+  tick   640  fight in 柳營, winner C
+  tick   644  fight in 玉門關, winner E
+  tick   644  fight in 龍城, winner E
+  tick   655  fight in 楓林, winner A
+  tick   660  fight in 柳營, winner C
+  tick   660  fight in 龍城, winner E
+  tick   661  fight in 楓林, winner -
+  tick   662  fight in 龍城, winner F
+  tick   678  fight in 天京, winner E
+  tick   678  fight in 鳳都, winner -
+  tick   698  fight in 鳳都, winner C
+  tick   702  fight in 鳳都, winner C
+  tick   704  fight in 龍城, winner -
+  tick   711  fight in 天京, winner E
+  tick   714  fight in 玉門關, winner C
+  tick   714  fight in 龍門關, winner D
+  tick   714  fight in 龍城, winner C
+  tick   715  fight in 天京, winner E
+  tick   719  fight in 龍城, winner E
+  tick   722  fight in 柳營, winner C
+  tick   723  fight in 天京, winner A
+  tick   745  fight in 楓林, winner A
+  tick   745  fight in 潼關, winner F
+  tick   747  fight in 楓林, winner A
+  tick   749  fight in 楓林, winner -
+  tick   750  fight in 柳營, winner C
+  tick   751  fight in 柳營, winner -
+  tick   760  fight in 鳳都, winner D
+  tick   766  fight in 鳳都, winner E
+  tick   785  fight in 楓林, winner A
+  tick   785  fight in 龍城, winner -
+  tick   789  fight in 鳳都, winner C
+  tick   798  fight in 柳營, winner C
+  tick   799  fight in 柳營, winner -
+  tick   809  fight in 天京, winner -
+  tick   811  fight in 鳳都, winner E
+  tick   817  fight in 玉門關, winner D
+  tick   821  fight in 玉門關, winner E
+  tick   826  fight in 玉門關, winner E
+  tick   832  fight in 龍門關, winner D
+  tick   833  fight in 龍門關, winner C
+  tick   834  fight in 柳營, winner -
+  tick   834  fight in 龍城, winner E
+  tick   839  fight in 龍門關, winner E
   tick   840  endgame: points doubled
-  tick   845  B defects in 虎牢關
-  tick   845  B defects in 楓林
-  tick   845  fight in 楓林, winner A
-  tick   845  fight in 虎牢關, winner C
-  tick   847  C defects in 虎牢關
-  tick   847  C defects in 竹溪
-  tick   847  fight in 竹溪, winner F
-  tick   847  fight in 竹溪, winner -
-  tick   847  fight in 虎牢關, winner C
-  tick   850  fight in 雁門關, winner B
-  tick   853  fight in 虎牢關, winner C
-  tick   853  fight in 潼關, winner F
-  tick   855  fight in 潼關, winner E
-  tick   859  fight in 龍城, winner D
-  tick   866  fight in 虎牢關, winner C
-  tick   866  fight in 龍城, winner -
-  tick   867  fight in 虎牢關, winner D
-  tick   868  fight in 虎牢關, winner D
-  tick   873  fight in 楓林, winner B
-  tick   875  fight in 潼關, winner E
-  tick   878  A joins B in 雁門關
-  tick   880  fight in 虎牢關, winner D
-  tick   884  fight in 潼關, winner F
-  tick   894  fight in 龍城, winner B
-  tick   901  fight in 雁門關, winner B
-  tick   902  fight in 柳營, winner C
-  tick   902  fight in 龍城, winner C
-  tick   905  C joins B in 劍門關
-  tick   905  fight in 龍城, winner C
-  tick   910  fight in 龍城, winner -
-  tick   912  fight in 虎牢關, winner F
-  tick   913  fight in 雁門關, winner B
-  tick   916  fight in 鳳都, winner C
-  tick   931  D joins E in 上林
-  tick   931  fight in 天京, winner B
-  tick   931  fight in 鳳都, winner D
-  tick   933  fight in 鳳都, winner -
-  tick   935  E defects in 上林
-  tick   935  fight in 上林, winner E
-  tick   936  fight in 玉門關, winner C
-  tick   936  fight in 虎牢關, winner F
-  tick   938  fight in 虎牢關, winner F
-  tick   938  fight in 潼關, winner F
-  tick   938  fight in 鳳都, winner C
-  tick   942  fight in 雁門關, winner B
-  tick   943  fight in 虎牢關, winner F
-  tick   944  fight in 雁門關, winner A
-  tick   945  fight in 龍城, winner -
-  tick   956  fight in 鳳都, winner D
-  tick   961  fight in 潼關, winner B
-  tick   970  fight in 鳳都, winner -
-  tick   972  C joins D in 龍門關
-  tick   973  B defects in 潼關
-  tick   973  fight in 潼關, winner B
-  tick   974  fight in 鳳都, winner D
-  tick   976  C defects in 龍門關
-  tick   976  fight in 龍門關, winner D
-  tick   978  F joins B in 楓林
-  tick   981  fight in 龍城, winner B
-  tick   982  F defects in 楓林
-  tick   982  B defects in 龍城
-  tick   982  C defects in 龍城
-  tick   982  fight in 楓林, winner B
-  tick   982  fight in 龍城, winner B
-  tick   986  fight in 虎牢關, winner F
-  tick   991  fight in 龍門關, winner D
-  tick   993  fight in 楓林, winner B
-  tick   993  fight in 潼關, winner F
-  tick   997  fight in 鳳都, winner D
-  tick  1000  fight in 龍門關, winner D
-  tick  1008  D joins C in 玉門關
-  tick  1010  fight in 雁門關, winner A
-  tick  1010  fight in 鳳都, winner B
-  tick  1017  fight in 玉門關, winner -
-  tick  1021  fight in 虎牢關, winner F
-  tick  1026  A joins B in 天京
-  tick  1034  fight in 虎牢關, winner -
-  tick  1036  fight in 天京, winner B
-  tick  1044  fight in 虎牢關, winner E
-  tick  1044  fight in 天京, winner -
-  tick  1044  fight in 鳳都, winner B
-  tick  1045  fight in 劍門關, winner B
-  tick  1045  fight in 鳳都, winner B
-  tick  1053  fight in 鳳都, winner -
-  tick  1054  fight in 楓林, winner F
-  tick  1067  B joins C in 桃渡
-  tick  1067  fight in 玉門關, winner C
-  tick  1067  fight in 虎牢關, winner -
-  tick  1067  fight in 潼關, winner F
-  tick  1072  D joins B in 鳳都
-  tick  1073  fight in 雁門關, winner A
-  tick  1073  fight in 潼關, winner F
-  tick  1074  fight in 虎牢關, winner B
-  tick  1081  fight in 虎牢關, winner B
-  tick  1083  fight in 玉門關, winner B
-  tick  1083  fight in 虎牢關, winner D
-  tick  1086  fight in 虎牢關, winner D
-  tick  1088  fight in 虎牢關, winner D
-  tick  1090  fight in 雁門關, winner A
-  tick  1092  fight in 玉門關, winner C
-  tick  1092  fight in 鳳都, winner B
-  tick  1094  D defects in 鳳都
-  tick  1094  fight in 桃渡, winner C
-  tick  1094  fight in 鳳都, winner D
-  tick  1106  B defects in 虎牢關
-  tick  1106  fight in 虎牢關, winner D
-  tick  1106  fight in 虎牢關, winner B
-  tick  1107  F joins B in 龍城
-  tick  1115  B defects in 玉門關
-  tick  1115  C joins D in 甘泉
-  tick  1115  fight in 玉門關, winner C
-  tick  1119  C defects in 甘泉
-  tick  1119  fight in 甘泉, winner D
-  tick  1121  A joins F in 楓林
-  tick  1125  fight in 甘泉, winner D
-  tick  1126  fight in 雁門關, winner F
-  tick  1133  fight in 雁門關, winner -
-  tick  1137  fight in 雁門關, winner A
-  tick  1138  fight in 雁門關, winner F
-  tick  1138  fight in 龍城, winner B
-  tick  1141  C is refused by D in 甘泉
-  tick  1141  fight in 甘泉, winner D
-  tick  1141  fight in 鳳都, winner D
-  tick  1144  fight in 甘泉, winner D
-  tick  1144  fight in 鳳都, winner D
-  tick  1146  fight in 雁門關, winner B
-  tick  1149  B defects in 虎牢關
-  tick  1149  fight in 虎牢關, winner B
-  tick  1150  E joins B in 虎牢關
-  tick  1160  B is refused by D in 鳳都
-  tick  1160  fight in 鳳都, winner D
-  tick  1161  fight in 劍門關, winner B
-  tick  1163  fight in 劍門關, winner B
-  tick  1166  fight in 鳳都, winner D
-  tick  1167  fight in 梅嶺, winner D
-  tick  1167  fight in 鳳都, winner D
-  tick  1168  fight in 鳳都, winner D
-  tick  1175  A joins B in 雁門關
-  tick  1176  F joins B in 虎牢關
-  tick  1182  fight in 龍城, winner -
-  tick  1186  fight in 虎牢關, winner B
-  tick  1187  F defects in 楓林
-  tick  1187  F defects in 虎牢關
-  tick  1187  fight in 楓林, winner -
-  tick  1187  fight in 虎牢關, winner -
-  tick  1190  B defects in 雁門關
-  tick  1190  fight in 雁門關, winner B
-  tick  1193  fight in 雁門關, winner B
-  tick  1194  B defects in 竹溪
-  tick  1194  fight in 竹溪, winner -
-  tick  1194  fight in 鳳都, winner B
-replay: 6 players, seed 656b7d65ceed3935, 7188 records, tick 1200/1200, fingerprint 1e1fbeb0779d427b
-  A score 1476.73 units 6
-  B score 4748.46 units 46
-  C score 3284.75 units 33
-  D score 3018.70 units 14
-  E score 1495.55 units 7
-  F score 2230.09 units 17
+  tick   842  A defects in 天京
+  tick   842  fight in 天京, winner A
+  tick   844  fight in 楓林, winner A
+  tick   850  E defects in 龍門關
+  tick   850  E defects in 鳳都
+  tick   850  fight in 龍門關, winner E
+  tick   850  fight in 鳳都, winner E
+  tick   851  fight in 楓林, winner A
+  tick   853  B joins E in 鳳都
+  tick   853  fight in 楓林, winner A
+  tick   863  C defects in 松岡
+  tick   863  fight in 松岡, winner C
+  tick   873  fight in 楓林, winner E
+  tick   883  fight in 天京, winner E
+  tick   884  fight in 天京, winner B
+  tick   887  F joins E in 潼關
+  tick   887  fight in 天京, winner B
+  tick   888  fight in 天京, winner B
+  tick   892  fight in 潼關, winner E
+  tick   892  fight in 天京, winner A
+  tick   892  fight in 鳳都, winner E
+  tick   897  fight in 玉門關, winner E
+  tick   899  D joins E in 龍門關
+  tick   899  fight in 鳳都, winner E
+  tick   900  fight in 鳳都, winner E
+  tick   904  fight in 劍門關, winner C
+  tick   913  F defects in 潼關
+  tick   913  fight in 潼關, winner E
+  tick   914  fight in 雁門關, winner E
+  tick   921  D defects in 甘泉
+  tick   921  D defects in 龍門關
+  tick   921  D defects in 柳營
+  tick   921  fight in 甘泉, winner D
+  tick   921  fight in 柳營, winner E
+  tick   921  fight in 龍門關, winner E
+  tick   925  C joins B in 未央
+  tick   932  fight in 劍門關, winner C
+  tick   933  fight in 玉門關, winner E
+  tick   935  fight in 天京, winner E
+  tick   939  fight in 楓林, winner -
+  tick   939  fight in 鳳都, winner E
+  tick   941  fight in 劍門關, winner C
+  tick   942  fight in 天京, winner E
+  tick   963  fight in 雁門關, winner E
+  tick   963  fight in 鳳都, winner E
+  tick   965  fight in 雁門關, winner E
+  tick   965  fight in 鳳都, winner -
+  tick   968  fight in 劍門關, winner C
+  tick   969  fight in 劍門關, winner C
+  tick   972  C joins E in 天京
+  tick   973  fight in 長樂, winner A
+  tick   983  D joins E in 龍門關
+  tick   988  fight in 潼關, winner E
+  tick  1005  fight in 雁門關, winner E
+  tick  1005  fight in 玉門關, winner E
+  tick  1005  fight in 龍門關, winner E
+  tick  1010  fight in 劍門關, winner C
+  tick  1010  fight in 潼關, winner E
+  tick  1016  fight in 龍門關, winner E
+  tick  1039  B joins C in 劍門關
+  tick  1040  fight in 劍門關, winner E
+  tick  1050  fight in 劍門關, winner E
+  tick  1050  fight in 龍門關, winner E
+  tick  1052  fight in 雁門關, winner E
+  tick  1052  fight in 劍門關, winner E
+  tick  1052  fight in 玉門關, winner E
+  tick  1060  fight in 潼關, winner E
+  tick  1082  A joins E in 雁門關
+  tick  1087  F joins E in 潼關
+  tick  1111  fight in 劍門關, winner E
+  tick  1111  fight in 龍門關, winner D
+  tick  1117  fight in 潼關, winner E
+  tick  1118  fight in 劍門關, winner E
+  tick  1118  fight in 玉門關, winner E
+  tick  1120  B joins E in 劍門關
+  tick  1121  E defects in 雁門關
+  tick  1121  fight in 雁門關, winner E
+  tick  1130  fight in 松岡, winner -
+  tick  1131  D joins E in 梅嶺
+  tick  1137  C joins E in 玉門關
+  tick  1142  fight in 劍門關, winner E
+  tick  1144  fight in 劍門關, winner C
+  tick  1144  fight in 玉門關, winner E
+  tick  1148  fight in 雁門關, winner -
+  tick  1150  fight in 潼關, winner E
+  tick  1154  C joins E in 玉門關
+  tick  1159  fight in 龍門關, winner E
+  tick  1163  fight in 雁門關, winner E
+  tick  1164  fight in 龍門關, winner D
+  tick  1166  fight in 潼關, winner -
+  tick  1174  fight in 鳳都, winner E
+  tick  1175  fight in 鳳都, winner E
+  tick  1178  fight in 桃渡, winner E
+  tick  1182  fight in 劍門關, winner E
+  tick  1182  fight in 龍門關, winner D
+  tick  1189  F joins E in 潼關
+  tick  1189  fight in 建章, winner -
+  tick  1189  fight in 劍門關, winner E
+  tick  1195  fight in 雁門關, winner E
+  tick  1195  fight in 劍門關, winner E
+  tick  1196  fight in 劍門關, winner E
+  tick  1196  fight in 潼關, winner E
+replay: 6 players, seed 6fef657b424a9528, 7188 records, tick 1200/1200, fingerprint f42d115dbd8f902f
+  A score 1803.40 units 7
+  B score 956.50 units 4
+  C score 2472.72 units 6
+  D score 1160.71 units 8
+  E score 8550.10 units 134
+  F score 692.23 units 7

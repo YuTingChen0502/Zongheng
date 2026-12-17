@@ -5590,17 +5590,16 @@ static void draw_castle_hud(int r, Rectangle clip)
     char rn[REGION_NAME_LEN];
     const char *label = rn;
     char hq_lab[40];
-    if (is_hq && m->hq_of[r] >= 0 && m->hq_of[r] < g.s.n && g.s.name[m->hq_of[r]][0]) {
-        label = g.s.name[m->hq_of[r]];
-        if (m->title[0] && (unsigned char)m->label[r][0] >= 0x80) { /* a historical capital: show the state too */
-            snprintf(hq_lab, sizeof hq_lab, "%s %s", m->label[r], g.s.name[m->hq_of[r]]);
+    gui_region_name(r, rn);
+    if (is_hq && m->hq_of[r] >= 0 && m->hq_of[r] < g.s.n) { /* a capital: its 勢力 before the city, 「秦 咸陽」 */
+        const char *f = pfaction(m->hq_of[r]);
+        if (f[0] && strcmp(f, rn) != 0) {
+            snprintf(hq_lab, sizeof hq_lab, "%s %s", f, rn);
             label = hq_lab;
         }
     }
-    else
-        gui_region_name(r, rn);
     float nfsz = fmaxf(FS(12.5f), fminf(FS(16.5f), pr * 0.44f));
-    float max_tw = FS(116);
+    float max_tw = FS(128);
     Vector2 lts = text_size(label, nfsz);
     float ltw = fminf(max_tw, lts.x);
     float pw = fmaxf(FS(26), ltw + FS(10));

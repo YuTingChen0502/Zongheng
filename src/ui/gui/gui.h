@@ -59,7 +59,7 @@ typedef struct {
     bool dragging;
     int send_pct;            /* 50 or 100 (% of stack sent by default) */
     int mode, tap_first;
-    int join_region;         /* MODE_JOIN: the castle whose sides the picker lists */
+    int join_region;         /* MODE_JOIN: where the news of our request shows up */
     char draft[LINE_TEXT_MAX + 1];
     int draft_len, draft_cur, quick_next;
     double draft_blink;
@@ -105,6 +105,7 @@ Color player_color(int k);
 Color on_player(void);
 Color tone_color(int tone);
 char pletter(int k);
+const char *pfaction(int k);
 const char *pname(int k);
 const char *pinitial(int k);
 const char *name_initial(const char *name);

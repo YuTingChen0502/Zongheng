@@ -129,15 +129,29 @@ Color tone_color(int tone)
 char pletter(int k) { return (char)('A' + k); }
 
 /* What the interface calls player k: the name, or the seat letter when there is none. */
+/* The 勢力 player k leads (秦, 益州, a capital's name on 問鼎), "" on grid maps. */
+const char *pfaction(int k)
+{
+    return k >= 0 && k < MAX_P && k < g.s.n ? map_faction(&g.s.map, k) : "";
+}
+
+/* How a player is called on screen: 勢力 · name ("秦 · Austin", "楚 · 楚懷王"), or the name alone. */
 const char *pname(int k)
 {
-    static char letter[MAX_P][2];
+    static char full[MAX_P][REGION_NAME_LEN + NAME_LEN + 8];
     if (k < 0 || k >= MAX_P)
         return "?";
+    char who[NAME_LEN + 2];
     if (g.s.name[k][0])
-        return g.s.name[k];
-    letter[k][0] = pletter(k);
-    return letter[k];
+        snprintf(who, sizeof who, "%s", g.s.name[k]);
+    else
+        snprintf(who, sizeof who, "%c", pletter(k));
+    const char *f = pfaction(k);
+    if (f[0] && strcmp(f, who) != 0)
+        snprintf(full[k], sizeof full[k], "%s · %s", f, who);
+    else
+        snprintf(full[k], sizeof full[k], "%s", who);
+    return full[k];
 }
 
 /* The first character of a name (a whole UTF-8 sequence), upper-cased if Latin: the round badges. */
@@ -155,7 +169,7 @@ const char *name_initial(const char *name)
     return ini[i];
 }
 
-const char *pinitial(int k) { return name_initial(pname(k)); }
+const char *pinitial(int k) { return name_initial(pfaction(k)[0] ? pfaction(k) : pname(k)); } /* 秦, or the name's */
 
 /* text on a player-coloured chip: the paper theme's pigments are dark, the bronze theme's bright */
 Color on_player(void) { return theme_is_gufeng() ? (Color){250, 246, 236, 255} : C_DARK_TEXT; }

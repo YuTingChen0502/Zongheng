@@ -74,16 +74,17 @@ void pb_free(Playback *pb)
 
 /* Famous people of each era, by the capital a computer player starts from (the HQ's map label). */
 static const char *const era_people[][2] = {
-    /* 戰國 */
-    {"秦", "白起"}, {"齊", "田單"}, {"楚", "春申君"}, {"趙", "廉頗"}, {"燕", "樂毅"}, {"魏", "信陵君"}, {"韓", "韓非"},
-    /* 三國 */
-    {"曹操", "司馬懿"}, {"孫權", "周瑜"}, {"劉備", "諸葛亮"}, {"劉璋", "法正"}, {"馬超", "龐德"}, {"張魯", "閻圃"},
-    {"公孫康", "公孫淵"},
-    /* 春秋 */
-    {"晉", "重耳"}, {"齊", "管仲"}, {"楚", "孫叔敖"}, {"秦", "百里奚"}, {"吳", "伍子胥"}, {"越", "范蠡"}, {"宋", "子罕"},
-    {"鄭", "子產"},
-    /* 楚漢 */
-    {"楚", "項羽"}, {"漢", "劉邦"}, {"趙", "陳餘"}, {"齊", "田橫"}, {"燕", "臧荼"}, {"雍", "章邯"}, {"塞", "司馬欣"},
+    /* 戰國 (合縱, about 300 BC) */
+    {"秦", "秦昭襄王"}, {"齊", "齊湣王"}, {"楚", "楚懷王"}, {"趙", "趙武靈王"}, {"燕", "燕昭王"}, {"魏", "魏襄王"},
+    {"韓", "韓襄王"},
+    /* 三國 (赤壁, 208) */
+    {"魏", "曹操"}, {"吳", "孫權"}, {"蜀", "劉備"}, {"益州", "劉璋"}, {"西涼", "馬騰"}, {"漢中", "張魯"},
+    {"遼東", "公孫康"},
+    /* 春秋 (會盟): the best-known lord of each state, not all of one year */
+    {"晉", "晉文公"}, {"齊", "齊桓公"}, {"楚", "楚莊王"}, {"秦", "秦穆公"}, {"吳", "吳王闔閭"}, {"越", "越王勾踐"},
+    {"宋", "宋襄公"}, {"鄭", "鄭莊公"},
+    /* 楚漢 (鴻門) */
+    {"楚", "項羽"}, {"漢", "劉邦"}, {"趙", "趙歇"}, {"齊", "田榮"}, {"燕", "臧荼"}, {"雍", "章邯"}, {"塞", "司馬欣"},
     {"翟", "董翳"},
 };
 
@@ -112,7 +113,7 @@ void ui_display_name(char *dst, size_t n, const char *raw, const Map *m, int k)
     }
     int era = era_of(m);
     if (era >= 0 && k >= 0 && k < MAX_P && m->hq[k] < m->n) {
-        const char *cap = m->label[m->hq[k]];
+        const char *cap = map_faction(m, k); /* the 勢力: 秦, 益州 ... */
         for (int i = era_start[era]; i < era_start[era + 1]; i++)
             if (strcmp(era_people[i][0], cap) == 0) {
                 snprintf(dst, n, "%s", era_people[i][1]);
@@ -259,7 +260,7 @@ static void log_events(Playback *pb, const Events *ev, int32_t tick)
         case EV_ENDGAME: pb_say(pb, TONE_BAD, "[%d] 收網開始，得分加倍", tick); break;
         case EV_REVEAL_FAIL: pb_say(pb, TONE_ALERT, "[%d] %c 揭曉失敗，退回 %s", tick, a, rn); break;
         case EV_JOIN:
-            pb_say(pb, TONE_PLAIN, "[%d] %c %s %c 的盟軍（%s）", tick, a, e->value ? "投入" : "被拒於", b, rn);
+            pb_say(pb, TONE_PLAIN, e->value ? "[%d] %c 與 %c 結盟" : "[%d] %c 被 %c 拒絕結盟", tick, a, b);
             break;
         case EV_DEFECT: pb_say(pb, TONE_BAD, "[%d] %c 倒戈（%s）", tick, a, rn); break;
         case EV_LINE_OPEN: pb_say(pb, TONE_LINE, "[%d] %c 遣密使與 %c 往來", tick, a, b); break;

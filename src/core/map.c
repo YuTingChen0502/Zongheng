@@ -126,6 +126,15 @@ int map_parse_grid(Map *m, const char *text, int players, char *err, size_t errl
             m->label_y[k] = (float)y / 1000.0f;
             m->label_size[k] = (float)sz / 1000.0f;
             snprintf(m->label_text[k], TLABEL_LEN, "%s", tmp + used);
+        } else if (len >= 7 && strncmp(p, "nation ", 7) == 0) {
+            char tmp[64], name[64];
+            size_t n = len < sizeof tmp - 1 ? len : sizeof tmp - 1;
+            memcpy(tmp, p, n);
+            tmp[n] = '\0';
+            int id;
+            if (sscanf(tmp, "nation %d %63s", &id, name) != 2 || id < 0 || id >= MAX_R || strlen(name) >= REGION_NAME_LEN)
+                return fail(err, errlen, "nation needs a node id and a short name", line);
+            memcpy(m->nation[id], name, strlen(name) + 1);
         } else if (len >= 6 && strncmp(p, "title ", 6) == 0) {
             size_t n = len - 6 < sizeof m->title - 1 ? len - 6 : sizeof m->title - 1;
             memcpy(m->title, p + 6, n);
@@ -346,4 +355,14 @@ void map_region_name(const Map *m, int r, char out[REGION_NAME_LEN])
         return;
     }
     snprintf(out, REGION_NAME_LEN, "C%d", r);
+}
+
+const char *map_faction(const Map *m, int k)
+{
+    if (!m || k < 0 || k >= MAX_P || m->hq[k] >= m->n)
+        return "";
+    int r = m->hq[k];
+    if (m->nation[r][0])
+        return m->nation[r];
+    return m->graph ? m->label[r] : "";
 }

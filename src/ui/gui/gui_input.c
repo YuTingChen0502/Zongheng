@@ -41,22 +41,6 @@ static bool playing(void) { return g.s.phase == 4 && !g.s.replay; }
 
 /* ---------- actions (shared by keys, buttons and the context menu) ---------- */
 
-/* The sides in castle r we could join (R4.2): count[s] = units of the side led by s, 0 if none or ours. */
-static int join_sides(int r, int count[MAX_P])
-{
-    const World *w = &g.s.world;
-    int mine = engine_side_of(w, r, g.s.me), n = 0;
-    memset(count, 0, sizeof(int) * MAX_P);
-    for (int k = 0; k < g.s.n; k++) {
-        int u = w->region[r].units[k], s = engine_side_of(w, r, k);
-        if (u > 0 && s >= 0 && s < MAX_P && s != mine && s != g.s.me) {
-            n += count[s] == 0;
-            count[s] += u;
-        }
-    }
-    return n;
-}
-
 /* Players asking to join us (R4.8), in id order; returns how many. */
 int gui_requests(int who[MAX_P])
 {
@@ -69,50 +53,39 @@ int gui_requests(int who[MAX_P])
     return n;
 }
 
-static void join_side(int r, int leader)
+/* R4.8: ask k to become allies everywhere; the castle r only places the news on the map */
+static void ask_ally(int r, int k)
 {
-    const World *w = &g.s.world;
-    int side = engine_side_of(w, r, leader);
-    bool open = side >= 0 && ((w->allow[side] >> g.s.me) & 1);
-    if (!ui_queue_join(r, leader)) {
-        flash("這座城沒有可以加入的一方");
+    if (!ui_queue_join(r, k)) {
         sfx_play(SFX_ERROR);
         return;
     }
     char m[200];
-    if (!open)
-        snprintf(m, sizeof m, "已向 %s 求盟，等他准許；沒准之前派兵過去會交戰", pname(side >= 0 ? side : leader));
-    else if (w->region[r].units[g.s.me] == 0)
-        snprintf(m, sizeof m, "%s 已准你結盟，人馬到了這座城就會會合", pname(side));
+    if (engine_asking(&g.s.world, k, g.s.me))
+        snprintf(m, sizeof m, "你們互相求盟：與 %s 結盟", pname(k));
     else
-        snprintf(m, sizeof m, "已送出：投入 %s 的盟軍", pname(side));
+        snprintf(m, sizeof m, "已向 %s 求盟，等他准許；沒准之前仍算敵方", pname(k));
     flash(m);
 }
 
-/* R4.8: grant k's request to join us */
+/* R4.8: grant k's request; from then on we are allies on the whole map */
 static void accept_request(int k)
 {
-    if (!(g.s.world.allow[g.s.me] >> k & 1))
+    if (!engine_allied(&g.s.world, g.s.me, k))
         ui_toggle_allow(k);
     char m[96];
-    snprintf(m, sizeof m, "已准 %s 結盟", pname(k));
+    snprintf(m, sizeof m, "已准 %s 結盟，從此全圖都是友軍", pname(k));
     flash(m);
     sfx_play(SFX_LINE);
 }
 
-/* 聯手 at castle r: the picker lists every player, the ones leading a side there to choose from, so it is
- * always clear whom we join and who is elsewhere. */
+/* 結盟: the picker lists every player; alliances hold on the whole map (R4.1), so the castle only
+ * says where the news shows up. */
 void act_join(int r)
 {
-    if (!playing() || r < 0)
+    if (!playing())
         return;
-    int count[MAX_P], req[MAX_P];
-    if (join_sides(r, count) == 0 && gui_requests(req) == 0) {
-        flash("這座城沒有可以加入的一方：把游標移到對方人馬所在的城");
-        sfx_play(SFX_ERROR);
-        return;
-    }
-    g.join_region = r;
+    g.join_region = r >= 0 ? r : 0;
     act_mode(MODE_JOIN);
 }
 
@@ -221,18 +194,16 @@ static void pick_player(int k)
             }
         }
     } else if (k != g.s.me) {
-        int jc[MAX_P];
-        if (g.mode == MODE_JOIN && engine_asking(&g.s.world, k, g.s.me) &&
-            (join_sides(g.join_region, jc) == 0 || jc[k] == 0)) {
-            accept_request(k); /* R4.8: their letter grants their request */
+        if (g.mode == MODE_JOIN && engine_asking(&g.s.world, k, g.s.me)) {
+            accept_request(k); /* R4.8: their name grants their request */
             g.mode = MODE_MAP;
             g.modal = MODAL_NONE;
             return;
         }
-        if (g.mode == MODE_JOIN && join_sides(g.join_region, jc) > 0 && jc[k] == 0)
-            return; /* not a side there: keep asking */
+        if (g.mode == MODE_JOIN && (engine_allied(&g.s.world, g.s.me, k) || g.s.world.eliminated[k]))
+            return; /* nothing to ask: keep the picker open */
         if (g.mode == MODE_JOIN)
-            join_side(g.join_region, k);
+            ask_ally(g.join_region, k);
         else if (g.mode == MODE_CALL) {
             if (g.s.world.line[g.s.me] != k) { /* open the letter box once the envoy gets there */
                 call_pending = k;
@@ -910,7 +881,7 @@ static void context_menu(void)
         bool on;
     } items[] = {
         {can_send ? "派兵到這座城" : own ? "選取這座城的人馬" : "（這座城沒有你的人馬）", can_send || own},
-        {"結盟：選這座城裡的一方…", true},
+        {"結盟：選一位…", true},
         {"派斥候看這一帶", have_watch},
         {"取消", true},
     };
@@ -962,13 +933,9 @@ static void picker(void)
     int me = g.s.me;
     char title[96];
     const char *hint = "";
-    int jcount[MAX_P] = {0};
     if (g.mode == MODE_JOIN) {
-        char rn[REGION_NAME_LEN];
-        gui_region_name(g.join_region, rn);
-        join_sides(g.join_region, jcount);
-        snprintf(title, sizeof title, "在 %s 與誰結盟？", rn);
-        hint = "選盟主就向他求盟，他准了才算盟友；朱紅的人在求你，點他就准";
+        snprintf(title, sizeof title, "與誰結盟？");
+        hint = "他准了就全圖都是友軍：視野共用、城池互通；朱紅的人在求你，點他就准";
     } else if (g.mode == MODE_CALL) {
         snprintf(title, sizeof title, "遣密使去見誰？");
         hint = "接通後就能寫密函；正在往來的那位：選他就召回密使";
@@ -1013,29 +980,23 @@ static void picker(void)
             }
         }
         gy += (float)rrows * (bh + gap) + FS(4);
-        char rn[REGION_NAME_LEN];
-        gui_region_name(g.join_region, rn);
-        char sub2[64];
-        snprintf(sub2, sizeof sub2, "在 %s 可以加入的一方", rn);
-        text(sub2, box.x + FS(20), gy, FS(15), C_DIM);
+        text("所有人", box.x + FS(20), gy, FS(15), C_DIM);
         gy += FS(26);
     }
     for (int k = 0; k < g.s.n; k++) {
         Rectangle b = {box.x + FS(20) + (float)(k % cols) * (bw + gap), gy + (float)(k / cols) * (bh + gap), bw, bh};
         bool en = (g.mode == MODE_TAP1 || g.mode == MODE_TAP2) ? !(g.mode == MODE_TAP2 && k == g.tap_first)
-                  : g.mode == MODE_JOIN                         ? jcount[k] > 0
-                                                                : k != me;
+                  : g.mode == MODE_JOIN ? k != me && !w->eliminated[k] && !engine_allied(w, me, k)
+                                        : k != me;
         char lab[64];
         const char *state = "";
-        char jst[32];
         if (g.mode == MODE_JOIN && k != me) {
-            if (jcount[k] > 0)
-                snprintf(jst, sizeof jst, "  %d 人", jcount[k]);
-            else if (w->allow[me] >> k & 1)
-                snprintf(jst, sizeof jst, "  已准");
-            else
-                snprintf(jst, sizeof jst, "  不在這");
-            state = jst;
+            if (w->eliminated[k])
+                state = "  覆滅";
+            else if (engine_allied(w, me, k))
+                state = "  盟友";
+            else if (engine_asking(w, me, k))
+                state = "  求盟中";
         }
         if (g.mode == MODE_CALL && w->line[me] == k)
             state = "  召回";

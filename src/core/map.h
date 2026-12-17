@@ -11,7 +11,8 @@
  * "title <name>" names the map. "bonus <id> <n>" (-5..20) balances an asymmetric map: n more starting units
  * if that node is a player's HQ, else n more neutral garrison (never below 1 / 0). "bonus <id> <n> <players>"
  * applies only to a match of that many players; if any such line matches, the plain bonus lines are ignored.
- * "trait <id> 兵營|要塞|富庶" (or barracks|fort|rich) gives an ordinary neutral castle a specialty (R2.13). */
+ * "trait <id> 兵營|要塞|富庶" (or barracks|fort|rich) gives an ordinary neutral castle a specialty (R2.13).
+ * "nation <id> <name>" names the 勢力 (faction) whose capital node <id> is; without it the capital's label is used. */
 #ifndef ZH_MAP_H
 #define ZH_MAP_H
 
@@ -80,6 +81,7 @@ typedef struct {
     uint8_t adj[MAX_R][MAX_ADJ];
     uint8_t nadj[MAX_R];
     char title[24];               /* "title <name>": the map's display name, e.g. 戰國七雄 */
+    char nation[MAX_R][REGION_NAME_LEN]; /* "nation <id> <name>": the 勢力 whose capital that node is (秦, 益州...) */
     uint8_t ntlines;
     uint8_t tline_kind[MAX_TLINES];  /* enum TerrainLine */
     uint8_t tline_n[MAX_TLINES];
@@ -96,6 +98,8 @@ int map_load_grid(Map *m, const char *path, int players, char *err, size_t errle
 int map_adjacent(const Map *m, int a, int b);
 /* Link a and b both ways. Returns 0, or -1 if an id is out of range, a == b, or a region is full. */
 int map_add_edge(Map *m, int a, int b);
+/* The 勢力 player k plays: the nation of their capital, else its label ("" on grid maps). */
+const char *map_faction(const Map *m, int k);
 void map_region_name(const Map *m, int r, char out[REGION_NAME_LEN]);
 
 #endif

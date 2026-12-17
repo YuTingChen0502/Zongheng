@@ -80,13 +80,23 @@ static void nations_scan(void)
     char line[256];
     bool have[MAX_P] = {false};
     char label[MAX_P][NATION_LEN + 1];
+    int node_digit[MAX_R];
+    for (int r = 0; r < MAX_R; r++)
+        node_digit[r] = -1;
     while (fgets(line, sizeof line, f)) {
         int id, x, y, used = 0;
-        char sym;
+        char sym, nat[64];
+        if (sscanf(line, "nation %d %63s", &id, nat) == 2) { /* the 勢力's name, over the capital's city name */
+            if (id >= 0 && id < MAX_R && node_digit[id] >= 0)
+                snprintf(label[node_digit[id]], sizeof label[0], "%.*s", NATION_LEN, nat);
+            continue;
+        }
         if (sscanf(line, "node %d %c %d %d %n", &id, &sym, &x, &y, &used) < 4 || sym < '1' || sym > '0' + MAX_P)
             continue;
         int d = sym - '1';
         have[d] = true;
+        if (id >= 0 && id < MAX_R)
+            node_digit[id] = d;
         char *lab = used ? line + used : line + strlen(line);
         lab[strcspn(lab, "\r\n")] = '\0';
         if (*lab)

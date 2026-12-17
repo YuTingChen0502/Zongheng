@@ -130,8 +130,15 @@ static float scoreboard(float x, float y, float w)
         DrawCircleV(dot, FS(10), player_color(k));
         const char *lt = pinitial(k);
         text_center(lt, (Rectangle){dot.x - FS(10), dot.y - FS(10), FS(20), FS(20)}, FS(14), on_player());
-        text_fit(g.s.name[k], x + FS(50), y + ty, FS(18), w * 0.40f,
-                 (wd->offline[k] || wd->eliminated[k]) ? C_FAINT : C_TEXT);
+        { /* the 勢力 first, the person after it in small type: 「秦 Austin」 */
+            bool gone = wd->offline[k] || wd->eliminated[k];
+            const char *f = pfaction(k);
+            float fw = 0;
+            if (f[0] && strcmp(f, g.s.name[k]) != 0)
+                fw = text_fit(f, x + FS(50), y + ty, FS(18), w * 0.20f, gone ? C_FAINT : C_TEXT) + FS(8);
+            text_fit(g.s.name[k], x + FS(50) + fw, y + ty + (fw > 0 ? FS(3) : 0), fw > 0 ? FS(15) : FS(18),
+                     w * 0.40f - fw, gone ? C_FAINT : fw > 0 ? C_DIM : C_TEXT);
+        }
         /* one tag at most, and only for something out of the ordinary */
         float tx = x + FS(50) + w * 0.42f;
         if (wd->eliminated[k])
@@ -176,7 +183,14 @@ static float me_block(float x, float y, float w)
     DrawRectangleRounded(chip, 0.3f, 6, pc);
     const char *lt = pinitial(me);
     text_center(lt, chip, FS(20), on_player());
-    text_fit(g.s.name[me], x + FS(46), y - FS(2), FS(20), w * 0.45f, C_TEXT);
+    {
+        const char *f = pfaction(me);
+        float fw = 0;
+        if (f[0] && strcmp(f, g.s.name[me]) != 0)
+            fw = text_fit(f, x + FS(46), y - FS(2), FS(20), w * 0.22f, C_TEXT) + FS(10);
+        text_fit(g.s.name[me], x + FS(46) + fw, y + (fw > 0 ? FS(1) : -FS(2)), fw > 0 ? FS(16) : FS(20), w * 0.45f - fw,
+                 fw > 0 ? C_DIM : C_TEXT);
+    }
     int castles = 0;
     for (int r = 0; r < g.s.map.n; r++)
         castles += wd->region[r].owner == me;
@@ -226,26 +240,17 @@ static float me_block(float x, float y, float w)
                  (g.s.tap[i].until - wd->tick + TICKS_PER_SEC - 1) / TICKS_PER_SEC);
         y = status_line(x, y, w, "細作", C_MAGENTA, b);
     }
-    /* alliances we are in (R4.3), leader first */
-    int shown = 0;
-    for (int i = 0; i < MAX_P && shown < 2; i++) {
-        const Alliance *al = &wd->alliance[i];
-        bool in = al->used && al->leader == me;
-        for (int j = 0; al->used && j < al->nmembers; j++)
-            in = in || al->members[j] == me;
-        if (!in)
-            continue;
-        char where[16], who[48];
-        if (al->region == MARCHING)
-            snprintf(where, sizeof where, "行軍中");
-        else
-            gui_region_name(al->region, where);
-        int n = snprintf(who, sizeof who, "%s", pname(al->leader));
-        for (int j = 0; j < al->nmembers && n < (int)sizeof who - 3; j++)
-            n += snprintf(who + n, sizeof who - (size_t)n, "+%s", pname(al->members[j]));
-        snprintf(b, sizeof b, "%s 在 %s（%s 為盟主）", who, where, pname(al->leader));
+    /* our camp (R4.1): allies hold on the whole map */
+    if (wd->allow[me]) {
+        int n = snprintf(b, sizeof b, "與 ");
+        bool first = true;
+        for (int k = 0; k < g.s.n && n < (int)sizeof b - 24; k++)
+            if (engine_allied(wd, me, k)) {
+                n += snprintf(b + n, sizeof b - (size_t)n, "%s%s", first ? "" : "、", pname(k));
+                first = false;
+            }
+        snprintf(b + n, sizeof b - (size_t)n, " 同盟，全圖友軍");
         y = status_line(x, y, w, "結盟", C_GREEN, b);
-        shown++;
     }
     if (!g.s.replay) {
         int peer = wd->line[me];
@@ -268,9 +273,9 @@ static float actions(float x, float y, float w)
         const char *label, *tip;
         Color tint;
     } b[4] = {
-        {"結盟", "與游標那座城裡的一方結盟：向他求盟，他准了才算盟友；有人向你求盟時這裡會蓋朱印，按開就能准（快捷鍵 A）",
+        {"結盟", "向一位求盟，他准了就全圖都是友軍：視野共用、可進彼此城池；盟友的盟友也是盟友。有人向你求盟時這裡會蓋朱印，按開就能准（快捷鍵 A）",
          C_GREEN},
-        {"倒戈", "脫離所有盟約並立刻開火：不拿戰功，叛跡全場可見，別人給你的准許也全部作廢（快捷鍵 D）", C_RED},
+        {"倒戈", "脫離整個同盟，與盟友同城之處立刻開火：不拿戰功，叛跡全場可見（快捷鍵 D）", C_RED},
         {in_line ? "密函" : "遣使",
          in_line ? "寫一封密函給對方，直接送到、不經過 server；也可以在這裡召回密使（快捷鍵 C）"
                  : "遣密使去見一位玩家，接通後就能互通密函（快捷鍵 C）",
