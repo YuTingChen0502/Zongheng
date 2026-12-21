@@ -4,7 +4,7 @@
  * world at tick t and every player's commands for tick t, engine_step()
  * computes tick t+1. It is shared by every program that needs the rules:
  *   - player clients in lockstep (5.2)
- *   - the server, if the professor picks server-authoritative (5.15)
+ *   - the server, when it replays its command log to arbitrate a desync (5.8)
  *   - bots, the replay tool, and unit tests
  *
  * Determinism rules (break one and clients silently diverge):

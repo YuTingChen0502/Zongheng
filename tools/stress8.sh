@@ -1,5 +1,5 @@
 #!/bin/sh
-# 8-player stress run (acceptance prep): a full short match with 8 bots on maps/std8.txt, a live
+# 8-player stress run: a full short match with 8 bots on maps/std8.txt, a live
 # spectator, and trouble on the way: one bot killed and brought back, one frozen for good, one
 # killed outright. Passes when every remaining player ends on the same fingerprint, the spectator
 # and the server's log replay to it too, and the match took about as long as it should.

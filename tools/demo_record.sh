@@ -1,5 +1,5 @@
 #!/bin/sh
-# Record the replays for the acceptance demo (docs/acceptance.md) into demo/replays/, each with a
+# Record the replays for the demo guide (docs/demo.md) into demo/replays/, each with a
 # .txt next to it listing its highlights by tick. About 6 minutes: a full 6-player short match
 # runs alongside the integration scenarios that stage each network conflict.
 set -eu
